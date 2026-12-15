@@ -1,0 +1,26 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "hermes-browser",
+  "version": "0.1.0",
+  "description": "Extension Chrome locale et outils MCP de contrôle du navigateur pour Hermes.",
+  "homepage": "https://github.com/benoitpetit/hermes_browser",
+  "repository": "https://github.com/benoitpetit/hermes_browser",
+  "license": "MIT",
+  "keywords": [
+    "hermes",
+    "chrome",
+    "browser",
+    "mcp",
+    "automation"
+  ],
+  "extensions": {
+    "com.nousresearch.hermes": {
+      "servers": {
+        "hermes-browser": {
+          "trust": "untrusted",
+          "timeout": 60
+        }
+      }
+    }
+  }
+}

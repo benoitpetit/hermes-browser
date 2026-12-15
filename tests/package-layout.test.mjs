@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const readJson = async (relativePath) => JSON.parse(await readFile(path.join(root, relativePath), 'utf8'));
+
+function extensionIdFromKey(key) {
+  const digest = createHash('sha256').update(Buffer.from(key, 'base64')).digest().subarray(0, 16);
+  return [...digest].map((byte) => String.fromCharCode(97 + (byte >> 4), 97 + (byte & 15))).join('');
+}
+
+test('Chrome manifest uses a stable extension ID and only narrow local permissions', async () => {
+  const manifest = await readJson('extension/manifest.json');
+  assert.equal(manifest.manifest_version, 3);
+  assert.equal(extensionIdFromKey(manifest.key), 'fljmlgmegdhccacggimenpjgpghifmoh');
+  assert.deepEqual(manifest.host_permissions, ['http://127.0.0.1/*']);
+  assert.deepEqual([...manifest.permissions].sort(), ['activeTab', 'alarms', 'debugger', 'storage']);
+  assert.equal(manifest.background.service_worker, 'background.js');
+  assert.equal(manifest.action.default_popup, undefined);
+});
+
+test('Hermes portable plugin launches the bundled MCP server with no account credentials', async () => {
+  const plugin = await readJson('plugin.json');
+  const mcp = await readJson('mcp.json');
+  assert.equal(plugin.name, 'hermes-browser');
+  assert.equal(plugin.version, '0.1.0');
+  assert.equal(plugin.extensions['com.nousresearch.hermes'].servers['hermes-browser'].trust, 'untrusted');
+  const server = mcp.mcpServers['hermes-browser'];
+  assert.equal(server.type, 'stdio');
+  assert.equal(server.command, 'node');
+  assert.deepEqual(server.args, ['${PLUGIN_ROOT}/server/standalone.cjs']);
+  assert.equal(server.cwd, '${PLUGIN_ROOT}');
+  assert.deepEqual(server.env, { HERMES_BROWSER_PORT: '8765' });
+});

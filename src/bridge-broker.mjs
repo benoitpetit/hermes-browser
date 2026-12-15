@@ -1,0 +1,103 @@
+import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import { redactUrl } from './bridge-core.mjs';
+
+export class BridgeError extends Error {
+  constructor(message, code) {
+    super(message);
+    this.name = 'BridgeError';
+    this.code = code;
+  }
+}
+
+export class BridgeBroker extends EventEmitter {
+  #socket = null;
+  #pending = new Map();
+  #attachedTabs = [];
+
+  constructor({ defaultTimeoutMs = 15_000 } = {}) {
+    super();
+    this.defaultTimeoutMs = defaultTimeoutMs;
+  }
+
+  connect(socket) {
+    if (this.#socket && this.#socket !== socket) {
+      this.#dropSocket(this.#socket, 'The browser extension connection was replaced.');
+    }
+    this.#socket = socket;
+    socket.on('message', (raw) => this.#onMessage(raw));
+    socket.on('close', () => this.#dropSocket(socket, 'The browser extension disconnected.'));
+    socket.on('error', () => this.#dropSocket(socket, 'The browser extension connection failed.'));
+    this.emit('status', this.status());
+  }
+
+  status() {
+    return {
+      connected: Boolean(this.#socket && this.#socket.readyState !== 3),
+      attachedTabs: this.#attachedTabs.map((tab) => ({ ...tab })),
+    };
+  }
+
+  request(method, params = {}, timeoutMs = this.defaultTimeoutMs) {
+    if (!this.#socket || this.#socket.readyState === 3) {
+      return Promise.reject(new BridgeError('Chrome extension is not connected. Open Chrome and enable the extension.', 'BRIDGE_UNAVAILABLE'));
+    }
+    const id = randomUUID();
+    const timeout = Number.isFinite(timeoutMs) ? Math.max(100, timeoutMs) : this.defaultTimeoutMs;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.#pending.delete(id);
+        reject(new BridgeError(`Browser command timed out: ${method}`, 'BRIDGE_TIMEOUT'));
+      }, timeout);
+      this.#pending.set(id, { resolve, reject, timer, method });
+      try {
+        this.#socket.send(JSON.stringify({ type: 'request', id, method, params }));
+      } catch {
+        clearTimeout(timer);
+        this.#pending.delete(id);
+        reject(new BridgeError('Could not send command to the Chrome extension.', 'BRIDGE_DISCONNECTED'));
+      }
+    });
+  }
+
+  #onMessage(raw) {
+    let message;
+    try {
+      message = JSON.parse(typeof raw === 'string' ? raw : raw.toString());
+    } catch {
+      return;
+    }
+    if (!message || typeof message !== 'object') return;
+    if (message.type === 'attached_tabs' && Array.isArray(message.tabs)) {
+      this.#attachedTabs = message.tabs
+        .filter((tab) => Number.isInteger(tab?.id) && tab.id > 0)
+        .slice(0, 100)
+        .map((tab) => ({
+          id: tab.id,
+          title: String(tab.title ?? '').slice(0, 300),
+          url: redactUrl(String(tab.url ?? '')).slice(0, 2000),
+        }));
+      this.emit('status', this.status());
+      return;
+    }
+    if (message.type !== 'response' || typeof message.id !== 'string') return;
+    const pending = this.#pending.get(message.id);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    this.#pending.delete(message.id);
+    if (message.ok === true) pending.resolve(message.result);
+    else pending.reject(new BridgeError(String(message.error ?? `Browser command failed: ${pending.method}`), 'BROWSER_COMMAND_FAILED'));
+  }
+
+  #dropSocket(socket, reason) {
+    if (this.#socket !== socket) return;
+    this.#socket = null;
+    this.#attachedTabs = [];
+    for (const [id, pending] of this.#pending) {
+      clearTimeout(pending.timer);
+      pending.reject(new BridgeError(reason, 'BRIDGE_DISCONNECTED'));
+      this.#pending.delete(id);
+    }
+    this.emit('status', this.status());
+  }
+}

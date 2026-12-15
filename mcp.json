@@ -1,0 +1,16 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "hermes-browser": {
+      "type": "stdio",
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/server/standalone.cjs"
+      ],
+      "cwd": "${PLUGIN_ROOT}",
+      "env": {
+        "HERMES_BROWSER_PORT": "8765"
+      }
+    }
+  }
+}
