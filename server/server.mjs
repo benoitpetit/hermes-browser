@@ -29,7 +29,7 @@ await new Promise((resolve, reject) => {
 });
 process.stderr.write(`hermes-browser: bridge actif sur 127.0.0.1:${port}\n`);
 
-const mcp = new McpServer({ name: 'hermes-browser', version: '0.1.0' });
+const mcp = new McpServer({ name: 'hermes-browser', version: '0.2.0' });
 for (const [name, tool] of createBrowserTools(broker)) {
   mcp.registerTool(name, { description: tool.description, inputSchema: tool.inputSchema, annotations: tool.annotations }, async (args) => {
     try {

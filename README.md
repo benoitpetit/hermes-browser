@@ -12,7 +12,7 @@ Aucun compte, clé API, service hébergé ou panneau de configuration. Le seul p
 - Récupérer jusqu’à 200 requêtes récentes : URL, méthode, type, statut, MIME, durée, en-têtes filtrés et erreurs réseau.
 - Effacer l’historique réseau gardé en mémoire.
 
-Outils MCP exposés : `browser_status`, `browser_tabs`, `browser_snapshot`, `browser_navigate`, `browser_click`, `browser_type`, `browser_press`, `browser_scroll`, `browser_requests` et `browser_clear_requests`.
+Outils MCP exposés : `browser_status`, `browser_tabs`, `browser_select_tab`, `browser_activate_tab`, `browser_snapshot`, `browser_navigate`, `browser_click`, `browser_type`, `browser_press`, `browser_scroll`, `browser_requests` et `browser_clear_requests`.
 
 ## Installation
 
@@ -40,7 +40,10 @@ Le dépôt étant privé, la machine doit déjà pouvoir cloner ce dépôt avec 
 1. Démarrez Hermes.
 2. Ouvrez dans Chrome le site à contrôler.
 3. Cliquez sur l’icône **Hermes Browser** pour attacher l’onglet courant. Cliquez de nouveau pour le détacher.
-4. Hermes peut alors utiliser les outils de contrôle et lire le contexte de cet onglet.
+4. Demandez à Hermes d’utiliser le navigateur. Il peut lister les onglets attachés, choisir lui-même la cible avec `browser_select_tab`, puis contrôler cet onglet sans changer l’onglet visible.
+5. Si vous lui demandez d’afficher/activer un onglet, Hermes utilise `browser_activate_tab` pour le ramener au premier plan. Si plusieurs onglets sont attachés, il choisit la cible d’après le titre/l’URL de `browser_tabs`; sans cible non ambiguë il ne devine pas.
+
+L’extension n’autorise toujours le contrôle que des onglets attachés explicitement par l’utilisateur depuis l’icône. Hermes ne peut pas s’attacher silencieusement à n’importe quel onglet Chrome.
 
 La première attache peut afficher l’avertissement natif de Chrome indiquant qu’un débogueur contrôle l’onglet. C’est le mécanisme Chrome nécessaire à l’automatisation.
 

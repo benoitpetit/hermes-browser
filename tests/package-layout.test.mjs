@@ -27,7 +27,7 @@ test('Hermes portable plugin launches the bundled MCP server with no account cre
   const plugin = await readJson('plugin.json');
   const mcp = await readJson('mcp.json');
   assert.equal(plugin.name, 'hermes-browser');
-  assert.equal(plugin.version, '0.1.0');
+  assert.equal(plugin.version, '0.2.0');
   assert.equal(plugin.extensions['com.nousresearch.hermes'].servers['hermes-browser'].trust, 'untrusted');
   const server = mcp.mcpServers['hermes-browser'];
   assert.equal(server.type, 'stdio');
@@ -42,4 +42,12 @@ test('Hermes portable plugin launches the bundled MCP server with no account cre
   assert.match(background, /const BRIDGE_URL = 'ws:\/\/127\.0\.0\.1:8766'/);
   const serverSource = await readFile(path.join(root, 'server/server.mjs'), 'utf8');
   assert.match(serverSource, /HERMES_BROWSER_PORT \?\? 8766/);
+});
+
+test('bundled browser skill teaches the agent to choose an attached tab before acting', async () => {
+  const skill = await readFile(path.join(root, 'skills/hermes-browser/SKILL.md'), 'utf8');
+  assert.match(skill, /mcp_hermes_browser_browser_tabs/);
+  assert.match(skill, /mcp_hermes_browser_browser_select_tab/);
+  assert.match(skill, /mcp_hermes_browser_browser_activate_tab/);
+  assert.match(skill, /explicitement attachés/i);
 });

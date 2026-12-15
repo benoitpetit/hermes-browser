@@ -18,7 +18,7 @@ test('broker correlates a command response and tracks attached tabs', async () =
   const broker = new BridgeBroker();
   const socket = new FakeSocket();
   broker.connect(socket);
-  socket.emit('message', JSON.stringify({ type: 'attached_tabs', tabs: [{ id: 8, title: 'Docs', url: 'https://example.test' }] }));
+  socket.emit('message', JSON.stringify({ type: 'attached_tabs', tabs: [{ id: 8, title: 'Docs', url: 'https://example.test', selected: true }] }));
 
   const pending = broker.request('browser.snapshot', { tab_id: 8 });
   const request = socket.sent[0];
@@ -27,7 +27,7 @@ test('broker correlates a command response and tracks attached tabs', async () =
   socket.emit('message', JSON.stringify({ type: 'response', id: request.id, ok: true, result: { title: 'Docs' } }));
 
   assert.deepEqual(await pending, { title: 'Docs' });
-  assert.deepEqual(broker.status().attachedTabs, [{ id: 8, title: 'Docs', url: 'https://example.test/' }]);
+  assert.deepEqual(broker.status().attachedTabs, [{ id: 8, title: 'Docs', url: 'https://example.test/', selected: true }]);
 });
 
 test('broker fails pending commands when the extension disconnects', async () => {

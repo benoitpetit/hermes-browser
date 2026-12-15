@@ -76,6 +76,7 @@ export class BridgeBroker extends EventEmitter {
           id: tab.id,
           title: String(tab.title ?? '').slice(0, 300),
           url: redactUrl(String(tab.url ?? '')).slice(0, 2000),
+          selected: tab.selected === true,
         }));
       this.emit('status', this.status());
       return;

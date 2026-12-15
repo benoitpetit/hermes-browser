@@ -2,6 +2,8 @@ import {
   isSensitiveField,
   isWritableField,
   normalizeHttpUrl,
+  reconcileSelectedTabId,
+  resolveAttachedTabId,
 } from './helpers.mjs';
 import {
   clearRequestLog,
@@ -23,6 +25,7 @@ let reconnectTimer = null;
 let keepAliveTimer = null;
 let reconnectDelay = 1000;
 let connecting = false;
+let selectedTabId = null;
 
 function send(message) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
@@ -34,13 +37,14 @@ function safeStringify(value) {
 
 async function recoverAttachedTabs() {
   try {
-    const stored = await chrome.storage.session.get('attachedTabIds');
+    const stored = await chrome.storage.session.get(['attachedTabIds', 'selectedTabId']);
     const remembered = new Set((stored.attachedTabIds ?? []).filter((id) => Number.isInteger(id) && id > 0));
     const targets = await chrome.debugger.getTargets();
     const valid = new Set(targets.filter((target) => target.attached && target.type === 'page' && Number.isInteger(target.tabId) && remembered.has(target.tabId)).map((target) => target.tabId));
     attachedTabs.clear();
     for (const tabId of valid) attachedTabs.set(tabId, true);
-    await chrome.storage.session.set({ attachedTabIds: [...valid] });
+    selectedTabId = reconcileSelectedTabId(stored.selectedTabId, valid);
+    await saveAttachedTabs();
     for (const tabId of valid) await updateBadge(tabId, true);
   } catch (error) {
     console.warn('Hermes Browser: restauration des onglets attachés impossible.', error);
@@ -49,7 +53,10 @@ async function recoverAttachedTabs() {
 
 async function saveAttachedTabs() {
   try {
-    await chrome.storage.session.set({ attachedTabIds: [...attachedTabs.keys()] });
+    await chrome.storage.session.set({
+      attachedTabIds: [...attachedTabs.keys()],
+      selectedTabId: reconcileSelectedTabId(selectedTabId, new Set(attachedTabs.keys())),
+    });
   } catch (error) {
     console.warn('Hermes Browser: état de session non sauvegardé.', error);
   }
@@ -101,9 +108,9 @@ async function broadcastAttachedTabs() {
   for (const tabId of attachedTabs.keys()) {
     try {
       const page = await evaluate(tabId, '({ title: document.title, url: location.href })');
-      tabs.push({ id: tabId, title: String(page.title ?? '').slice(0, 300), url: String(page.url ?? '').slice(0, 2000) });
+      tabs.push({ id: tabId, title: String(page.title ?? '').slice(0, 300), url: String(page.url ?? '').slice(0, 2000), selected: tabId === selectedTabId });
     } catch {
-      tabs.push({ id: tabId, title: '', url: '' });
+      tabs.push({ id: tabId, title: '', url: '', selected: tabId === selectedTabId });
     }
   }
   send({ type: 'attached_tabs', tabs });
@@ -139,6 +146,7 @@ async function attachActiveTab(tab) {
     throw error;
   }
   attachedTabs.set(tabId, true);
+  selectedTabId = tabId;
   requestLogs.set(tabId, createRequestLog());
   controlRefs.delete(tabId);
   isolatedContexts.delete(tabId);
@@ -155,6 +163,7 @@ async function detachTab(tabId) {
 
 function removeAttachedTab(tabId) {
   attachedTabs.delete(tabId);
+  selectedTabId = reconcileSelectedTabId(selectedTabId, new Set(attachedTabs.keys()));
   requestLogs.delete(tabId);
   controlRefs.delete(tabId);
   isolatedContexts.delete(tabId);
@@ -171,11 +180,7 @@ function requireAttached(tabId) {
 }
 
 function resolveTabId(tabId) {
-  if (Number.isInteger(tabId)) return requireAttached(tabId);
-  const ids = [...attachedTabs.keys()];
-  if (ids.length === 0) throw new Error('Aucun onglet attaché. Cliquez sur l’icône Hermes Browser dans Chrome.');
-  if (ids.length > 1) throw new Error('Plusieurs onglets sont attachés. Indiquez tab_id.');
-  return ids[0];
+  return resolveAttachedTabId(tabId, new Set(attachedTabs.keys()), selectedTabId);
 }
 
 async function isolatedContext(tabId) {
@@ -327,7 +332,7 @@ async function waitForDocumentReady(tabId) {
 
 async function describeTab(tabId) {
   const page = await evaluate(tabId, '({ title: document.title, url: location.href })');
-  return { id: tabId, title: String(page?.title ?? '').slice(0, 300), url: String(page?.url ?? '').slice(0, 2000) };
+  return { id: tabId, title: String(page?.title ?? '').slice(0, 300), url: String(page?.url ?? '').slice(0, 2000), selected: tabId === selectedTabId };
 }
 
 function recordTabRequest(tabId, requestId, patch) {
@@ -345,6 +350,18 @@ async function handleRequest(message) {
   switch (message.method) {
     case 'browser.tabs':
       return Promise.all([...attachedTabs.keys()].map((id) => describeTab(id)));
+    case 'browser.select':
+      if (!Number.isInteger(params.tab_id)) throw new Error('Indiquez tab_id depuis browser_tabs pour sélectionner un onglet.');
+      selectedTabId = tabId;
+      await saveAttachedTabs();
+      await broadcastAttachedTabs();
+      return { tab_id: tabId, selected: true };
+    case 'browser.activate':
+      await chrome.debugger.sendCommand({ tabId }, 'Page.bringToFront');
+      selectedTabId = tabId;
+      await saveAttachedTabs();
+      await broadcastAttachedTabs();
+      return { tab_id: tabId, activated: true };
     case 'browser.snapshot':
       return pageSnapshot(tabId, params.full === true);
     case 'browser.navigate': {

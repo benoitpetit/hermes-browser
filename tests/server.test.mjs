@@ -114,9 +114,9 @@ test('MCP plugin starts the local bridge, rejects other origins, and serves tool
   const listed = await readMessage();
   const names = listed.result.tools.map((tool) => tool.name);
   assert.deepEqual(names, [
-    'browser_status', 'browser_tabs', 'browser_snapshot', 'browser_navigate',
-    'browser_click', 'browser_type', 'browser_press', 'browser_scroll',
-    'browser_requests', 'browser_clear_requests',
+    'browser_status', 'browser_tabs', 'browser_select_tab', 'browser_activate_tab',
+    'browser_snapshot', 'browser_navigate', 'browser_click', 'browser_type',
+    'browser_press', 'browser_scroll', 'browser_requests', 'browser_clear_requests',
   ]);
   const listedTools = new Map(listed.result.tools.map((tool) => [tool.name, tool]));
   assert.equal(listedTools.get('browser_snapshot').annotations.readOnlyHint, true);

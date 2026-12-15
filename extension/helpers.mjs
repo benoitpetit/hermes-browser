@@ -20,6 +20,27 @@ export function normalizeHttpUrl(value) {
   return url.toString();
 }
 
+export function reconcileSelectedTabId(selectedTabId, attachedTabIds) {
+  if (attachedTabIds.has(selectedTabId)) return selectedTabId;
+  if (attachedTabIds.size === 1) return attachedTabIds.values().next().value;
+  return null;
+}
+
+export function resolveAttachedTabId(requestedTabId, attachedTabIds, selectedTabId) {
+  if (Number.isInteger(requestedTabId)) {
+    if (!attachedTabIds.has(requestedTabId)) {
+      throw new Error('Cet onglet n’est pas attaché. Cliquez sur l’icône Hermes Browser dans Chrome, puis réessayez.');
+    }
+    return requestedTabId;
+  }
+  const selected = reconcileSelectedTabId(selectedTabId, attachedTabIds);
+  if (selected !== null) return selected;
+  if (attachedTabIds.size === 0) {
+    throw new Error('Aucun onglet attaché. Cliquez sur l’icône Hermes Browser dans Chrome.');
+  }
+  throw new Error('Plusieurs onglets sont attachés et aucun n’est sélectionné. Appelez browser_tabs puis browser_select_tab.');
+}
+
 export function isSensitiveField(meta = {}) {
   const type = String(meta.type ?? '').toLowerCase();
   const autocomplete = String(meta.autocomplete ?? '').toLowerCase();

@@ -17,9 +17,9 @@ function fakeBroker() {
 test('Hermes tools expose only the compact browser-control surface', () => {
   const tools = createBrowserTools(fakeBroker());
   assert.deepEqual([...tools.keys()], [
-    'browser_status', 'browser_tabs', 'browser_snapshot', 'browser_navigate',
-    'browser_click', 'browser_type', 'browser_press', 'browser_scroll',
-    'browser_requests', 'browser_clear_requests',
+    'browser_status', 'browser_tabs', 'browser_select_tab', 'browser_activate_tab',
+    'browser_snapshot', 'browser_navigate', 'browser_click', 'browser_type',
+    'browser_press', 'browser_scroll', 'browser_requests', 'browser_clear_requests',
   ]);
 });
 
@@ -28,7 +28,7 @@ test('read-only tools are marked for Hermes approval and actions are writes', ()
   for (const name of ['browser_status', 'browser_tabs', 'browser_snapshot', 'browser_requests']) {
     assert.equal(tools.get(name).annotations.readOnlyHint, true);
   }
-  for (const name of ['browser_navigate', 'browser_click', 'browser_type', 'browser_press', 'browser_scroll', 'browser_clear_requests']) {
+  for (const name of ['browser_select_tab', 'browser_activate_tab', 'browser_navigate', 'browser_click', 'browser_type', 'browser_press', 'browser_scroll', 'browser_clear_requests']) {
     assert.equal(tools.get(name).annotations.readOnlyHint, false);
   }
 });
@@ -38,6 +38,17 @@ test('tab listing is available from the bridge status without requiring an activ
   const tools = createBrowserTools(broker);
   assert.deepEqual(await tools.get('browser_tabs').handler(), []);
   assert.deepEqual(broker.calls, []);
+});
+
+test('agent can select an attached tab and activate it when asked', async () => {
+  const broker = fakeBroker();
+  const tools = createBrowserTools(broker);
+  await tools.get('browser_select_tab').handler({ tab_id: 7 });
+  await tools.get('browser_activate_tab').handler({ tab_id: 7 });
+  assert.deepEqual(broker.calls, [
+    { method: 'browser.select', params: { tab_id: 7 } },
+    { method: 'browser.activate', params: { tab_id: 7 } },
+  ]);
 });
 
 test('navigation tool rejects privileged schemes and forwards normalized web URLs', async () => {

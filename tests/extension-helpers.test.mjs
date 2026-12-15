@@ -5,6 +5,8 @@ import {
   isSensitiveField,
   isWritableField,
   normalizeHttpUrl,
+  reconcileSelectedTabId,
+  resolveAttachedTabId,
   redactRequestRecord,
   sanitizeRequestRecord,
 } from '../extension/helpers.mjs';
@@ -21,6 +23,22 @@ test('sensitive credential fields are never exposed for typing', () => {
   assert.equal(isSensitiveField({ autocomplete: 'one-time-code' }), true);
   assert.equal(isSensitiveField({ name: 'credit_card_number' }), true);
   assert.equal(isSensitiveField({ type: 'text', name: 'search' }), false);
+});
+
+test('selected attached tab is used by default and explicit tab IDs remain valid', () => {
+  const attached = new Set([11, 12]);
+  assert.equal(resolveAttachedTabId(undefined, attached, 12), 12);
+  assert.equal(resolveAttachedTabId(11, attached, 12), 11);
+  assert.throws(() => resolveAttachedTabId(undefined, new Set(), null), /Aucun onglet attaché/);
+  assert.throws(() => resolveAttachedTabId(undefined, attached, null), /Plusieurs onglets/);
+  assert.throws(() => resolveAttachedTabId(99, attached, 12), /n’est pas attaché/);
+});
+
+test('selected tab reconciliation keeps a valid choice and only auto-selects an unambiguous tab', () => {
+  assert.equal(reconcileSelectedTabId(12, new Set([11, 12])), 12);
+  assert.equal(reconcileSelectedTabId(99, new Set([11])), 11);
+  assert.equal(reconcileSelectedTabId(99, new Set([11, 12])), null);
+  assert.equal(reconcileSelectedTabId(11, new Set()), null);
 });
 
 test('typing is restricted to writable, non-sensitive fields', () => {
