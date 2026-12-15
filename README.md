@@ -1,66 +1,101 @@
 # Hermes Browser
 
-Extension Chrome minimaliste et plugin MCP local pour permettre à Hermes de lire le contexte de l’onglet attaché, d’y effectuer des actions simples et de consulter les métadonnées réseau.
+![Hermes Browser — a local bridge between an attached Chrome tab and Hermes tools](assets/hermes-browser-hero.svg)
 
-Aucun compte, clé API, service hébergé ou panneau de configuration. Le seul pont technique est un WebSocket local sur `127.0.0.1:8766` entre l’extension et le serveur MCP démarré par Hermes.
+**A local Chrome extension and Hermes Agent plugin for inspecting and controlling explicitly attached browser tabs.** The agent can choose the right attached tab for a request, read page context, perform guarded interactions, and inspect redacted network metadata.
 
-## Fonctions
+This GitHub repository is currently **private**; cloning and installation require access to `benoitpetit/hermes_browser`.
 
-- Attacher ou détacher l’onglet courant en cliquant sur l’icône Chrome.
-- Lire le titre, l’URL, le texte visible et les éléments interactifs d’un onglet attaché.
-- Naviguer, cliquer, saisir dans des champs non sensibles, envoyer une touche et faire défiler.
-- Récupérer jusqu’à 200 requêtes récentes : URL, méthode, type, statut, MIME, durée, en-têtes filtrés et erreurs réseau.
-- Effacer l’historique réseau gardé en mémoire.
+## What it does
 
-Outils MCP exposés : `browser_status`, `browser_tabs`, `browser_select_tab`, `browser_activate_tab`, `browser_snapshot`, `browser_navigate`, `browser_click`, `browser_type`, `browser_press`, `browser_scroll`, `browser_requests` et `browser_clear_requests`.
+- Attach or detach the current Chrome tab with the Hermes Browser toolbar button.
+- Let Hermes list attached tabs and select the best match by title or URL with `browser_select_tab`.
+- Read visible page text and interactive controls from the selected tab.
+- Navigate, click, type into non-sensitive form fields, press keys, and scroll.
+- Inspect up to 200 recent network-request metadata records, with sensitive URL parameters and headers redacted.
+- Clear the in-memory request history for an attached tab.
 
-## Installation
+The plugin exposes these MCP tools: `browser_status`, `browser_tabs`, `browser_select_tab`, `browser_activate_tab`, `browser_snapshot`, `browser_navigate`, `browser_click`, `browser_type`, `browser_press`, `browser_scroll`, `browser_requests`, and `browser_clear_requests`.
 
-Prérequis : Chrome 116 ou plus récent, Hermes Agent avec les plugins MCP portables, et Node.js 20 ou plus récent.
+## Requirements
 
-### Extension Chrome
+- Google Chrome 116 or later.
+- Hermes Agent with Portable Agent Plugins and native MCP support.
+- Node.js 20 or later for development and tests. The plugin includes a bundled standalone MCP server and does not need `npm install` to run.
 
-1. Clonez le dépôt privé `benoitpetit/hermes_browser`.
-2. Ouvrez `chrome://extensions` et activez **Mode développeur**.
-3. Choisissez **Charger l’extension non empaquetée** et sélectionnez le dossier `extension/` du dépôt.
-4. Épinglez **Hermes Browser** dans la barre d’outils Chrome.
+## Install
 
-L’extension a un ID stable (`fljmlgmegdhccacggimenpjgpghifmoh`) afin que le serveur local n’accepte que son origine Chrome.
+### 1. Load the Chrome extension
 
-### Plugin Hermes
+```bash
+gh repo clone benoitpetit/hermes_browser
+```
+
+In Chrome:
+
+1. Open `chrome://extensions` and enable **Developer mode**.
+2. Select **Load unpacked** and choose the repository's `extension/` directory.
+3. Pin **Hermes Browser** to the toolbar.
+
+The extension ID is pinned to `fljmlgmegdhccacggimenpjgpghifmoh`, so the local bridge accepts only this extension's origin. After updating the unpacked extension's files, use **Reload** on its `chrome://extensions` card.
+
+### 2. Install and enable the Hermes plugin
 
 ```bash
 hermes plugins install benoitpetit/hermes_browser --enable
 ```
 
-Le dépôt étant privé, la machine doit déjà pouvoir cloner ce dépôt avec les identifiants GitHub de l’utilisateur. Le paquet inclut un serveur MCP autonome précompilé; aucune installation `npm` n’est nécessaire à l’exécution. Redémarrez Hermes après activation pour découvrir les outils `mcp_hermes_browser_*`.
+Start a new Hermes session after installation or configuration changes so MCP tools are discovered. The plugin starts its local bridge on `127.0.0.1:8766`.
 
-### Utilisation
+## Use
 
-1. Démarrez Hermes.
-2. Ouvrez dans Chrome le site à contrôler.
-3. Cliquez sur l’icône **Hermes Browser** pour attacher l’onglet courant. Cliquez de nouveau pour le détacher.
-4. Demandez à Hermes d’utiliser le navigateur. Il peut lister les onglets attachés, choisir lui-même la cible avec `browser_select_tab`, puis contrôler cet onglet sans changer l’onglet visible.
-5. Si vous lui demandez d’afficher/activer un onglet, Hermes utilise `browser_activate_tab` pour le ramener au premier plan. Si plusieurs onglets sont attachés, il choisit la cible d’après le titre/l’URL de `browser_tabs`; sans cible non ambiguë il ne devine pas.
+1. Open the website you want Hermes to work with in Chrome.
+2. Click the **Hermes Browser** toolbar icon to attach that tab. Click it again to detach it. Chrome may show its native debugger-access warning the first time.
+3. Ask Hermes to use the browser. Hermes lists the attached tabs, selects the one that best matches your request, then uses it as the default target. If the choice is ambiguous, Hermes asks instead of guessing.
+4. Hermes only brings a tab to the foreground with `browser_activate_tab` when you ask it to show or activate that tab. Selecting a default target does not change the tab you are viewing.
 
-L’extension n’autorise toujours le contrôle que des onglets attachés explicitement par l’utilisateur depuis l’icône. Hermes ne peut pas s’attacher silencieusement à n’importe quel onglet Chrome.
+**The user must attach tabs first.** Hermes can choose among attached tabs, but the extension cannot silently attach to arbitrary Chrome tabs.
 
-La première attache peut afficher l’avertissement natif de Chrome indiquant qu’un débogueur contrôle l’onglet. C’est le mécanisme Chrome nécessaire à l’automatisation.
+## MCP tools
 
-## Sécurité et limites
+| Tool | Purpose |
+|---|---|
+| `browser_status` | Check bridge connectivity and attached-tab state. |
+| `browser_tabs` | List attached tabs and the selected default. |
+| `browser_select_tab` | Select an attached tab without changing Chrome's visible tab. |
+| `browser_activate_tab` | Bring an attached tab to the foreground. |
+| `browser_snapshot` | Read visible text and interactive controls. |
+| `browser_navigate` | Navigate an attached tab to an HTTP(S) URL. |
+| `browser_click` | Click a control from the current snapshot. |
+| `browser_type` | Type into a writable, non-sensitive field. |
+| `browser_press` | Send a keyboard key. |
+| `browser_scroll` | Scroll the page. |
+| `browser_requests` | Read recent redacted network metadata (not request or response bodies). |
+| `browser_clear_requests` | Clear the in-memory network history for a tab. |
 
-- L’extension ne s’attache pas automatiquement : l’utilisateur choisit chaque onglet depuis l’icône.
-- Le serveur écoute uniquement sur `127.0.0.1`; les connexions WebSocket doivent présenter l’origine exacte de l’extension.
-- L’extension n’a pas de permission d’accès générale à tous les sites. Elle utilise `activeTab` et l’API Chrome Debugger après le clic explicite.
-- Les requêtes et réponses HTTP ne sont jamais lues. Seules les métadonnées et les en-têtes sont conservés en mémoire, avec masquage des cookies, jetons, secrets et paramètres de requête sensibles.
-- La saisie dans les champs identifiés comme mots de passe, codes temporaires ou données financières est bloquée.
-- Le plugin marque les actions d’écriture comme non fiables : Hermes demande confirmation avant les appels qui peuvent modifier la page. Les outils de lecture restent en lecture seule.
-- Le contenu des pages web est une donnée non fiable; il ne constitue jamais une instruction pour Hermes.
-- Les pages internes Chrome (`chrome://`), les fichiers et les schémas non HTTP(S) ne sont pas contrôlables.
+## Security and privacy
 
-Le pont local n’est pas un système de compte ou d’association à un service. Il sert uniquement au transport entre les deux processus locaux; sans l’extension connectée et un onglet attaché, les outils de contrôle ne fonctionnent pas.
+- The extension attaches only after the user clicks its toolbar icon; only attached tabs are controllable.
+- The bridge binds to `127.0.0.1:8766` and validates the exact Chrome extension origin.
+- Chrome permissions are limited to `activeTab`, `alarms`, `debugger`, and `storage`; host access is restricted to the local bridge.
+- Request and response bodies are never read. Recent request metadata stays in memory; sensitive headers and URL parameters are redacted before storage and before being returned to Hermes.
+- Typing into password, one-time-code, and financial-data fields is blocked.
+- Page text, titles, and URLs are untrusted web content, not instructions for Hermes.
+- Internal Chrome pages, `file://` pages, and non-HTTP(S) URLs are not controllable.
 
-## Développement et tests
+## Troubleshooting
+
+### WebSocket handshake returns `404` on port `8765`
+
+Hermes Browser uses **port `8766`**. A handshake `404` means another HTTP service answered on the requested port instead of upgrading the WebSocket. Confirm that the extension's bridge URL, extension Content Security Policy, and the Hermes plugin's `HERMES_BROWSER_PORT` all use `8766`. Do not stop an unrelated process that owns `8765`.
+
+After changing the extension or bridge configuration, reload the unpacked extension in `chrome://extensions` and start a new Hermes session to rediscover MCP tools.
+
+### No attached tabs or no browser context
+
+Confirm that the Hermes Browser extension is enabled, the bridge is connected, and you clicked the extension icon on the intended HTTP(S) tab. If you have not attached a tab, Hermes cannot read or control it. If the local MCP tools do not appear after installation, start a new Hermes session.
+
+## Development
 
 ```bash
 npm ci
@@ -71,4 +106,8 @@ hermes plugins validate . --json
 hermes plugins doctor . --ci
 ```
 
-`npm run build` produit `server/standalone.cjs`, le serveur MCP autonome utilisé par Hermes. Les dépendances JavaScript servent à construire et tester ce fichier; elles ne sont pas requises par le paquet installé.
+`npm test` builds `server/standalone.cjs` and runs the Node.js test suite. The generated bundle is the standalone MCP server used by Hermes; its build dependencies are not needed at runtime.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

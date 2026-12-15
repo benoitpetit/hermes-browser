@@ -47,7 +47,7 @@ async function recoverAttachedTabs() {
     await saveAttachedTabs();
     for (const tabId of valid) await updateBadge(tabId, true);
   } catch (error) {
-    console.warn('Hermes Browser: restauration des onglets attachés impossible.', error);
+    console.warn('Hermes Browser: could not restore attached tabs.', error);
   }
 }
 
@@ -58,7 +58,7 @@ async function saveAttachedTabs() {
       selectedTabId: reconcileSelectedTabId(selectedTabId, new Set(attachedTabs.keys())),
     });
   } catch (error) {
-    console.warn('Hermes Browser: état de session non sauvegardé.', error);
+    console.warn('Hermes Browser: could not save session state.', error);
   }
 }
 
@@ -122,7 +122,7 @@ async function updateBadge(tabId, isAttached, error = false) {
     await chrome.action.setBadgeBackgroundColor({ tabId, color: error ? '#b42318' : '#237a57' });
     await chrome.action.setTitle({
       tabId,
-      title: error ? `Hermes Browser — erreur : ${error}` : isAttached ? 'Hermes contrôle cet onglet — cliquer pour détacher' : 'Cliquer pour attacher cet onglet à Hermes',
+      title: error ? `Hermes Browser — error: ${error}` : isAttached ? 'Hermes controls this tab — click to detach' : 'Click to attach this tab to Hermes',
     });
   } catch {
     // The tab may have closed before its badge could be updated.
@@ -131,9 +131,9 @@ async function updateBadge(tabId, isAttached, error = false) {
 
 async function attachActiveTab(tab) {
   const tabId = tab?.id;
-  if (!Number.isInteger(tabId) || tabId < 1) throw new Error('Onglet Chrome introuvable.');
+  if (!Number.isInteger(tabId) || tabId < 1) throw new Error('Chrome tab not found.');
   if (!['http:', 'https:'].includes(new URL(tab.url ?? '').protocol)) {
-    throw new Error('Cette page Chrome interne ne peut pas être contrôlée. Ouvrez un site HTTP(S).');
+    throw new Error('Internal Chrome pages cannot be controlled. Open an HTTP(S) website.');
   }
   const target = { tabId };
   await chrome.debugger.attach(target, '1.3');
@@ -174,7 +174,7 @@ function removeAttachedTab(tabId) {
 
 function requireAttached(tabId) {
   if (!Number.isInteger(tabId) || !attachedTabs.has(tabId)) {
-    throw new Error('Cet onglet n’est pas attaché. Cliquez sur l’icône Hermes Browser dans Chrome, puis réessayez.');
+    throw new Error('This tab is not attached. Click the Hermes Browser toolbar icon in Chrome, then try again.');
   }
   return tabId;
 }
@@ -187,7 +187,7 @@ async function isolatedContext(tabId) {
   const target = { tabId };
   const { frameTree } = await chrome.debugger.sendCommand(target, 'Page.getFrameTree');
   const frameId = frameTree?.frame?.id;
-  if (!frameId) throw new Error('Impossible de trouver le cadre principal de la page.');
+  if (!frameId) throw new Error('Could not find the page main frame.');
   const cached = isolatedContexts.get(tabId);
   if (cached?.frameId === frameId) return cached.contextId;
   const world = await chrome.debugger.sendCommand(target, 'Page.createIsolatedWorld', {
@@ -209,7 +209,7 @@ async function evaluate(tabId, expression) {
     awaitPromise: true,
   });
   if (response.exceptionDetails) {
-    throw new Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text ?? 'Erreur d’exécution dans la page.');
+    throw new Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text ?? 'Page execution failed.');
   }
   return response.result?.value;
 }
@@ -274,7 +274,7 @@ function collectPage(full, maxControls, targetIndex = null) {
 
 async function pageSnapshot(tabId, full) {
   const page = await evaluate(tabId, `(${collectPage.toString()})(${Boolean(full)}, ${MAX_CONTROLS}, null)`);
-  if (!page) throw new Error('Impossible de lire cette page.');
+  if (!page) throw new Error('Could not read this page.');
   const references = page.refs.map((item) => ({ ...item, sensitive: isSensitiveField(item.meta) }));
   controlRefs.set(tabId, new Map(references.map(({ ref, index, fingerprint, meta, sensitive }) => [ref, { index, fingerprint, meta, sensitive }])));
   return {
@@ -293,12 +293,12 @@ async function pageSnapshot(tabId, full) {
 async function targetMetrics(tabId, ref) {
   const references = controlRefs.get(tabId);
   const stored = references?.get(ref);
-  if (!stored) throw new Error('Référence absente ou expirée. Appelez browser_snapshot pour obtenir des références à jour.');
+  if (!stored) throw new Error('Reference is missing or expired. Call browser_snapshot to get current references.');
   const metrics = await evaluate(tabId, `(${collectPage.toString()})(false, ${MAX_CONTROLS}, ${stored.index})`);
   if (!metrics || metrics.fingerprint !== stored.fingerprint) {
-    throw new Error('La page a changé depuis le snapshot. Appelez browser_snapshot puis réessayez.');
+    throw new Error('The page changed after the snapshot. Call browser_snapshot and try again.');
   }
-  if (metrics.disabled) throw new Error('Ce contrôle est désactivé.');
+  if (metrics.disabled) throw new Error('This control is disabled.');
   return { ...metrics, sensitive: stored.sensitive || metrics.sensitive };
 }
 
@@ -351,7 +351,7 @@ async function handleRequest(message) {
     case 'browser.tabs':
       return Promise.all([...attachedTabs.keys()].map((id) => describeTab(id)));
     case 'browser.select':
-      if (!Number.isInteger(params.tab_id)) throw new Error('Indiquez tab_id depuis browser_tabs pour sélectionner un onglet.');
+      if (!Number.isInteger(params.tab_id)) throw new Error('Provide tab_id from browser_tabs to select a tab.');
       selectedTabId = tabId;
       await saveAttachedTabs();
       await broadcastAttachedTabs();
@@ -367,7 +367,7 @@ async function handleRequest(message) {
     case 'browser.navigate': {
       const url = normalizeHttpUrl(params.url);
       const result = await chrome.debugger.sendCommand({ tabId }, 'Page.navigate', { url });
-      if (result.errorText) throw new Error(`Navigation impossible : ${result.errorText}`);
+      if (result.errorText) throw new Error(`Navigation failed: ${result.errorText}`);
       controlRefs.delete(tabId);
       isolatedContexts.delete(tabId);
       await waitForDocumentReady(tabId);
@@ -382,10 +382,10 @@ async function handleRequest(message) {
     case 'browser.type': {
       const ref = String(params.ref ?? '');
       const text = String(params.text ?? '');
-      if (text.length > 20_000) throw new Error('Le texte dépasse la limite de 20 000 caractères.');
+      if (text.length > 20_000) throw new Error('Text exceeds the 20,000-character limit.');
       const target = await targetMetrics(tabId, ref);
-      if (target.sensitive || isSensitiveField(target.meta)) throw new Error('La saisie dans un champ de mot de passe, code ou donnée financière est bloquée.');
-      if (!isWritableField(target.meta)) throw new Error('La référence ne correspond pas à un champ de saisie modifiable.');
+      if (target.sensitive || isSensitiveField(target.meta)) throw new Error('Typing into password, code, or financial-data fields is blocked.');
+      if (!isWritableField(target.meta)) throw new Error('The reference does not identify a writable input field.');
       await clickAt(tabId, target.rect);
       if (params.clear !== false) {
         await pressKey(tabId, 'a', ['Control']);
@@ -396,7 +396,7 @@ async function handleRequest(message) {
     }
     case 'browser.press': {
       const key = String(params.key ?? '');
-      if (!key || key.length > 32) throw new Error('Touche clavier invalide.');
+      if (!key || key.length > 32) throw new Error('Invalid keyboard key.');
       const modifiers = Array.isArray(params.modifiers) ? params.modifiers.filter((item) => ['Alt', 'Control', 'Meta', 'Shift'].includes(item)) : [];
       await pressKey(tabId, key, modifiers);
       return { tab_id: tabId, pressed: key };
@@ -421,13 +421,13 @@ async function handleRequest(message) {
       return { tab_id: tabId, cleared: true };
     }
     default:
-      throw new Error(`Commande inconnue : ${message.method}`);
+      throw new Error(`Unknown command: ${message.method}`);
   }
 }
 
 chrome.action.onClicked.addListener((tab) => {
   void (async () => {
-    if (!Number.isInteger(tab.id)) throw new Error('Onglet Chrome introuvable.');
+    if (!Number.isInteger(tab.id)) throw new Error('Chrome tab not found.');
     if (attachedTabs.has(tab.id)) await detachTab(tab.id);
     else await attachActiveTab(tab);
   })().catch((error) => {
@@ -469,7 +469,7 @@ chrome.debugger.onEvent.addListener((source, method, params = {}) => {
       url: params.response?.url ?? '',
     });
   } else if (method === 'Network.loadingFailed') {
-    recordTabRequest(tabId, params.requestId, { failure: params.errorText ?? 'Échec réseau.' });
+    recordTabRequest(tabId, params.requestId, { failure: params.errorText ?? 'Network request failed.' });
   }
 });
 

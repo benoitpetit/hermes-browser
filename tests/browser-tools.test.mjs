@@ -54,7 +54,7 @@ test('agent can select an attached tab and activate it when asked', async () => 
 test('navigation tool rejects privileged schemes and forwards normalized web URLs', async () => {
   const broker = fakeBroker();
   const tools = createBrowserTools(broker);
-  await assert.rejects(tools.get('browser_navigate').handler({ url: 'chrome://extensions' }), /http ou https/i);
+  await assert.rejects(tools.get('browser_navigate').handler({ url: 'chrome://extensions' }), /http and https/i);
   await tools.get('browser_navigate').handler({ tab_id: 7, url: 'example.com/path' });
   assert.deepEqual(broker.calls.at(-1), {
     method: 'browser.navigate',

@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="480" viewBox="0 0 1200 480" fill="none" role="img" aria-labelledby="title desc">
+  <title id="title">Attached browser tab connects to Hermes Browser tools</title>
+  <desc id="desc">An abstract browser-agent diagram. An explicitly attached Chrome tab sends page context and redacted network metadata through a secure local bridge to Hermes Browser tools.</desc>
+
+  <rect width="1200" height="480" fill="#F2F2F0"/>
+  <path d="M0 0H1200V480H0z" fill="#F2F2F0"/>
+  <path d="M48 54H1152" stroke="#111111" stroke-opacity=".14"/>
+  <text x="48" y="38" fill="#111111" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" letter-spacing="2.2">BROWSER CONTEXT / LOCAL EXECUTION</text>
+  <text x="1152" y="38" text-anchor="end" fill="#111111" fill-opacity=".56" font-family="Arial, Helvetica, sans-serif" font-size="10" font-weight="700" letter-spacing="1.7">01 — PRIVATE BY DESIGN</text>
+
+  <!-- Attached browser tab -->
+  <g>
+    <rect x="48" y="102" width="304" height="310" rx="8" fill="#111111"/>
+    <path d="M56 102H344a8 8 0 0 1 8 8v44H48v-44a8 8 0 0 1 8-8Z" fill="#202020"/>
+    <circle cx="70" cy="127" r="5" fill="#F2F2F0" fill-opacity=".38"/>
+    <circle cx="88" cy="127" r="5" fill="#F2F2F0" fill-opacity=".38"/>
+    <circle cx="106" cy="127" r="5" fill="#F2F2F0" fill-opacity=".38"/>
+    <path d="M137 102h134a8 8 0 0 1 8 8v35H129v-35a8 8 0 0 1 8-8Z" fill="#F2F2F0"/>
+    <circle cx="146" cy="124" r="4" fill="#0000F2"/>
+    <text x="159" y="128" fill="#111111" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" letter-spacing="1.2">CHROME TAB</text>
+    <rect x="66" y="168" width="268" height="34" rx="3" fill="#2B2B2B"/>
+    <circle cx="83" cy="185" r="5" stroke="#F2F2F0" stroke-opacity=".7" stroke-width="1.4"/>
+    <path d="m80 185 2 2 4-5" stroke="#F2F2F0" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="98" y="189" fill="#F2F2F0" fill-opacity=".75" font-family="Arial, Helvetica, sans-serif" font-size="10" letter-spacing="1">ATTACHMENT ACTIVE</text>
+    <rect x="66" y="218" width="268" height="87" rx="3" fill="#F2F2F0"/>
+    <rect x="80" y="233" width="31" height="31" rx="2" fill="#0000F2"/>
+    <path d="M89 249h13M95.5 242.5v13" stroke="#F2F2F0" stroke-width="2" stroke-linecap="square"/>
+    <rect x="122" y="235" width="138" height="6" rx="3" fill="#111111"/>
+    <rect x="122" y="248" width="188" height="4" rx="2" fill="#111111" fill-opacity=".22"/>
+    <rect x="122" y="258" width="157" height="4" rx="2" fill="#111111" fill-opacity=".22"/>
+    <rect x="80" y="278" width="230" height="1" fill="#111111" fill-opacity=".17"/>
+    <rect x="80" y="289" width="164" height="4" rx="2" fill="#111111" fill-opacity=".22"/>
+    <text x="67" y="330" fill="#F2F2F0" fill-opacity=".48" font-family="Arial, Helvetica, sans-serif" font-size="9" font-weight="700" letter-spacing="1.7">PAGE CONTEXT</text>
+    <text x="67" y="348" fill="#F2F2F0" font-family="Arial, Helvetica, sans-serif" font-size="12" font-weight="700" letter-spacing=".7">DOM · TITLE · SELECTION</text>
+    <text x="67" y="377" fill="#F2F2F0" fill-opacity=".48" font-family="Arial, Helvetica, sans-serif" font-size="9" font-weight="700" letter-spacing="1.7">NETWORK METADATA</text>
+    <rect x="67" y="386" width="58" height="7" rx="1" fill="#F2F2F0" fill-opacity=".78"/>
+    <rect x="132" y="386" width="46" height="7" rx="1" fill="#F2F2F0" fill-opacity=".22"/>
+    <rect x="185" y="386" width="92" height="7" rx="1" fill="#F2F2F0" fill-opacity=".22"/>
+    <path d="M304 329v46" stroke="#F2F2F0" stroke-opacity=".3" stroke-dasharray="2 4"/>
+    <rect x="283" y="349" width="42" height="18" rx="9" fill="#F2F200"/>
+    <text x="304" y="361" text-anchor="middle" fill="#111111" font-family="Arial, Helvetica, sans-serif" font-size="8" font-weight="700" letter-spacing=".5">LOCAL</text>
+  </g>
+
+  <!-- Secure local bridge -->
+  <g>
+    <path d="M352 255H423" stroke="#0000F2" stroke-width="2"/>
+    <path d="m415 247 8 8-8 8" stroke="#0000F2" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/>
+    <circle cx="374" cy="255" r="3" fill="#0000F2"/>
+    <circle cx="393" cy="255" r="3" fill="#0000F2"/>
+    <circle cx="412" cy="255" r="3" fill="#0000F2"/>
+    <rect x="424" y="143" width="340" height="224" rx="8" fill="#0000F2"/>
+    <path d="M444 167H744" stroke="#F2F2F0" stroke-opacity=".25"/>
+    <text x="448" y="160" fill="#F2F2F0" fill-opacity=".72" font-family="Arial, Helvetica, sans-serif" font-size="9" font-weight="700" letter-spacing="1.8">SECURE HANDOFF</text>
+    <g transform="translate(453 197)">
+      <path d="M10 19v-7a8 8 0 0 1 16 0v7" stroke="#F2F2F0" stroke-width="2"/>
+      <rect x="6" y="18" width="24" height="21" rx="3" stroke="#F2F2F0" stroke-width="2"/>
+      <circle cx="18" cy="27" r="2" fill="#F2F200"/>
+      <path d="M18 29v4" stroke="#F2F200" stroke-width="2"/>
+    </g>
+    <text x="501" y="226" fill="#F2F2F0" font-family="Arial, Helvetica, sans-serif" font-size="26" font-weight="700" letter-spacing="-.6">LOCAL BRIDGE</text>
+    <text x="453" y="259" fill="#F2F2F0" fill-opacity=".68" font-family="Arial, Helvetica, sans-serif" font-size="10" font-weight="700" letter-spacing="1.2">CONTEXT IN / TOOL CALL OUT</text>
+    <rect x="453" y="278" width="282" height="1" fill="#F2F2F0" fill-opacity=".25"/>
+    <rect x="453" y="296" width="114" height="29" rx="3" fill="#F2F2F0" fill-opacity=".12" stroke="#F2F2F0" stroke-opacity=".3"/>
+    <text x="466" y="315" fill="#F2F2F0" font-family="Arial, Helvetica, sans-serif" font-size="10" font-weight="700" letter-spacing=".8">PAGE CONTEXT</text>
+    <rect x="576" y="296" width="159" height="29" rx="3" fill="#F2F2F0" fill-opacity=".12" stroke="#F2F2F0" stroke-opacity=".3"/>
+    <rect x="589" y="307" width="31" height="7" rx="1" fill="#F2F200"/>
+    <rect x="625" y="307" width="22" height="7" rx="1" fill="#F2F2F0" fill-opacity=".38"/>
+    <rect x="652" y="307" width="69" height="7" rx="1" fill="#F2F2F0" fill-opacity=".38"/>
+    <text x="453" y="349" fill="#F2F2F0" fill-opacity=".66" font-family="Arial, Helvetica, sans-serif" font-size="9" font-weight="700" letter-spacing="1.4">SENSITIVE VALUES REDACTED</text>
+    <path d="M764 255H832" stroke="#0000F2" stroke-width="2"/>
+    <path d="m824 247 8 8-8 8" stroke="#0000F2" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"/>
+  </g>
+
+  <!-- Hermes tool surface -->
+  <g>
+    <rect x="832" y="102" width="320" height="310" rx="8" fill="#FFFFFF" stroke="#111111" stroke-width="1.5"/>
+    <path d="M832 157H1152" stroke="#111111" stroke-opacity=".18"/>
+    <text x="858" y="133" fill="#111111" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" letter-spacing="1.6">HERMES TOOLS</text>
+    <rect x="1087" y="116" width="42" height="20" rx="10" fill="#F2F2F0"/>
+    <circle cx="1099" cy="126" r="3" fill="#0000F2"/>
+    <text x="1107" y="129" fill="#111111" font-family="Arial, Helvetica, sans-serif" font-size="8" font-weight="700" letter-spacing=".8">READY</text>
+    <g>
+      <rect x="858" y="178" width="268" height="54" rx="4" fill="#F2F2F0"/>
+      <rect x="873" y="192" width="26" height="26" rx="2" fill="#0000F2"/>
+      <path d="M880 205h12M886 199v12" stroke="#F2F2F0" stroke-width="1.6"/>
+      <text x="914" y="200" fill="#111111" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" letter-spacing=".5">READ PAGE</text>
+      <text x="914" y="216" fill="#111111" fill-opacity=".48" font-family="Arial, Helvetica, sans-serif" font-size="9" letter-spacing=".8">DOM · VISIBLE CONTENT</text>
+      <path d="m1101 202 4 4 8-9" stroke="#0000F2" stroke-width="1.7" stroke-linecap="square"/>
+    </g>
+    <g>
+      <rect x="858" y="243" width="268" height="54" rx="4" fill="#F2F2F0"/>
+      <rect x="873" y="257" width="26" height="26" rx="2" fill="#111111"/>
+      <path d="M880 266h12M880 271h12M880 276h7" stroke="#F2F2F0" stroke-width="1.4"/>
+      <text x="914" y="265" fill="#111111" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" letter-spacing=".5">INSPECT</text>
+      <text x="914" y="281" fill="#111111" fill-opacity=".48" font-family="Arial, Helvetica, sans-serif" font-size="9" letter-spacing=".8">REQUESTS · RESPONSES</text>
+      <path d="m1101 267 4 4 8-9" stroke="#0000F2" stroke-width="1.7" stroke-linecap="square"/>
+    </g>
+    <g>
+      <rect x="858" y="308" width="268" height="54" rx="4" fill="#F2F2F0"/>
+      <rect x="873" y="322" width="26" height="26" rx="2" fill="#111111"/>
+      <path d="M880 330h12v10h-12zM883 326h6" stroke="#F2F2F0" stroke-width="1.4"/>
+      <text x="914" y="330" fill="#111111" font-family="Arial, Helvetica, sans-serif" font-size="11" font-weight="700" letter-spacing=".5">INTERACT</text>
+      <text x="914" y="346" fill="#111111" fill-opacity=".48" font-family="Arial, Helvetica, sans-serif" font-size="9" letter-spacing=".8">CLICK · TYPE · NAVIGATE</text>
+      <path d="m1101 332 4 4 8-9" stroke="#0000F2" stroke-width="1.7" stroke-linecap="square"/>
+    </g>
+    <path d="M858 386H1126" stroke="#111111" stroke-opacity=".18"/>
+    <text x="858" y="399" fill="#111111" fill-opacity=".52" font-family="Arial, Helvetica, sans-serif" font-size="8" font-weight="700" letter-spacing="1.3">DIRECTED BY YOUR AGENT</text>
+    <rect x="1090" y="382" width="36" height="8" rx="1" fill="#F2F200"/>
+  </g>
+
+  <path d="M48 436H1152" stroke="#111111" stroke-opacity=".14"/>
+  <text x="48" y="458" fill="#111111" fill-opacity=".5" font-family="Arial, Helvetica, sans-serif" font-size="9" font-weight="700" letter-spacing="1.5">ATTACHED TAB → PRIVATE CONTEXT → LOCAL TOOLS</text>
+  <text x="1152" y="458" text-anchor="end" fill="#111111" fill-opacity=".5" font-family="Arial, Helvetica, sans-serif" font-size="9" font-weight="700" letter-spacing="1.5">NO REMOTE PAGE PROXY</text>
+</svg>

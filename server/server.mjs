@@ -7,8 +7,8 @@ import { createBrowserTools } from '../src/browser-tools.mjs';
 
 const extensionId = process.env.HERMES_BROWSER_EXTENSION_ID ?? 'fljmlgmegdhccacggimenpjgpghifmoh';
 const port = Number(process.env.HERMES_BROWSER_PORT ?? 8766);
-if (!/^[a-p]{32}$/.test(extensionId)) throw new Error('HERMES_BROWSER_EXTENSION_ID doit être un identifiant Chrome valide.');
-if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('HERMES_BROWSER_PORT doit être compris entre 1 et 65535.');
+if (!/^[a-p]{32}$/.test(extensionId)) throw new Error('HERMES_BROWSER_EXTENSION_ID must be a valid Chrome extension ID.');
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('HERMES_BROWSER_PORT must be between 1 and 65535.');
 
 async function start() {
 const broker = new BridgeBroker();
@@ -19,7 +19,7 @@ const bridge = new WebSocketServer({
   perMessageDeflate: false,
   verifyClient: (info, done) => {
     const allowed = isExtensionOrigin(info.origin, extensionId);
-    done(allowed, allowed ? undefined : 403, allowed ? undefined : 'Origine refusée');
+    done(allowed, allowed ? undefined : 403, allowed ? undefined : 'Origin rejected');
   },
 });
 bridge.on('connection', (socket) => broker.connect(socket));

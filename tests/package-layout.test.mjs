@@ -49,5 +49,5 @@ test('bundled browser skill teaches the agent to choose an attached tab before a
   assert.match(skill, /mcp_hermes_browser_browser_tabs/);
   assert.match(skill, /mcp_hermes_browser_browser_select_tab/);
   assert.match(skill, /mcp_hermes_browser_browser_activate_tab/);
-  assert.match(skill, /explicitement attachés/i);
+  assert.match(skill, /explicitly attached/i);
 });

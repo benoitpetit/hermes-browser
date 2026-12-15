@@ -14,8 +14,8 @@ import {
 test('navigation accepts web URLs and refuses privileged browser schemes', () => {
   assert.equal(normalizeHttpUrl('example.com'), 'https://example.com/');
   assert.equal(normalizeHttpUrl('http://127.0.0.1:8080/path'), 'http://127.0.0.1:8080/path');
-  assert.throws(() => normalizeHttpUrl('chrome://extensions'), /http ou https/i);
-  assert.throws(() => normalizeHttpUrl('javascript:alert(1)'), /http ou https/i);
+  assert.throws(() => normalizeHttpUrl('chrome://extensions'), /http and https/i);
+  assert.throws(() => normalizeHttpUrl('javascript:alert(1)'), /http and https/i);
 });
 
 test('sensitive credential fields are never exposed for typing', () => {
@@ -29,9 +29,9 @@ test('selected attached tab is used by default and explicit tab IDs remain valid
   const attached = new Set([11, 12]);
   assert.equal(resolveAttachedTabId(undefined, attached, 12), 12);
   assert.equal(resolveAttachedTabId(11, attached, 12), 11);
-  assert.throws(() => resolveAttachedTabId(undefined, new Set(), null), /Aucun onglet attaché/);
-  assert.throws(() => resolveAttachedTabId(undefined, attached, null), /Plusieurs onglets/);
-  assert.throws(() => resolveAttachedTabId(99, attached, 12), /n’est pas attaché/);
+  assert.throws(() => resolveAttachedTabId(undefined, new Set(), null), /No attached tabs/);
+  assert.throws(() => resolveAttachedTabId(undefined, attached, null), /Multiple tabs/);
+  assert.throws(() => resolveAttachedTabId(99, attached, 12), /not attached/);
 });
 
 test('selected tab reconciliation keeps a valid choice and only auto-selects an unambiguous tab', () => {

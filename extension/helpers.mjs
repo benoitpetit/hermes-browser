@@ -9,13 +9,13 @@ export function normalizeHttpUrl(value) {
   try {
     url = new URL(candidate);
   } catch {
-    throw new TypeError('URL invalide.');
+    throw new TypeError('Invalid URL.');
   }
   if (!['http:', 'https:'].includes(url.protocol)) {
-    throw new TypeError('Seules les URL http ou https sont autorisées.');
+    throw new TypeError('Only http and https URLs are allowed.');
   }
   if (!url.hostname || url.username || url.password) {
-    throw new TypeError('URL invalide ou contenant des identifiants.');
+    throw new TypeError('Invalid URL or URL containing credentials.');
   }
   return url.toString();
 }
@@ -29,16 +29,16 @@ export function reconcileSelectedTabId(selectedTabId, attachedTabIds) {
 export function resolveAttachedTabId(requestedTabId, attachedTabIds, selectedTabId) {
   if (Number.isInteger(requestedTabId)) {
     if (!attachedTabIds.has(requestedTabId)) {
-      throw new Error('Cet onglet n’est pas attaché. Cliquez sur l’icône Hermes Browser dans Chrome, puis réessayez.');
+      throw new Error('This tab is not attached. Click the Hermes Browser toolbar icon in Chrome, then try again.');
     }
     return requestedTabId;
   }
   const selected = reconcileSelectedTabId(selectedTabId, attachedTabIds);
   if (selected !== null) return selected;
   if (attachedTabIds.size === 0) {
-    throw new Error('Aucun onglet attaché. Cliquez sur l’icône Hermes Browser dans Chrome.');
+    throw new Error('No attached tabs. Click the Hermes Browser toolbar icon in Chrome.');
   }
-  throw new Error('Plusieurs onglets sont attachés et aucun n’est sélectionné. Appelez browser_tabs puis browser_select_tab.');
+  throw new Error('Multiple tabs are attached and none is selected. Call browser_tabs, then browser_select_tab.');
 }
 
 export function isSensitiveField(meta = {}) {
