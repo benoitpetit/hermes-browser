@@ -6,7 +6,7 @@ import { isExtensionOrigin } from '../src/bridge-core.mjs';
 import { createBrowserTools } from '../src/browser-tools.mjs';
 
 const extensionId = process.env.HERMES_BROWSER_EXTENSION_ID ?? 'fljmlgmegdhccacggimenpjgpghifmoh';
-const port = Number(process.env.HERMES_BROWSER_PORT ?? 8765);
+const port = Number(process.env.HERMES_BROWSER_PORT ?? 8766);
 if (!/^[a-p]{32}$/.test(extensionId)) throw new Error('HERMES_BROWSER_EXTENSION_ID doit être un identifiant Chrome valide.');
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('HERMES_BROWSER_PORT doit être compris entre 1 et 65535.');
 

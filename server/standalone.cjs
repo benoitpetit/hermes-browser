@@ -40671,7 +40671,7 @@ function createBrowserTools(broker) {
 
 // server/server.mjs
 var extensionId = process.env.HERMES_BROWSER_EXTENSION_ID ?? "fljmlgmegdhccacggimenpjgpghifmoh";
-var port = Number(process.env.HERMES_BROWSER_PORT ?? 8765);
+var port = Number(process.env.HERMES_BROWSER_PORT ?? 8766);
 if (!/^[a-p]{32}$/.test(extensionId)) throw new Error("HERMES_BROWSER_EXTENSION_ID doit \xEAtre un identifiant Chrome valide.");
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("HERMES_BROWSER_PORT doit \xEAtre compris entre 1 et 65535.");
 async function start() {

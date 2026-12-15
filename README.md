@@ -2,7 +2,7 @@
 
 Extension Chrome minimaliste et plugin MCP local pour permettre à Hermes de lire le contexte de l’onglet attaché, d’y effectuer des actions simples et de consulter les métadonnées réseau.
 
-Aucun compte, clé API, service hébergé ou panneau de configuration. Le seul pont technique est un WebSocket local sur `127.0.0.1:8765` entre l’extension et le serveur MCP démarré par Hermes.
+Aucun compte, clé API, service hébergé ou panneau de configuration. Le seul pont technique est un WebSocket local sur `127.0.0.1:8766` entre l’extension et le serveur MCP démarré par Hermes.
 
 ## Fonctions
 

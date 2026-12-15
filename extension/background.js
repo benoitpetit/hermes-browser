@@ -10,7 +10,7 @@ import {
   recordRequest as recordLogRequest,
 } from './request-log.mjs';
 
-const BRIDGE_URL = 'ws://127.0.0.1:8765';
+const BRIDGE_URL = 'ws://127.0.0.1:8766';
 const BRIDGE_ALARM = 'hermes-browser-reconnect';
 const RECONNECT_ALARM = 'hermes-browser-reconnect-once';
 const MAX_CONTROLS = 150;

@@ -34,5 +34,12 @@ test('Hermes portable plugin launches the bundled MCP server with no account cre
   assert.equal(server.command, 'node');
   assert.deepEqual(server.args, ['${PLUGIN_ROOT}/server/standalone.cjs']);
   assert.equal(server.cwd, '${PLUGIN_ROOT}');
-  assert.deepEqual(server.env, { HERMES_BROWSER_PORT: '8765' });
+  assert.deepEqual(server.env, { HERMES_BROWSER_PORT: '8766' });
+
+  const manifest = await readJson('extension/manifest.json');
+  assert.match(manifest.content_security_policy.extension_pages, /ws:\/\/127\.0\.0\.1:8766/);
+  const background = await readFile(path.join(root, 'extension/background.js'), 'utf8');
+  assert.match(background, /const BRIDGE_URL = 'ws:\/\/127\.0\.0\.1:8766'/);
+  const serverSource = await readFile(path.join(root, 'server/server.mjs'), 'utf8');
+  assert.match(serverSource, /HERMES_BROWSER_PORT \?\? 8766/);
 });

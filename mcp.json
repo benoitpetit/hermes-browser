@@ -9,7 +9,7 @@
       ],
       "cwd": "${PLUGIN_ROOT}",
       "env": {
-        "HERMES_BROWSER_PORT": "8765"
+        "HERMES_BROWSER_PORT": "8766"
       }
     }
   }

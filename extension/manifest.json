@@ -23,6 +23,6 @@
     "default_title": "Attacher ou détacher cet onglet pour Hermes"
   },
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; connect-src 'self' ws://127.0.0.1:8765;"
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; connect-src 'self' ws://127.0.0.1:8766;"
   }
 }
