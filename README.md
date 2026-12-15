@@ -1,10 +1,8 @@
 # Hermes Browser
 
-![Hermes Browser — a local bridge between an attached Chrome tab and Hermes tools](assets/hermes-browser-hero.svg)
+![Hermes Browser community plugin connecting Chrome to Hermes Agent](assets/hermes-browser-banner.png)
 
 **A local Chrome extension and Hermes Agent plugin for inspecting and controlling explicitly attached browser tabs.** The agent can choose the right attached tab for a request, read page context, perform guarded interactions, and inspect redacted network metadata.
-
-This GitHub repository is currently **private**; cloning and installation require access to `benoitpetit/hermes_browser`.
 
 ## What it does
 
@@ -28,7 +26,7 @@ The plugin exposes these MCP tools: `browser_status`, `browser_tabs`, `browser_s
 ### 1. Load the Chrome extension
 
 ```bash
-gh repo clone benoitpetit/hermes_browser
+gh repo clone benoitpetit/hermes-browser
 ```
 
 In Chrome:
@@ -42,7 +40,7 @@ The extension ID is pinned to `fljmlgmegdhccacggimenpjgpghifmoh`, so the local b
 ### 2. Install and enable the Hermes plugin
 
 ```bash
-hermes plugins install benoitpetit/hermes_browser --enable
+hermes plugins install benoitpetit/hermes-browser --enable
 ```
 
 Start a new Hermes session after installation or configuration changes so MCP tools are discovered. The plugin starts its local bridge on `127.0.0.1:8766`.

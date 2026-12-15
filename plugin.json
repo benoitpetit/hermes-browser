@@ -3,8 +3,8 @@
   "name": "hermes-browser",
   "version": "0.2.0",
   "description": "Local Chrome extension and browser-control MCP tools for Hermes Agent.",
-  "homepage": "https://github.com/benoitpetit/hermes_browser",
-  "repository": "https://github.com/benoitpetit/hermes_browser",
+  "homepage": "https://github.com/benoitpetit/hermes-browser",
+  "repository": "https://github.com/benoitpetit/hermes-browser",
   "license": "MIT",
   "keywords": [
     "hermes",
