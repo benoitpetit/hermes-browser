@@ -2,8 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  bridgeOfflineMessage,
+  bridgeOfflineTitle,
   isSensitiveField,
   isWritableField,
+  validateFormFields,
+  validateBatchSteps,
   normalizeBrowserUrl,
   normalizeHttpUrl,
   reconcileSelectedTabId,
@@ -18,6 +22,8 @@ import {
   normalizeKeyChord,
   sanitizeRequestRecord,
   summarizeTab,
+  ensureTabForeground,
+  waitForTabUrl,
 } from '../extension/helpers.mjs';
 
 test('navigation accepts web URLs and refuses privileged browser schemes', () => {
@@ -58,6 +64,37 @@ test('selected tab reconciliation keeps a valid choice and only auto-selects an 
   assert.equal(reconcileSelectedTabId(99, new Set([11])), 11);
   assert.equal(reconcileSelectedTabId(99, new Set([11, 12])), null);
   assert.equal(reconcileSelectedTabId(11, new Set()), null);
+});
+
+test('extension form validation rejects omitted values but preserves explicit empty and false values', () => {
+  assert.throws(() => validateFormFields({ fields: [{ ref: 'e1', type: 'text' }] }), /value.*required/i);
+  assert.throws(() => validateFormFields({ fields: [{ ref: 'e1', type: 'select' }] }), /values.*required/i);
+  assert.throws(() => validateFormFields({ fields: [{ ref: 'e1', type: 'check' }] }), /checked.*required/i);
+  assert.deepEqual(validateFormFields({ fields: [
+    { ref: 'e1', type: 'text', value: '' },
+    { ref: 'e2', type: 'select', values: [] },
+    { ref: 'e3', type: 'check', checked: false },
+  ] }), [
+    { ref: 'e1', type: 'text', value: '' },
+    { ref: 'e2', type: 'select', values: [] },
+    { ref: 'e3', type: 'check', checked: false },
+  ]);
+});
+
+test('extension batch validation rejects incomplete actions and enforces the 20-step limit', () => {
+  assert.throws(() => validateBatchSteps({ steps: [{ action: 'fill', ref: 'e1' }] }), /text.*required/i);
+  assert.throws(() => validateBatchSteps({ steps: [{ action: 'select', ref: 'e1' }] }), /values.*required/i);
+  assert.throws(() => validateBatchSteps({ steps: [{ action: 'check', ref: 'e1' }] }), /checked.*required/i);
+  assert.throws(() => validateBatchSteps({ steps: Array(21).fill({ action: 'back' }) }), /20/);
+  assert.deepEqual(validateBatchSteps({ steps: [
+    { action: 'fill', ref: 'e1', text: '' },
+    { action: 'select', ref: 'e2', values: [] },
+    { action: 'check', ref: 'e3', checked: false },
+  ] }), [
+    { action: 'fill', ref: 'e1', text: '' },
+    { action: 'select', ref: 'e2', values: [] },
+    { action: 'check', ref: 'e3', checked: false },
+  ]);
 });
 
 test('default tab selection recovers when its previously selected tab has closed', () => {
@@ -283,4 +320,81 @@ test('captured and displayed URLs redact secret query parameters, hash parameter
   assert.match(url, /session_id=%5BREDACTED%5D/);
   assert.match(url, /q=hello/);
   assert.match(url, /state=keep/);
+});
+
+test('ensureTabForeground activates only an inactive tab and focuses its window', async () => {
+  const calls = [];
+  const activated = await ensureTabForeground({
+    tabId: 7,
+    getTab: async (id) => ({ id, active: false, windowId: 3 }),
+    updateTab: async (id, props) => { calls.push(['tab', id, props]); return { id, active: true }; },
+    updateWindow: async (id, props) => { calls.push(['window', id, props]); return { id }; },
+    wait: async () => calls.push(['wait']),
+  });
+  assert.equal(activated, true);
+  assert.deepEqual(calls, [
+    ['tab', 7, { active: true }],
+    ['window', 3, { focused: true }],
+    ['wait'],
+  ]);
+});
+
+test('ensureTabForeground leaves an active tab alone', async () => {
+  let calls = 0;
+  const activated = await ensureTabForeground({
+    tabId: 1,
+    getTab: async () => ({ id: 1, active: true, windowId: 2 }),
+    updateTab: async () => { calls += 1; },
+    updateWindow: async () => { calls += 1; },
+    wait: async () => { calls += 1; },
+  });
+  assert.equal(activated, false);
+  assert.equal(calls, 0);
+});
+
+test('ensureTabForeground reports a missing tab', async () => {
+  await assert.rejects(
+    () => ensureTabForeground({ tabId: 99, getTab: async () => null, updateTab: async () => {}, updateWindow: async () => {} }),
+    /no longer exists/,
+  );
+});
+
+test('waitForTabUrl waits for the new tab URL before returning', async () => {
+  const pages = ['chrome://newtab/', 'about:blank', 'https://example.com/'];
+  let index = 0;
+  const tab = await waitForTabUrl({
+    tabId: 5,
+    url: 'https://example.com/',
+    getTab: async () => ({ id: 5, url: pages[Math.min(index, pages.length - 1)] }),
+    delay: async () => { index += 1; },
+    timeoutMs: 1000,
+  });
+  assert.equal(tab.url, 'https://example.com/');
+});
+
+test('waitForTabUrl accepts a final controllable page but rejects a privileged one', async () => {
+  const redirected = await waitForTabUrl({
+    tabId: 6,
+    url: 'https://example.com/',
+    getTab: async () => ({ id: 6, url: 'https://cdn.example.com/final' }),
+    delay: async () => {},
+    timeoutMs: 20,
+  });
+  assert.equal(redirected.url, 'https://cdn.example.com/final');
+
+  await assert.rejects(() => waitForTabUrl({
+    tabId: 7,
+    url: 'https://example.com/',
+    getTab: async () => ({ id: 7, url: 'chrome://newtab/' }),
+    delay: async () => {},
+    timeoutMs: 20,
+  }), /cannot be controlled/);
+});
+
+test('bridge offline guidance names the endpoint and the recovery action', () => {
+  const message = bridgeOfflineMessage('ws://127.0.0.1:8766');
+  const title = bridgeOfflineTitle('ws://127.0.0.1:8766');
+  assert.match(message, /127\.0\.0\.1:8766/);
+  assert.match(message, /Start Hermes/i);
+  assert.match(title, /bridge offline/i);
 });

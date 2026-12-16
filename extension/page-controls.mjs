@@ -1,4 +1,4 @@
-export function collectPage(full, maxControls, targetIndex = null, maxChars = 0, scrollTarget = false) {
+export function collectPage(full, maxControls, targetIndex = null, maxChars = 0, scrollTarget = false, includeValue = false) {
   const selector = 'a[href],button,input,textarea,select,[role="button"],[role="link"],[role="checkbox"],[role="radio"],[role="switch"],[tabindex]:not([tabindex="-1"])';
   const visible = (element) => {
     const rect = element.getBoundingClientRect();
@@ -42,7 +42,11 @@ export function collectPage(full, maxControls, targetIndex = null, maxChars = 0,
     const item = itemFor(element, targetIndex);
     if (scrollTarget) element.scrollIntoView({ block: 'center', inline: 'center' });
     const rect = element.getBoundingClientRect();
-    return { ...item, rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height } };
+    return {
+      ...item,
+      rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+      ...(includeValue ? { value: 'value' in element ? String(element.value) : (element.innerText ?? null) } : {}),
+    };
   }
   const controls = elements.map((element, index) => {
     const item = itemFor(element, index);

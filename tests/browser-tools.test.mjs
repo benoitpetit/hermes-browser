@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { z } from 'zod';
 
 import { createBrowserTools } from '../src/browser-tools.mjs';
 
@@ -116,6 +117,61 @@ test('network and batch tools forward bounded structured actions', async () => {
     { method: 'browser.network.get', params: { tab_id: 7, request_id: 'req-1', include_body: true, include_request_body: false, max_body_chars: 1200 } },
     { method: 'browser.batch', params: { tab_id: 7, steps: [{ action: 'click', ref: 'e1', modifiers: ['Control'] }, { action: 'press', key: 'Control+Enter' }, { action: 'drag', from_ref: 'e2', to_ref: 'e3' }] } },
   ]);
+});
+
+test('form action schemas require explicit values before changing page state', () => {
+  const tools = createBrowserTools(fakeBroker());
+  const schema = z.object(tools.get('browser_fill_form').inputSchema);
+
+  assert.equal(schema.safeParse({ fields: [{ ref: 'e1', type: 'text' }] }).success, false);
+  assert.equal(schema.safeParse({ fields: [{ ref: 'e1', type: 'select' }] }).success, false);
+  assert.equal(schema.safeParse({ fields: [{ ref: 'e1', type: 'check' }] }).success, false);
+
+  assert.equal(schema.safeParse({ fields: [
+    { ref: 'e1', type: 'text', value: '' },
+    { ref: 'e2', type: 'select', values: [] },
+    { ref: 'e3', type: 'check', checked: false },
+  ] }).success, true);
+});
+
+test('batch action schemas require operation-specific inputs and enforce the action limit', () => {
+  const tools = createBrowserTools(fakeBroker());
+  const schema = z.object(tools.get('browser_batch').inputSchema);
+  const invalidSteps = [
+    { action: 'navigate' },
+    { action: 'click' },
+    { action: 'fill', ref: 'e1' },
+    { action: 'press' },
+    { action: 'scroll' },
+    { action: 'scroll_to' },
+    { action: 'hover' },
+    { action: 'drag', from_ref: 'e1' },
+    { action: 'select', ref: 'e1' },
+    { action: 'check', ref: 'e1' },
+    { action: 'scroll', direction: 'down', amount: 99 },
+  ];
+  for (const step of invalidSteps) {
+    assert.equal(schema.safeParse({ steps: [step] }).success, false, `${step.action} rejects missing or invalid parameters`);
+  }
+
+  const validSteps = [
+    { action: 'navigate', url: 'https://example.test/' },
+    { action: 'click', ref: 'e1' },
+    { action: 'fill', ref: 'e1', text: '' },
+    { action: 'press', key: 'Tab' },
+    { action: 'scroll', direction: 'down' },
+    { action: 'scroll_to', ref: 'e1' },
+    { action: 'hover', ref: 'e1' },
+    { action: 'drag', from_ref: 'e1', to_ref: 'e2' },
+    { action: 'select', ref: 'e1', values: [] },
+    { action: 'check', ref: 'e1', checked: false },
+    { action: 'back' },
+    { action: 'forward' },
+    { action: 'reload' },
+  ];
+  assert.equal(schema.safeParse({ steps: validSteps }).success, true);
+  assert.equal(schema.safeParse({ steps: Array(20).fill({ action: 'back' }) }).success, true);
+  assert.equal(schema.safeParse({ steps: Array(21).fill({ action: 'back' }) }).success, false);
 });
 
 test('request retrieval caps result count and filters by attached tab', async () => {

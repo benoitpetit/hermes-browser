@@ -4,6 +4,12 @@
   "short_name": "Hermes Browser",
   "version": "0.2.0",
   "description": "Local Chrome control for Hermes Agent through an MCP plugin.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwauNcP2mqqbZSsZ23MzWMHMOP2fO2jM3g3APLXFQq/SnKicf2puYAcZ/5R9LafUsYeMDzWDq1NaDZwQyQwGYc7LPbjGeGmNQ+MBGRliTw3sN32tn0v1VJA2wJ4kCWLeQuyOQu7rP7XpdDHf94oPhVQhWJyRzeYy1Qy8QJLXc5YDyA9RzpXabrTZ+r8PHrVm8IXLrWDq8c19F+3MCMiajmt2Zedg2MyjWze38xGW7hpBjeH0/lR+cN7VzVkHpuhxPd2GjVAkn2pWa1FaXpmCXxd6hPXHTirCMHHzkTIMUjQa68GbEhaxVBig+86LTXBS1u2cZcYsRBMhNP/HSf96XHwIDAQAB",
   "permissions": [
@@ -31,7 +37,11 @@
     "type": "module"
   },
   "action": {
-    "default_title": "Attach or detach this tab for Hermes"
+    "default_title": "Attach or detach this tab for Hermes",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; connect-src 'self' ws://127.0.0.1:8766;"

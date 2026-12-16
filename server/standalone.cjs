@@ -40704,6 +40704,26 @@ var ref = external_exports.string().min(1).max(40).describe("Element reference f
 var readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 var browserAction = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
 var destructiveAction = { ...browserAction, destructiveHint: true };
+var formField = external_exports.discriminatedUnion("type", [
+  external_exports.object({ ref, type: external_exports.literal("text"), value: external_exports.string().max(2e4) }),
+  external_exports.object({ ref, type: external_exports.literal("select"), values: external_exports.array(external_exports.string().max(500)).max(100) }),
+  external_exports.object({ ref, type: external_exports.literal("check"), checked: external_exports.boolean() })
+]);
+var batchStep = external_exports.discriminatedUnion("action", [
+  external_exports.object({ action: external_exports.literal("navigate"), url: external_exports.string().min(1).max(4e3) }),
+  external_exports.object({ action: external_exports.literal("click"), ref, button: external_exports.enum(["left", "right", "middle"]).optional().default("left"), count: external_exports.number().int().min(1).max(2).optional().default(1), modifiers: external_exports.array(external_exports.enum(["Alt", "Control", "Meta", "Shift"])).max(4).optional().default([]) }),
+  external_exports.object({ action: external_exports.literal("fill"), ref, text: external_exports.string().max(2e4), clear: external_exports.boolean().optional() }),
+  external_exports.object({ action: external_exports.literal("press"), key: external_exports.string().min(1).max(32), modifiers: external_exports.array(external_exports.enum(["Alt", "Control", "Meta", "Shift"])).max(4).optional().default([]) }),
+  external_exports.object({ action: external_exports.literal("scroll"), direction: external_exports.enum(["up", "down"]), amount: external_exports.number().int().min(100).max(1e4).optional() }),
+  external_exports.object({ action: external_exports.literal("scroll_to"), ref }),
+  external_exports.object({ action: external_exports.literal("hover"), ref }),
+  external_exports.object({ action: external_exports.literal("drag"), from_ref: ref, to_ref: ref }),
+  external_exports.object({ action: external_exports.literal("select"), ref, values: external_exports.array(external_exports.string().max(500)).max(100) }),
+  external_exports.object({ action: external_exports.literal("check"), ref, checked: external_exports.boolean() }),
+  external_exports.object({ action: external_exports.literal("back") }),
+  external_exports.object({ action: external_exports.literal("forward") }),
+  external_exports.object({ action: external_exports.literal("reload") })
+]);
 var checkWait = (params) => {
   const conditions = ["text", "selector", "ref", "url", "delay_ms"].filter((key) => params[key] !== void 0);
   if (conditions.length > 1) throw new TypeError("browser_wait accepts one condition at a time.");
@@ -40857,7 +40877,7 @@ function createBrowserTools(broker) {
     ["browser_fill_form", {
       description: "Fills several fields in order using text, select, or checked-state operations.",
       annotations: browserAction,
-      inputSchema: { ...base, fields: external_exports.array(external_exports.object({ ref: external_exports.string().min(1).max(40), type: external_exports.enum(["text", "select", "check"]), value: external_exports.string().max(2e4).optional(), values: external_exports.array(external_exports.string().max(500)).max(100).optional(), checked: external_exports.boolean().optional() })).min(1).max(50) },
+      inputSchema: { ...base, fields: external_exports.array(formField).min(1).max(50) },
       handler: async ({ tab_id, fields }) => broker.request("browser.fill_form", { tab_id, fields })
     }],
     ["browser_select", {
@@ -40953,7 +40973,7 @@ function createBrowserTools(broker) {
     ["browser_batch", {
       description: "Executes up to 20 ordered page actions against one tab. Stops on the first failure and returns completed steps; each step is limited to a supported browser operation.",
       annotations: destructiveAction,
-      inputSchema: { ...base, steps: external_exports.array(external_exports.object({ action: external_exports.enum(["navigate", "click", "fill", "press", "scroll", "scroll_to", "hover", "drag", "select", "check", "back", "forward", "reload"]), ref: external_exports.string().max(40).optional(), from_ref: external_exports.string().max(40).optional(), to_ref: external_exports.string().max(40).optional(), text: external_exports.string().max(2e4).optional(), url: external_exports.string().max(4e3).optional(), key: external_exports.string().max(32).optional(), modifiers: external_exports.array(external_exports.enum(["Alt", "Control", "Meta", "Shift"])).max(4).optional().default([]), button: external_exports.enum(["left", "right", "middle"]).optional().default("left"), count: external_exports.number().int().min(1).max(2).optional().default(1), direction: external_exports.enum(["up", "down"]).optional(), amount: external_exports.number().int().min(100).max(1e4).optional(), values: external_exports.array(external_exports.string().max(500)).max(100).optional(), checked: external_exports.boolean().optional(), clear: external_exports.boolean().optional() })).min(1).max(20) },
+      inputSchema: { ...base, steps: external_exports.array(batchStep).min(1).max(20) },
       handler: async ({ tab_id, steps }) => broker.request("browser.batch", { tab_id, steps })
     }]
   ]);

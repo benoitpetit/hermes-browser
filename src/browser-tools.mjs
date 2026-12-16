@@ -7,6 +7,26 @@ const ref = z.string().min(1).max(40).describe('Element reference from the lates
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const browserAction = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
 const destructiveAction = { ...browserAction, destructiveHint: true };
+const formField = z.discriminatedUnion('type', [
+  z.object({ ref, type: z.literal('text'), value: z.string().max(20000) }),
+  z.object({ ref, type: z.literal('select'), values: z.array(z.string().max(500)).max(100) }),
+  z.object({ ref, type: z.literal('check'), checked: z.boolean() }),
+]);
+const batchStep = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('navigate'), url: z.string().min(1).max(4000) }),
+  z.object({ action: z.literal('click'), ref, button: z.enum(['left', 'right', 'middle']).optional().default('left'), count: z.number().int().min(1).max(2).optional().default(1), modifiers: z.array(z.enum(['Alt', 'Control', 'Meta', 'Shift'])).max(4).optional().default([]) }),
+  z.object({ action: z.literal('fill'), ref, text: z.string().max(20000), clear: z.boolean().optional() }),
+  z.object({ action: z.literal('press'), key: z.string().min(1).max(32), modifiers: z.array(z.enum(['Alt', 'Control', 'Meta', 'Shift'])).max(4).optional().default([]) }),
+  z.object({ action: z.literal('scroll'), direction: z.enum(['up', 'down']), amount: z.number().int().min(100).max(10000).optional() }),
+  z.object({ action: z.literal('scroll_to'), ref }),
+  z.object({ action: z.literal('hover'), ref }),
+  z.object({ action: z.literal('drag'), from_ref: ref, to_ref: ref }),
+  z.object({ action: z.literal('select'), ref, values: z.array(z.string().max(500)).max(100) }),
+  z.object({ action: z.literal('check'), ref, checked: z.boolean() }),
+  z.object({ action: z.literal('back') }),
+  z.object({ action: z.literal('forward') }),
+  z.object({ action: z.literal('reload') }),
+]);
 const checkWait = (params) => {
   const conditions = ['text', 'selector', 'ref', 'url', 'delay_ms'].filter((key) => params[key] !== undefined);
   if (conditions.length > 1) throw new TypeError('browser_wait accepts one condition at a time.');
@@ -161,7 +181,7 @@ export function createBrowserTools(broker) {
     ['browser_fill_form', {
       description: 'Fills several fields in order using text, select, or checked-state operations.',
       annotations: browserAction,
-      inputSchema: { ...base, fields: z.array(z.object({ ref: z.string().min(1).max(40), type: z.enum(['text', 'select', 'check']), value: z.string().max(20000).optional(), values: z.array(z.string().max(500)).max(100).optional(), checked: z.boolean().optional() })).min(1).max(50) },
+      inputSchema: { ...base, fields: z.array(formField).min(1).max(50) },
       handler: async ({ tab_id, fields }) => broker.request('browser.fill_form', { tab_id, fields }),
     }],
     ['browser_select', {
@@ -257,7 +277,7 @@ export function createBrowserTools(broker) {
     ['browser_batch', {
       description: 'Executes up to 20 ordered page actions against one tab. Stops on the first failure and returns completed steps; each step is limited to a supported browser operation.',
       annotations: destructiveAction,
-      inputSchema: { ...base, steps: z.array(z.object({ action: z.enum(['navigate', 'click', 'fill', 'press', 'scroll', 'scroll_to', 'hover', 'drag', 'select', 'check', 'back', 'forward', 'reload']), ref: z.string().max(40).optional(), from_ref: z.string().max(40).optional(), to_ref: z.string().max(40).optional(), text: z.string().max(20000).optional(), url: z.string().max(4000).optional(), key: z.string().max(32).optional(), modifiers: z.array(z.enum(['Alt', 'Control', 'Meta', 'Shift'])).max(4).optional().default([]), button: z.enum(['left', 'right', 'middle']).optional().default('left'), count: z.number().int().min(1).max(2).optional().default(1), direction: z.enum(['up', 'down']).optional(), amount: z.number().int().min(100).max(10000).optional(), values: z.array(z.string().max(500)).max(100).optional(), checked: z.boolean().optional(), clear: z.boolean().optional() })).min(1).max(20) },
+      inputSchema: { ...base, steps: z.array(batchStep).min(1).max(20) },
       handler: async ({ tab_id, steps }) => broker.request('browser.batch', { tab_id, steps }),
     }],
   ]);

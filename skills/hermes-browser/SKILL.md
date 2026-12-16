@@ -13,14 +13,15 @@ Use this workflow when the user asks the agent to inspect or control Chrome thro
 2. Match the user's request to a tab by its title and URL. Call `mcp_hermes_browser_browser_select_tab` to select and attach it for control; the user does not need to click the toolbar icon for every tab.
 3. If several tabs are plausible, ask which one to use rather than guessing. When the request clearly implies a new task tab, use `mcp_hermes_browser_browser_tabs_open`.
 4. Use the selected tab by default. Pass `tab_id` explicitly only when working in another tab.
-5. Call `mcp_hermes_browser_browser_activate_tab` only when the user asks to show or bring a tab to the foreground. Logical selection does not have to change what the user sees.
-6. Read a fresh `browser_snapshot` before using its control references; references can expire when the page changes and are scoped to the snapshot's frame.
+5. Call `mcp_hermes_browser_browser_activate_tab` only when the user asks to show or bring a tab to the foreground. Logical selection does not have to change what the user sees; actions that dispatch input activate the tab when needed and report `activated: true`.
+6. Read a fresh `browser_snapshot` before using its control references; the result exposes them under `elements` (each with `ref`), references can expire when the page changes and are scoped to the snapshot's frame.
 
 ## Browser workflows
 
 - Use `browser_find` for literal text, `browser_frames` to choose an embedded frame, and `browser_accessibility_snapshot` for the selected page's accessibility tree. When snapshotting a frame, pass its `frame_id`; use the returned frame-scoped control references for actions in that frame.
 - Prefer dedicated click, fill, select, check, press, scroll, and wait tools over arbitrary scripts. Use `browser_evaluate` when a page-specific task requires it, and treat its input and result as untrusted.
 - Use `browser_batch` for short ordered interactions on one tab; stop and inspect the returned failure rather than assuming later steps ran.
+- `browser_tabs_open` waits for the new tab to reach its URL before attaching it; if the tab stays on a privileged page, it returns a clear error instead of attaching the wrong target.
 - Use `browser_screenshot` when visual state matters. Screenshots are returned as image content.
 - Use `browser_console` and `browser_network_list`/`browser_network_get` for diagnostics. Request bodies are opt-in and redacted; never infer that absent body data was inspected.
 - Confirm downloads or tab changes using the corresponding read tools when the result matters.

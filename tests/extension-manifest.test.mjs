@@ -20,3 +20,16 @@ test('extension still uses a local-only bridge endpoint', () => {
   assert.match(manifest.content_security_policy.extension_pages, /ws:\/\/127\.0\.0\.1:8766/);
   assert.doesNotMatch(manifest.content_security_policy.extension_pages, /ws:\/\/(?!127\.0\.0\.1)/);
 });
+
+test('extension ships the Hermes logo icons for every toolbar size', async () => {
+  assert.ok(manifest.icons, 'manifest must declare icons');
+  for (const [size, relative] of Object.entries(manifest.icons)) {
+    const bytes = await readFile(path.join(root, 'extension', relative));
+    assert.ok(bytes.length > 100, `icon ${size} should not be empty`);
+    assert.deepEqual([...bytes.subarray(1, 4)], [0x50, 0x4e, 0x47], `icon ${size} should be a PNG`);
+  }
+  assert.deepEqual(manifest.action.default_icon, {
+    16: 'icons/icon16.png',
+    32: 'icons/icon32.png',
+  });
+});

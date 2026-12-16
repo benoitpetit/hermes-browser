@@ -1,4 +1,6 @@
 import {
+  bridgeOfflineMessage,
+  bridgeOfflineTitle,
   isSensitiveField,
   isWritableField,
   normalizeBrowserUrl,
@@ -10,6 +12,11 @@ import {
   summarizeTab,
   reconcileSelectedTabId,
   chooseDefaultTabId,
+  validateBatchSteps,
+  validateFormFields,
+  validateStringValues,
+  ensureTabForeground,
+  waitForTabUrl,
 } from './helpers.mjs';
 import {
   clearRequestLog,
@@ -41,6 +48,8 @@ let keepAliveTimer = null;
 let reconnectDelay = 1000;
 let connecting = false;
 let selectedTabId = null;
+let bridgeOnline = false;
+let lastOfflineWarning = 0;
 
 function send(message) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
@@ -92,6 +101,7 @@ async function connectBridge() {
   candidate.addEventListener('open', async () => {
     connecting = false;
     reconnectDelay = 1000;
+    void setBridgeOnline(true);
     await recoverAttachedTabs();
     await broadcastAttachedTabs();
     if (keepAliveTimer) clearInterval(keepAliveTimer);
@@ -113,6 +123,7 @@ async function connectBridge() {
     connecting = false;
     if (socket === candidate) socket = null;
     if (keepAliveTimer) clearInterval(keepAliveTimer);
+    void setBridgeOnline(false);
     scheduleReconnect();
   });
 }
@@ -148,6 +159,33 @@ async function updateBadge(tabId, isAttached, error = false) {
     });
   } catch {
     // The tab may have closed before its badge could be updated.
+  }
+}
+
+async function setBridgeOnline(online) {
+  if (bridgeOnline === online) return;
+  bridgeOnline = online;
+  try {
+    if (online) {
+      await chrome.action.setBadgeText({ text: '' });
+      await chrome.action.setTitle({ title: 'Hermes Browser — bridge connected; click to open extension options' });
+      for (const tabId of attachedTabs.keys()) await updateBadge(tabId, true);
+      return;
+    }
+    const title = bridgeOfflineTitle(BRIDGE_URL);
+    await chrome.action.setBadgeText({ text: '!' });
+    await chrome.action.setTitle({ title });
+    for (const tabId of attachedTabs.keys()) {
+      await chrome.action.setBadgeText({ tabId, text: '!' });
+      await chrome.action.setTitle({ tabId, title });
+    }
+    const now = Date.now();
+    if (now - lastOfflineWarning > 60_000) {
+      lastOfflineWarning = now;
+      console.warn(bridgeOfflineMessage(BRIDGE_URL));
+    }
+  } catch {
+    // Chrome may be shutting down or the action API may be unavailable.
   }
 }
 
@@ -362,13 +400,24 @@ async function scrollControlIntoView(tabId, target) {
   if (!scrolled) throw new Error('The page changed after the snapshot. Call browser_snapshot and try again.');
 }
 
+async function ensureInputFocus(tabId) {
+  return ensureTabForeground({
+    tabId,
+    getTab: (id) => chrome.tabs.get(id),
+    updateTab: (id, props) => chrome.tabs.update(id, props),
+    updateWindow: (id, props) => chrome.windows.update(id, props),
+  });
+}
+
 async function clickAt(tabId, rect, { button = 'left', count = 1, modifiers = [] } = {}) {
+  const activated = await ensureInputFocus(tabId);
   const x = rect.x + rect.width / 2;
   const y = rect.y + rect.height / 2;
   const modifierBits = modifiers.reduce((bits, modifier) => bits | ({ Alt: 1, Control: 2, Meta: 4, Shift: 8 }[modifier] ?? 0), 0);
   await chrome.debugger.sendCommand({ tabId }, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, modifiers: modifierBits });
   await chrome.debugger.sendCommand({ tabId }, 'Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, clickCount: count, modifiers: modifierBits });
   await chrome.debugger.sendCommand({ tabId }, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, clickCount: count, modifiers: modifierBits });
+  return activated;
 }
 
 async function pressKey(tabId, key, modifiers = []) {
@@ -444,24 +493,43 @@ async function accessibilitySnapshot(tabId, maxNodes = 500) {
   }));
 }
 
+async function waitForFieldValue(tabId, frameId, index, expected) {
+  const deadline = Date.now() + 1000;
+  while (Date.now() < deadline) {
+    try {
+      const snapshot = await evaluate(tabId, `(${collectPage.toString()})(false, ${MAX_CONTROLS}, ${index}, 0, false, true)`, frameId);
+      if (snapshot?.value === expected) return true;
+    } catch {
+      // Navigation can replace the frame between the insert and the readback; retry.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return false;
+}
+
 async function fillControl(tabId, ref, text, clear = true) {
-  const value = String(text ?? '');
+  if (typeof text !== 'string') throw new TypeError('text is required and must be a string.');
+  if (typeof clear !== 'boolean') throw new TypeError('clear must be a boolean.');
+  const value = text;
   if (value.length > 20000) throw new Error('Text exceeds the 20,000-character limit.');
   const target = await targetMetrics(tabId, ref);
   const sensitive = target.sensitive || isSensitiveField(target.meta);
   const { allowSensitiveFields = false } = await chrome.storage.local.get('allowSensitiveFields').catch(() => ({}));
   if (sensitive && allowSensitiveFields !== true) throw new Error('Typing into password, code, or financial-data fields is disabled in extension options.');
   if (!isWritableField(target.meta, { allowSensitive: allowSensitiveFields === true })) throw new Error('The reference does not identify a writable input field.');
-  await clickAt(tabId, target.rect);
+  const activated = await clickAt(tabId, target.rect);
   if (clear) {
     await pressKey(tabId, 'a', ['Control']);
     await pressKey(tabId, 'Backspace');
   }
   await chrome.debugger.sendCommand({ tabId }, 'Input.insertText', { text: value });
-  return { ref, filled: true };
+  const verified = await waitForFieldValue(tabId, target.frameId, target.index, value);
+  if (!verified) throw new Error('The page did not retain the value after filling. The page may normalize input or the reference may be stale; call browser_snapshot to refresh it.');
+  return { ref, filled: true, verified: true, activated };
 }
 
 async function selectControl(tabId, ref, values) {
+  validateStringValues(values, { operation: 'browser select action' });
   const target = await targetMetrics(tabId, ref);
   if (target.meta.tag !== 'select') throw new Error('The reference does not identify a select control.');
   const expression = `(() => { const items = Array.from(document.querySelectorAll('a[href],button,input,textarea,select,[role="button"],[role="link"],[role="checkbox"],[role="radio"],[role="switch"],[tabindex]:not([tabindex="-1"])')).filter(el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0'; }); const el = items[${target.index}]; if (!el || el.tagName !== 'SELECT') throw new Error('Select control expired.'); const wanted = ${JSON.stringify(values)}; for (const option of el.options) option.selected = wanted.includes(option.value); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return Array.from(el.selectedOptions).map(option => ({value: option.value, label: option.label})); })()`;
@@ -470,6 +538,7 @@ async function selectControl(tabId, ref, values) {
 }
 
 async function setChecked(tabId, ref, checked) {
+  if (typeof checked !== 'boolean') throw new TypeError('checked is required and must be a boolean.');
   const target = await targetMetrics(tabId, ref);
   const controlType = target.meta.type.toLowerCase();
   const controlRole = target.meta.role.toLowerCase();
@@ -477,10 +546,11 @@ async function setChecked(tabId, ref, checked) {
   const expression = `(() => { const items = Array.from(document.querySelectorAll('a[href],button,input,textarea,select,[role="button"],[role="link"],[role="checkbox"],[role="radio"],[role="switch"],[tabindex]:not([tabindex="-1"])')).filter(el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0'; }); const el = items[${target.index}]; return Boolean(el?.checked ?? el?.getAttribute('aria-checked') === 'true'); })()`;
   const current = await evaluate(tabId, expression, target.frameId);
   const isRadio = controlType === 'radio' || controlRole === 'radio';
-  if (shouldClickForCheckedState({ current, desired: checked, isRadio })) await clickAt(tabId, target.rect);
+  let activated = false;
+  if (shouldClickForCheckedState({ current, desired: checked, isRadio })) activated = await clickAt(tabId, target.rect);
   const actual = await evaluate(tabId, expression, target.frameId);
   if (actual !== checked) throw new Error('The control did not reach the requested checked state.');
-  return { ref, checked: actual };
+  return { ref, checked: actual, activated };
 }
 
 async function waitForCondition(tabId, params = {}) {
@@ -596,6 +666,7 @@ async function handleRequest(message) {
     const url = normalizeBrowserUrl(params.url ?? 'about:blank');
     const tab = await chrome.tabs.create({ url, active: params.focus !== false });
     selectedTabId = tab.id;
+    await waitForTabUrl({ tabId: tab.id, url, getTab: (id) => chrome.tabs.get(id), timeoutMs: 3000 });
     await attachActiveTab(tab);
     return summarizeTab(await chrome.tabs.get(tab.id), { selectedTabId, attached: true });
   }
@@ -636,9 +707,10 @@ async function handleRequest(message) {
   }
 
   if (method === 'browser.select') {
-    if (typeof params.ref === 'string' && Array.isArray(params.values)) {
+    if (typeof params.ref === 'string') {
+      const values = validateStringValues(params.values, { operation: 'browser.select', minLength: 1 });
       const tabId = await resolveTabId(params.tab_id);
-      return { tab_id: tabId, ...(await selectControl(tabId, String(params.ref), params.values)) };
+      return { tab_id: tabId, ...(await selectControl(tabId, String(params.ref), values)) };
     }
     if (!Number.isInteger(params.tab_id)) throw new Error('Provide tab_id from browser_tabs to select a tab.');
     const tab = await chrome.tabs.get(params.tab_id);
@@ -704,17 +776,19 @@ async function handleRequest(message) {
     case 'browser.click': {
       const ref = String(params.ref ?? '');
       const target = await targetMetrics(tabId, ref);
-      await clickAt(tabId, target.rect, { button: params.button ?? 'left', count: params.count ?? 1, modifiers: params.modifiers ?? [] });
-      return { tab_id: tabId, clicked: ref };
+      const activated = await clickAt(tabId, target.rect, { button: params.button ?? 'left', count: params.count ?? 1, modifiers: params.modifiers ?? [] });
+      return { tab_id: tabId, clicked: ref, activated };
     }
     case 'browser.hover': {
       const target = await targetMetrics(tabId, String(params.ref ?? ''));
+      const activated = await ensureInputFocus(tabId);
       await chrome.debugger.sendCommand({ tabId }, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: target.rect.x + target.rect.width / 2, y: target.rect.y + target.rect.height / 2 });
-      return { tab_id: tabId, hovered: params.ref };
+      return { tab_id: tabId, hovered: params.ref, activated };
     }
     case 'browser.drag': {
       const from = await targetMetrics(tabId, String(params.from_ref ?? ''));
       const to = await targetMetrics(tabId, String(params.to_ref ?? ''));
+      const activated = await ensureInputFocus(tabId);
       const x1 = from.rect.x + from.rect.width / 2, y1 = from.rect.y + from.rect.height / 2;
       const x2 = to.rect.x + to.rect.width / 2, y2 = to.rect.y + to.rect.height / 2;
       const target = { tabId };
@@ -722,33 +796,36 @@ async function handleRequest(message) {
       await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: x1, y: y1, button: 'left', clickCount: 1 });
       await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: x2, y: y2, button: 'left', buttons: 1 });
       await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: x2, y: y2, button: 'left', clickCount: 1 });
-      return { tab_id: tabId, dragged: true, from_ref: params.from_ref, to_ref: params.to_ref };
+      return { tab_id: tabId, dragged: true, from_ref: params.from_ref, to_ref: params.to_ref, activated };
     }
     case 'browser.fill':
     case 'browser.type':
-      return { tab_id: tabId, ...(await fillControl(tabId, String(params.ref ?? ''), params.text, params.clear !== false)) };
+      return { tab_id: tabId, ...(await fillControl(tabId, String(params.ref ?? ''), params.text, Object.hasOwn(params, 'clear') ? params.clear : true)) };
     case 'browser.fill_form': {
+      const fields = validateFormFields(params);
       const completed = [];
-      for (const field of params.fields ?? []) {
-        if (field.type === 'text') completed.push(await fillControl(tabId, field.ref, field.value ?? '', true));
-        else if (field.type === 'select') completed.push(await selectControl(tabId, field.ref, field.values ?? []));
-        else if (field.type === 'check') completed.push(await setChecked(tabId, field.ref, field.checked === true));
+      for (const field of fields) {
+        if (field.type === 'text') completed.push(await fillControl(tabId, field.ref, field.value, true));
+        else if (field.type === 'select') completed.push(await selectControl(tabId, field.ref, field.values));
+        else if (field.type === 'check') completed.push(await setChecked(tabId, field.ref, field.checked));
         else throw new Error(`Unsupported form field type: ${field.type}`);
       }
       return { tab_id: tabId, filled: completed.length, results: completed };
     }
     case 'browser.check':
-      return { tab_id: tabId, ...(await setChecked(tabId, String(params.ref ?? ''), params.checked === true)) };
+      return { tab_id: tabId, ...(await setChecked(tabId, String(params.ref ?? ''), params.checked)) };
     case 'browser.press': {
       const chord = normalizeKeyChord(params.key, params.modifiers ?? []);
+      const activated = await ensureInputFocus(tabId);
       await pressKey(tabId, chord.key, chord.modifiers);
-      return { tab_id: tabId, pressed: params.key, key: chord.key, modifiers: chord.modifiers };
+      return { tab_id: tabId, pressed: params.key, key: chord.key, modifiers: chord.modifiers, activated };
     }
     case 'browser.scroll': {
       const amount = Math.min(10000, Math.max(100, Number(params.amount) || 800));
+      const activated = await ensureInputFocus(tabId);
       const viewport = await evaluate(tabId, '({ width: innerWidth, height: innerHeight })');
       await chrome.debugger.sendCommand({ tabId }, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: Math.max(1, viewport.width / 2), y: Math.max(1, viewport.height / 2), deltaX: 0, deltaY: params.direction === 'up' ? -amount : amount });
-      return { tab_id: tabId, scrolled: params.direction, amount };
+      return { tab_id: tabId, scrolled: params.direction, amount, activated };
     }
     case 'browser.scroll_to': {
       const target = await targetMetrics(tabId, String(params.ref ?? ''));
@@ -811,7 +888,7 @@ async function handleRequest(message) {
       return rows.slice(-Math.min(500, Math.max(1, Number(params.limit) || 100)));
     }
     case 'browser.batch': {
-      const steps = Array.isArray(params.steps) ? params.steps.slice(0, 20) : [];
+      const steps = validateBatchSteps(params);
       const results = [];
       for (let index = 0; index < steps.length; index += 1) {
         const step = steps[index];
@@ -823,15 +900,15 @@ async function handleRequest(message) {
             if (response.errorText) throw new Error(response.errorText);
             controlRefs.delete(tabId); isolatedContexts.delete(tabId); await waitForDocumentReady(tabId);
             result = { navigated: true, url: redactUrl(url) };
-          } else if (step.action === 'click') { const target = await targetMetrics(tabId, step.ref); await clickAt(tabId, target.rect, { button: step.button ?? 'left', count: step.count ?? 1, modifiers: step.modifiers ?? [] }); result = { clicked: step.ref }; }
-          else if (step.action === 'fill') result = await fillControl(tabId, step.ref, step.text, step.clear !== false);
-          else if (step.action === 'drag') { const from = await targetMetrics(tabId, step.from_ref); const to = await targetMetrics(tabId, step.to_ref); const x1 = from.rect.x + from.rect.width / 2, y1 = from.rect.y + from.rect.height / 2; const x2 = to.rect.x + to.rect.width / 2, y2 = to.rect.y + to.rect.height / 2; const target = { tabId }; await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: x1, y: y1 }); await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: x1, y: y1, button: 'left', clickCount: 1 }); await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: x2, y: y2, button: 'left', buttons: 1 }); await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: x2, y: y2, button: 'left', clickCount: 1 }); result = { dragged: true, from_ref: step.from_ref, to_ref: step.to_ref }; }
-          else if (step.action === 'press') { const chord = normalizeKeyChord(step.key, step.modifiers ?? []); await pressKey(tabId, chord.key, chord.modifiers); result = { pressed: step.key, key: chord.key, modifiers: chord.modifiers }; }
-          else if (step.action === 'scroll') { const viewport = await evaluate(tabId, '({width:innerWidth,height:innerHeight})'); const amount = Math.min(10000, Math.max(100, Number(step.amount) || 800)); await chrome.debugger.sendCommand({tabId}, 'Input.dispatchMouseEvent', {type:'mouseWheel',x:viewport.width/2,y:viewport.height/2,deltaX:0,deltaY:step.direction === 'up' ? -amount : amount}); result = {scrolled:step.direction,amount}; }
+          } else if (step.action === 'click') { const target = await targetMetrics(tabId, step.ref); const activated = await clickAt(tabId, target.rect, { button: step.button ?? 'left', count: step.count ?? 1, modifiers: step.modifiers ?? [] }); result = { clicked: step.ref, activated }; }
+          else if (step.action === 'fill') result = await fillControl(tabId, step.ref, step.text, Object.hasOwn(step, 'clear') ? step.clear : true);
+          else if (step.action === 'drag') { const from = await targetMetrics(tabId, step.from_ref); const to = await targetMetrics(tabId, step.to_ref); const activated = await ensureInputFocus(tabId); const x1 = from.rect.x + from.rect.width / 2, y1 = from.rect.y + from.rect.height / 2; const x2 = to.rect.x + to.rect.width / 2, y2 = to.rect.y + to.rect.height / 2; const target = { tabId }; await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: x1, y: y1 }); await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: x1, y: y1, button: 'left', clickCount: 1 }); await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: x2, y: y2, button: 'left', buttons: 1 }); await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: x2, y: y2, button: 'left', clickCount: 1 }); result = { dragged: true, from_ref: step.from_ref, to_ref: step.to_ref, activated }; }
+          else if (step.action === 'press') { const chord = normalizeKeyChord(step.key, step.modifiers ?? []); const activated = await ensureInputFocus(tabId); await pressKey(tabId, chord.key, chord.modifiers); result = { pressed: step.key, key: chord.key, modifiers: chord.modifiers, activated }; }
+          else if (step.action === 'scroll') { const activated = await ensureInputFocus(tabId); const viewport = await evaluate(tabId, '({width:innerWidth,height:innerHeight})'); const amount = Math.min(10000, Math.max(100, Number(step.amount) || 800)); await chrome.debugger.sendCommand({tabId}, 'Input.dispatchMouseEvent', {type:'mouseWheel',x:viewport.width/2,y:viewport.height/2,deltaX:0,deltaY:step.direction === 'up' ? -amount : amount}); result = {scrolled:step.direction,amount,activated}; }
           else if (step.action === 'scroll_to') { const target = await targetMetrics(tabId, step.ref); await scrollControlIntoView(tabId, target); result = {scrolled_to:step.ref}; }
-          else if (step.action === 'hover') { const target = await targetMetrics(tabId, step.ref); await chrome.debugger.sendCommand({tabId}, 'Input.dispatchMouseEvent', {type:'mouseMoved',x:target.rect.x+target.rect.width/2,y:target.rect.y+target.rect.height/2}); result = {hovered:step.ref}; }
-          else if (step.action === 'select') result = await selectControl(tabId, step.ref, step.values ?? []);
-          else if (step.action === 'check') result = await setChecked(tabId, step.ref, step.checked === true);
+          else if (step.action === 'hover') { const target = await targetMetrics(tabId, step.ref); const activated = await ensureInputFocus(tabId); await chrome.debugger.sendCommand({tabId}, 'Input.dispatchMouseEvent', {type:'mouseMoved',x:target.rect.x+target.rect.width/2,y:target.rect.y+target.rect.height/2}); result = {hovered:step.ref,activated}; }
+          else if (step.action === 'select') result = await selectControl(tabId, step.ref, step.values);
+          else if (step.action === 'check') result = await setChecked(tabId, step.ref, step.checked);
           else if (step.action === 'back' || step.action === 'forward') { const history = await chrome.debugger.sendCommand({tabId}, 'Page.getNavigationHistory'); const entry = history.entries[history.currentIndex + (step.action === 'back' ? -1 : 1)]; if (!entry) throw new Error('No history entry.'); await chrome.debugger.sendCommand({tabId}, 'Page.navigateToHistoryEntry', {entryId:entry.id}); controlRefs.delete(tabId); isolatedContexts.delete(tabId); result={navigated:true,url:redactUrl(entry.url)}; }
           else if (step.action === 'reload') { await chrome.debugger.sendCommand({tabId}, 'Page.reload', {ignoreCache:false}); result={reloaded:true}; }
           else throw new Error(`Unsupported batch action: ${step.action}`);
@@ -858,6 +935,7 @@ chrome.action.onClicked.addListener((tab) => {
         return;
       }
       await attachActiveTab(tab);
+      if (socket?.readyState !== WebSocket.OPEN) void setBridgeOnline(false);
     }
   })().catch((error) => {
     console.warn('Hermes Browser:', error);

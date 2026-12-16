@@ -46,10 +46,142 @@ export function normalizeHttpUrl(value) {
   return url.toString();
 }
 
+export async function ensureTabForeground(options) {
+  const {
+    tabId,
+    getTab,
+    updateTab,
+    updateWindow,
+    wait = () => new Promise((resolve) => setTimeout(resolve, 50)),
+  } = options;
+  const tab = await getTab(tabId);
+  if (!tab) throw new Error(`Chrome tab ${tabId} no longer exists.`);
+  if (tab.active === true) return false;
+  await updateTab(tabId, { active: true });
+  if (Number.isInteger(tab.windowId)) await updateWindow(tab.windowId, { focused: true });
+  await wait();
+  return true;
+}
+
+export async function waitForTabUrl(options) {
+  const {
+    tabId,
+    url,
+    getTab,
+    delay = () => new Promise((resolve) => setTimeout(resolve, 100)),
+    timeoutMs = 3000,
+  } = options;
+  const deadline = Date.now() + Math.max(0, timeoutMs);
+  let last = null;
+  while (Date.now() < deadline) {
+    const tab = await getTab(tabId);
+    if (!tab) throw new Error(`Chrome tab ${tabId} no longer exists.`);
+    last = tab;
+    if (tab.url === url) return tab;
+    await delay();
+  }
+  if (last) {
+    try {
+      normalizeBrowserUrl(last.url);
+      return last;
+    } catch {
+      // Still on a privileged page; the caller should get a clear error below.
+    }
+  }
+  throw new Error('This Chrome page cannot be controlled. Select a regular website or file tab.');
+}
+
 export function reconcileSelectedTabId(selectedTabId, attachedTabIds) {
   if (attachedTabIds.has(selectedTabId)) return selectedTabId;
   if (attachedTabIds.size === 1) return attachedTabIds.values().next().value;
   return null;
+}
+
+function requireRecord(value, operation) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new TypeError(`${operation} entries must be objects.`);
+  }
+  return value;
+}
+
+function requireValue(record, key, type, operation) {
+  requireRecord(record, operation);
+  if (!Object.hasOwn(record, key)) throw new TypeError(`${key} is required for ${operation}.`);
+  const value = record[key];
+  const valid = type === 'array' ? Array.isArray(value) : typeof value === type;
+  if (!valid) throw new TypeError(`${key} must be ${type === 'array' ? 'an array' : `a ${type}`} for ${operation}.`);
+  return value;
+}
+
+function requireString(record, key, operation, { minLength = 0, maxLength = Infinity } = {}) {
+  const value = requireValue(record, key, 'string', operation);
+  if (value.length < minLength || value.length > maxLength) {
+    throw new RangeError(`${key} for ${operation} must contain between ${minLength} and ${maxLength} characters.`);
+  }
+  return value;
+}
+
+export function validateStringValues(values, { operation = 'browser select', minLength = 0, maxLength = 100 } = {}) {
+  if (!Array.isArray(values)) throw new TypeError(`values is required and must be an array for ${operation}.`);
+  if (values.length < minLength || values.length > maxLength) {
+    throw new RangeError(`values for ${operation} must contain between ${minLength} and ${maxLength} items.`);
+  }
+  if (values.some((value) => typeof value !== 'string' || value.length > 500)) {
+    throw new TypeError(`values for ${operation} must contain strings of at most 500 characters.`);
+  }
+  return values;
+}
+
+export function validateFormFields(params) {
+  const fields = requireValue(params, 'fields', 'array', 'browser_fill_form');
+  if (fields.length < 1 || fields.length > 50) {
+    throw new RangeError('fields for browser_fill_form must contain between 1 and 50 items.');
+  }
+  for (const field of fields) {
+    requireString(field, 'type', 'browser_fill_form field', { minLength: 1, maxLength: 20 });
+    const type = field.type;
+    requireString(field, 'ref', 'browser_fill_form field', { minLength: 1, maxLength: 40 });
+    if (type === 'text') requireString(field, 'value', 'browser_fill_form text field', { maxLength: 20000 });
+    else if (type === 'select') validateStringValues(requireValue(field, 'values', 'array', 'browser_fill_form select field'), { operation: 'browser_fill_form select field' });
+    else if (type === 'check') requireValue(field, 'checked', 'boolean', 'browser_fill_form check field');
+    else throw new TypeError(`Unsupported form field type: ${type}`);
+  }
+  return fields;
+}
+
+export function validateBatchSteps(params) {
+  const steps = requireValue(params, 'steps', 'array', 'browser_batch');
+  if (steps.length < 1 || steps.length > 20) {
+    throw new RangeError('steps for browser_batch must contain between 1 and 20 items.');
+  }
+  for (const step of steps) {
+    requireRecord(step, 'browser_batch');
+    const action = requireString(step, 'action', 'browser_batch step', { minLength: 1, maxLength: 20 });
+    if (action === 'navigate') requireString(step, 'url', 'browser_batch navigate step', { minLength: 1, maxLength: 4000 });
+    else if (action === 'click' || action === 'scroll_to' || action === 'hover') requireString(step, 'ref', `browser_batch ${action} step`, { minLength: 1, maxLength: 40 });
+    else if (action === 'fill') {
+      requireString(step, 'ref', 'browser_batch fill step', { minLength: 1, maxLength: 40 });
+      requireString(step, 'text', 'browser_batch fill step', { maxLength: 20000 });
+      if (Object.hasOwn(step, 'clear') && typeof step.clear !== 'boolean') throw new TypeError('clear must be a boolean for browser_batch fill step.');
+    } else if (action === 'press') requireString(step, 'key', 'browser_batch press step', { minLength: 1, maxLength: 32 });
+    else if (action === 'scroll') {
+      const direction = requireString(step, 'direction', 'browser_batch scroll step', { minLength: 1 });
+      if (!['up', 'down'].includes(direction)) throw new TypeError('direction must be up or down for browser_batch scroll step.');
+      if (Object.hasOwn(step, 'amount') && (!Number.isInteger(step.amount) || step.amount < 100 || step.amount > 10000)) {
+        throw new RangeError('amount for browser_batch scroll step must be between 100 and 10000.');
+      }
+    } else if (action === 'drag') {
+      requireString(step, 'from_ref', 'browser_batch drag step', { minLength: 1, maxLength: 40 });
+      requireString(step, 'to_ref', 'browser_batch drag step', { minLength: 1, maxLength: 40 });
+    } else if (action === 'select') {
+      requireString(step, 'ref', 'browser_batch select step', { minLength: 1, maxLength: 40 });
+      validateStringValues(requireValue(step, 'values', 'array', 'browser_batch select step'), { operation: 'browser_batch select step' });
+    } else if (action === 'check') {
+      requireString(step, 'ref', 'browser_batch check step', { minLength: 1, maxLength: 40 });
+      requireValue(step, 'checked', 'boolean', 'browser_batch check step');
+    } else if (!['back', 'forward', 'reload'].includes(action)) throw new TypeError(`Unsupported batch action: ${action}`);
+  }
+  return steps;
 }
 
 export function resolveAttachedTabId(requestedTabId, attachedTabIds, selectedTabId) {
@@ -285,4 +417,12 @@ export function redactRequestRecord(record = {}) {
 export function sanitizeRequestRecord(record = {}) {
   Object.assign(record, redactRequestRecord(record));
   return record;
+}
+
+export function bridgeOfflineMessage(url = 'ws://127.0.0.1:8766') {
+  return `Hermes bridge offline at ${url}. Start Hermes or the hermes-browser MCP server; the extension retries automatically.`;
+}
+
+export function bridgeOfflineTitle(url = 'ws://127.0.0.1:8766') {
+  return `Hermes bridge offline — start Hermes or the hermes-browser MCP server (${url})`;
 }

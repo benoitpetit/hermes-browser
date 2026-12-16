@@ -16,6 +16,8 @@
 
 The extension grants broad host access to ordinary web pages so actions are not limited to the currently active tab or localhost. Chrome internal pages and other privileged browser surfaces remain inaccessible by design. `file://` access also requires enabling Chrome's **Allow access to file URLs** setting for this extension.
 
+The extension toolbar icon is the Hermes logo shipped in `extension/icons/` (16–128 px).
+
 ## Requirements
 
 - Google Chrome 116 or later.
@@ -64,13 +66,21 @@ OMP applies its own MCP approval policy to tool calls. The project makes browser
 hermes plugins install benoitpetit/hermes-browser --enable
 ```
 
-Start a new Hermes session after installation or configuration changes so MCP tools are discovered. The plugin starts its local bridge on `127.0.0.1:8766`.
+Après l'installation ou une mise à jour, ouvre une nouvelle session Hermes pour découvrir les outils MCP. Si le support MCP optionnel manque (`mcp` absent), installe-le avec `hermes pm install --extra mcp`. Le plugin démarre son pont local sur `127.0.0.1:8766`.
 
 ## Use
 
 Ask the agent to use the browser. It can call `browser_tabs`, select the tab that matches your request with `browser_select_tab`, and attach it for control. If several tabs are plausible, the agent should ask rather than guess. Selecting a tab does not bring it to the foreground; use `browser_activate_tab` only when you want the agent to show it.
 
 Chrome's debugger permission may display a native warning when the extension first attaches to a tab. This is Chrome's permission boundary, not a Hermes-specific limitation. Normal website tabs can be controlled after the extension has the required site access. Chrome settings pages, `chrome://` pages, Chrome Web Store pages, extension pages, and other browser-privileged surfaces cannot be controlled by an extension.
+
+### Comportement des actions
+
+- `browser_snapshot` renvoie les contrôles interactifs dans `elements` (chaque contrôle a un `ref`), et non dans `controls`.
+- `browser_tabs_open` attend que le nouvel onglet atteigne son URL avant de l'attacher. S'il reste sur une page privilégiée, il renvoie une erreur claire au lieu d'attacher la mauvaise cible.
+- Les actions qui envoient des entrées (`click`, `fill`, `type`, `press`, `scroll`, `hover`, `drag`, `check`) activent l'onglet s'il est au premier plan et incluent `activated: true` dans le résultat. Les actions en lecture seule fonctionnent sur un onglet d'arrière-plan. `fill` vérifie que la valeur est conservée et échoue si la page ne l'accepte pas.
+- Après un redémarrage du serveur MCP, l'extension peut mettre jusqu'à ~30 s (minimum Chrome pour les alarms) à se reconnecter ; `browser_status` peut rester `connected: false` temporairement. Après modification des fichiers de l'extension, recharge-la depuis `chrome://extensions` ; après modification du serveur, relance `npm run build` (inclus dans `npm test`).
+- Si aucun serveur MCP hermes-browser n'écoute sur `127.0.0.1:8766`, l'extension affiche « ! » et un titre « bridge offline » avec l'action et la reprise automatique. Démarre Hermes ou l'outil `hermes-browser` ; l'extension se reconnecte seule. Le message `ERR_CONNECTION_REFUSED` dans la console Chrome est attendu pendant cet arrêt : ce n'est pas une erreur de l'extension en soi.
 
 ### Sensitive fields
 
@@ -84,12 +94,12 @@ Typing into password, one-time-code, and financial-data fields is disabled by de
 | `browser_tabs` | List open controllable tabs and the selected default. |
 | `browser_select_tab` | Select and attach a tab without changing the visible tab. |
 | `browser_activate_tab` | Bring a tab to the foreground. |
-| `browser_tabs_open` | Open and select a new tab. |
+| `browser_tabs_open` | Open and select a new tab after its URL is ready. |
 | `browser_tabs_focus` | Focus a tab and its Chrome window. |
 | `browser_tabs_close` | Close a tab. |
 | `browser_tabs_group` | Group tabs, optionally naming the group. |
 | `browser_tabs_ungroup` | Remove tabs from their groups. |
-| `browser_snapshot` | Read bounded page text and interactive controls; `frame_id` scopes control references. |
+| `browser_snapshot` | Read bounded page text and interactive controls (`elements` with `ref`s); `frame_id` scopes control references. |
 | `browser_navigate` | Navigate to HTTP(S), permitted `file://`, or `about:blank`. |
 | `browser_back` | Navigate back. |
 | `browser_forward` | Navigate forward. |
@@ -150,6 +160,8 @@ Open the extension's **Details → Extension options** page and turn on **Allow 
 ### MCP tools do not appear in OMP or Hermes
 
 For OMP, run it with this repository as the project directory so `.omp/mcp.json` is loaded. For Hermes, enable the plugin and start a new session. Check the MCP client's approval settings if a tool is visible but its call is denied or requires confirmation.
+
+For a step-by-step French diagnostic that distinguishes Hermes MCP discovery, the Chrome bridge, and the separate Hermes Control browser tools, see [le guide de diagnostic Hermes Browser](docs/diagnostic-hermes-fr.md).
 
 ## Development
 
