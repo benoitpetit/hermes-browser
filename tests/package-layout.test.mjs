@@ -13,12 +13,12 @@ function extensionIdFromKey(key) {
   return [...digest].map((byte) => String.fromCharCode(97 + (byte >> 4), 97 + (byte & 15))).join('');
 }
 
-test('Chrome manifest uses a stable extension ID and only narrow local permissions', async () => {
+test('Chrome manifest uses a stable extension ID and grants agent-driven browser permissions', async () => {
   const manifest = await readJson('extension/manifest.json');
   assert.equal(manifest.manifest_version, 3);
   assert.equal(extensionIdFromKey(manifest.key), 'fljmlgmegdhccacggimenpjgpghifmoh');
-  assert.deepEqual(manifest.host_permissions, ['http://127.0.0.1/*']);
-  assert.deepEqual([...manifest.permissions].sort(), ['activeTab', 'alarms', 'debugger', 'storage']);
+  assert.deepEqual([...manifest.host_permissions].sort(), ['<all_urls>', 'file:///*']);
+  assert.deepEqual([...manifest.permissions].sort(), ['activeTab', 'alarms', 'debugger', 'downloads', 'scripting', 'storage', 'tabGroups', 'tabs', 'webNavigation', 'webRequest']);
   assert.equal(manifest.background.service_worker, 'background.js');
   assert.equal(manifest.action.default_popup, undefined);
 });
@@ -44,10 +44,20 @@ test('Hermes portable plugin launches the bundled MCP server with no account cre
   assert.match(serverSource, /HERMES_BROWSER_PORT \?\? 8766/);
 });
 
-test('bundled browser skill teaches the agent to choose an attached tab before acting', async () => {
+test('Oh My Pi project config launches the same bundled MCP server from the repository root', async () => {
+  const mcp = await readJson('.omp/mcp.json');
+  const server = mcp.mcpServers['hermes-browser'];
+  assert.equal(server.type, 'stdio');
+  assert.equal(server.command, 'node');
+  assert.deepEqual(server.args, ['./server/standalone.cjs']);
+  assert.deepEqual(server.env, { HERMES_BROWSER_PORT: '8766' });
+  assert.equal(Object.hasOwn(server, 'cwd'), false, 'OMP defaults MCP cwd to the project root');
+});
+
+test('bundled browser skill teaches the agent to select and attach its target tab', async () => {
   const skill = await readFile(path.join(root, 'skills/hermes-browser/SKILL.md'), 'utf8');
   assert.match(skill, /mcp_hermes_browser_browser_tabs/);
   assert.match(skill, /mcp_hermes_browser_browser_select_tab/);
   assert.match(skill, /mcp_hermes_browser_browser_activate_tab/);
-  assert.match(skill, /explicitly attached/i);
+  assert.match(skill, /attach(?:es)? it for control/i);
 });

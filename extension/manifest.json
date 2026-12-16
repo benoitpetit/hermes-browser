@@ -10,11 +10,22 @@
     "activeTab",
     "alarms",
     "debugger",
-    "storage"
+    "downloads",
+    "scripting",
+    "storage",
+    "tabGroups",
+    "tabs",
+    "webNavigation",
+    "webRequest"
   ],
   "host_permissions": [
-    "http://127.0.0.1/*"
+    "<all_urls>",
+    "file:///*"
   ],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
   "background": {
     "service_worker": "background.js",
     "type": "module"

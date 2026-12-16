@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Hermes Browser — Pairing</title>
+    <style>
+      :root { color-scheme: dark; font: 15px/1.5 system-ui, sans-serif; background: #10131b; color: #eef0f6; }
+      body { margin: 0; padding: 32px 18px; }
+      main { max-width: 680px; margin: auto; }
+      h1 { margin: 0 0 8px; font-size: 1.65rem; }
+      p { color: #b7bdcc; }
+      label { display: block; margin: 24px 0 8px; font-weight: 650; }
+      #token { box-sizing: border-box; width: 100%; padding: 12px; border: 1px solid #414a5d; border-radius: 8px; background: #191e29; color: inherit; font: 13px ui-monospace, monospace; }
+      .sensitive-option { display: flex; align-items: flex-start; gap: 10px; margin-top: 24px; font-weight: 500; }
+      .sensitive-option input { width: auto; margin: 4px 0 0; }
+      button { margin-top: 12px; padding: 10px 16px; border: 0; border-radius: 8px; background: #73e5b2; color: #07140e; font-weight: 700; cursor: pointer; }
+      output { display: block; min-height: 1.5em; margin-top: 12px; color: #73e5b2; }
+      .notice { margin-top: 24px; padding: 12px 14px; border-left: 3px solid #8e9cff; background: #191e29; }
+      code { color: #a9b5ff; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Pair Hermes Browser</h1>
+      <p>Pair this Chrome extension with the local Hermes Browser bridge. The pairing token stays in this Chrome profile and is only sent to <code>127.0.0.1:8766</code>.</p>
+      <div class="notice">Generate or read the local token with <code>node scripts/pair-bridge.mjs</code> from the Hermes Browser project, then paste it below. Never share the token.</div>
+      <form id="pairing-form">
+        <label for="token">Bridge pairing token</label>
+        <input id="token" name="token" type="password" minlength="64" maxlength="64" pattern="[a-f0-9]{64}" autocomplete="off" spellcheck="false" required>
+        <button type="submit">Save pairing</button>
+        <output id="status" aria-live="polite"></output>
+      </form>
+      <label class="sensitive-option" for="allow-sensitive-fields">
+        <input id="allow-sensitive-fields" type="checkbox">
+        <span><strong>Allow the agent to fill sensitive fields</strong><br>Enables typing into password, one-time-code, and financial-data fields. Leave disabled unless you need this capability.</span>
+      </label>
+      <output id="sensitive-status" aria-live="polite"></output>
+    </main>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

@@ -2276,26 +2276,26 @@ var require_resolve = __commonJS({
         addAnchor.call(this, sch.$anchor);
         addAnchor.call(this, sch.$dynamicAnchor);
         baseIds[jsonPtr] = innerBaseId;
-        function addRef(ref) {
+        function addRef(ref2) {
           const _resolve = this.opts.uriResolver.resolve;
-          ref = normalizeId(innerBaseId ? _resolve(innerBaseId, ref) : ref);
-          if (schemaRefs.has(ref))
-            throw ambiguos(ref);
-          schemaRefs.add(ref);
-          let schOrRef = this.refs[ref];
+          ref2 = normalizeId(innerBaseId ? _resolve(innerBaseId, ref2) : ref2);
+          if (schemaRefs.has(ref2))
+            throw ambiguos(ref2);
+          schemaRefs.add(ref2);
+          let schOrRef = this.refs[ref2];
           if (typeof schOrRef == "string")
             schOrRef = this.refs[schOrRef];
           if (typeof schOrRef == "object") {
-            checkAmbiguosRef(sch, schOrRef.schema, ref);
-          } else if (ref !== normalizeId(fullPath)) {
-            if (ref[0] === "#") {
-              checkAmbiguosRef(sch, localRefs[ref], ref);
-              localRefs[ref] = sch;
+            checkAmbiguosRef(sch, schOrRef.schema, ref2);
+          } else if (ref2 !== normalizeId(fullPath)) {
+            if (ref2[0] === "#") {
+              checkAmbiguosRef(sch, localRefs[ref2], ref2);
+              localRefs[ref2] = sch;
             } else {
-              this.refs[ref] = fullPath;
+              this.refs[ref2] = fullPath;
             }
           }
-          return ref;
+          return ref2;
         }
         function addAnchor(anchor2) {
           if (typeof anchor2 == "string") {
@@ -2306,12 +2306,12 @@ var require_resolve = __commonJS({
         }
       });
       return localRefs;
-      function checkAmbiguosRef(sch1, sch2, ref) {
+      function checkAmbiguosRef(sch1, sch2, ref2) {
         if (sch2 !== void 0 && !equal(sch1, sch2))
-          throw ambiguos(ref);
+          throw ambiguos(ref2);
       }
-      function ambiguos(ref) {
-        return new Error(`reference "${ref}" resolves to more than one schema`);
+      function ambiguos(ref2) {
+        return new Error(`reference "${ref2}" resolves to more than one schema`);
       }
     }
     exports2.getSchemaRefs = getSchemaRefs;
@@ -2849,9 +2849,9 @@ var require_ref_error = __commonJS({
     Object.defineProperty(exports2, "__esModule", { value: true });
     var resolve_1 = require_resolve();
     var MissingRefError = class extends Error {
-      constructor(resolver, baseId, ref, msg) {
-        super(msg || `can't resolve reference ${ref} from id ${baseId}`);
-        this.missingRef = (0, resolve_1.resolveUrl)(resolver, baseId, ref);
+      constructor(resolver, baseId, ref2, msg) {
+        super(msg || `can't resolve reference ${ref2} from id ${baseId}`);
+        this.missingRef = (0, resolve_1.resolveUrl)(resolver, baseId, ref2);
         this.missingSchema = (0, resolve_1.normalizeId)((0, resolve_1.getFullPath)(resolver, this.missingRef));
       }
     };
@@ -2977,22 +2977,22 @@ var require_compile = __commonJS({
       }
     }
     exports2.compileSchema = compileSchema;
-    function resolveRef2(root, baseId, ref) {
+    function resolveRef2(root, baseId, ref2) {
       var _a3;
-      ref = (0, resolve_1.resolveUrl)(this.opts.uriResolver, baseId, ref);
-      const schOrFunc = root.refs[ref];
+      ref2 = (0, resolve_1.resolveUrl)(this.opts.uriResolver, baseId, ref2);
+      const schOrFunc = root.refs[ref2];
       if (schOrFunc)
         return schOrFunc;
-      let _sch = resolve.call(this, root, ref);
+      let _sch = resolve.call(this, root, ref2);
       if (_sch === void 0) {
-        const schema = (_a3 = root.localRefs) === null || _a3 === void 0 ? void 0 : _a3[ref];
+        const schema = (_a3 = root.localRefs) === null || _a3 === void 0 ? void 0 : _a3[ref2];
         const { schemaId } = this.opts;
         if (schema)
           _sch = new SchemaEnv({ schema, schemaId, root, baseId });
       }
       if (_sch === void 0)
         return;
-      return root.refs[ref] = inlineOrCompile.call(this, _sch);
+      return root.refs[ref2] = inlineOrCompile.call(this, _sch);
     }
     exports2.resolveRef = resolveRef2;
     function inlineOrCompile(sch) {
@@ -3010,14 +3010,14 @@ var require_compile = __commonJS({
     function sameSchemaEnv(s1, s2) {
       return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
     }
-    function resolve(root, ref) {
+    function resolve(root, ref2) {
       let sch;
-      while (typeof (sch = this.refs[ref]) == "string")
-        ref = sch;
-      return sch || this.schemas[ref] || resolveSchema.call(this, root, ref);
+      while (typeof (sch = this.refs[ref2]) == "string")
+        ref2 = sch;
+      return sch || this.schemas[ref2] || resolveSchema.call(this, root, ref2);
     }
-    function resolveSchema(root, ref) {
-      const p = this.opts.uriResolver.parse(ref);
+    function resolveSchema(root, ref2) {
+      const p = this.opts.uriResolver.parse(ref2);
       const refPath = (0, resolve_1._getFullPath)(this.opts.uriResolver, p);
       let baseId = (0, resolve_1.getFullPath)(this.opts.uriResolver, root.baseId, void 0);
       if (Object.keys(root.schema).length > 0 && refPath === baseId) {
@@ -3035,7 +3035,7 @@ var require_compile = __commonJS({
         return;
       if (!schOrRef.validate)
         compileSchema.call(this, schOrRef);
-      if (id === (0, resolve_1.normalizeId)(ref)) {
+      if (id === (0, resolve_1.normalizeId)(ref2)) {
         const { schema } = schOrRef;
         const { schemaId } = this.opts;
         const schId = schema[schemaId];
@@ -3261,8 +3261,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path) {
-      let input2 = path;
+    function removeDotSegments(path2) {
+      let input2 = path2;
       const output2 = [];
       let nextSlash = -1;
       let len = 0;
@@ -3336,11 +3336,11 @@ var require_utils = __commonJS({
       }
       return output2.join("");
     }
-    function removeDotSegmentsRelative(path) {
-      if (path === "" || path[0] === "/") {
-        return removeDotSegments(path);
+    function removeDotSegmentsRelative(path2) {
+      if (path2 === "" || path2[0] === "/") {
+        return removeDotSegments(path2);
       }
-      const segments = path.split("/");
+      const segments = path2.split("/");
       const last = segments.length - 1;
       const output2 = [];
       let trailingDirectory = false;
@@ -3703,8 +3703,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path && path !== "/" ? path : void 0;
+        const path2 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path2 && path2 !== "/" ? path2 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -4488,26 +4488,26 @@ var require_core = __commonJS({
             return _compileAsync.call(this, sch);
           }
         }
-        function checkLoaded({ missingSchema: ref, missingRef }) {
-          if (this.refs[ref]) {
-            throw new Error(`AnySchema ${ref} is loaded but ${missingRef} cannot be resolved`);
+        function checkLoaded({ missingSchema: ref2, missingRef }) {
+          if (this.refs[ref2]) {
+            throw new Error(`AnySchema ${ref2} is loaded but ${missingRef} cannot be resolved`);
           }
         }
-        async function loadMissingSchema(ref) {
-          const _schema = await _loadSchema.call(this, ref);
-          if (!this.refs[ref])
+        async function loadMissingSchema(ref2) {
+          const _schema = await _loadSchema.call(this, ref2);
+          if (!this.refs[ref2])
             await loadMetaSchema.call(this, _schema.$schema);
-          if (!this.refs[ref])
-            this.addSchema(_schema, ref, meta3);
+          if (!this.refs[ref2])
+            this.addSchema(_schema, ref2, meta3);
         }
-        async function _loadSchema(ref) {
-          const p = this._loading[ref];
+        async function _loadSchema(ref2) {
+          const p = this._loading[ref2];
           if (p)
             return p;
           try {
-            return await (this._loading[ref] = loadSchema(ref));
+            return await (this._loading[ref2] = loadSchema(ref2));
           } finally {
-            delete this._loading[ref];
+            delete this._loading[ref2];
           }
         }
       }
@@ -6666,12 +6666,12 @@ var require_discriminator = __commonJS({
           for (let i = 0; i < oneOf.length; i++) {
             let sch = oneOf[i];
             if ((sch === null || sch === void 0 ? void 0 : sch.$ref) && !(0, util_1.schemaHasRulesButRef)(sch, it.self.RULES)) {
-              const ref = sch.$ref;
-              sch = compile_1.resolveRef.call(it.self, it.schemaEnv.root, it.baseId, ref);
+              const ref2 = sch.$ref;
+              sch = compile_1.resolveRef.call(it.self, it.schemaEnv.root, it.baseId, ref2);
               if (sch instanceof compile_1.SchemaEnv)
                 sch = sch.schema;
               if (sch === void 0)
-                throw new ref_error_1.default(it.opts.uriResolver, it.baseId, ref);
+                throw new ref_error_1.default(it.opts.uriResolver, it.baseId, ref2);
             }
             const propSch = (_a3 = sch === null || sch === void 0 ? void 0 : sch.properties) === null || _a3 === void 0 ? void 0 : _a3[tagName];
             if (typeof propSch != "object") {
@@ -9561,7 +9561,7 @@ var require_websocket = __commonJS({
     var net = require("net");
     var querystring = require("querystring");
     var tls = require("tls");
-    var { randomBytes, createHash } = require("crypto");
+    var { randomBytes: randomBytes2, createHash } = require("crypto");
     var { Duplex, Readable } = require("stream");
     var { URL: URL2 } = require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -10115,7 +10115,7 @@ var require_websocket = __commonJS({
         }
       }
       const defaultPort = isSecure ? 443 : 80;
-      const key = randomBytes(16).toString("base64");
+      const key = randomBytes2(16).toString("base64");
       const request = isSecure ? https.request : http.request;
       const protocolSet = /* @__PURE__ */ new Set();
       let perMessageDeflate;
@@ -11414,8 +11414,8 @@ function getErrorMap() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path, errorMaps, issueData } = params;
-  const fullPath = [...path, ...issueData.path || []];
+  const { data, path: path2, errorMaps, issueData } = params;
+  const fullPath = [...path2, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -11530,11 +11530,11 @@ var errorUtil;
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path, key) {
+  constructor(parent, value, path2, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path;
+    this._path = path2;
     this._key = key;
   }
   get path() {
@@ -15489,10 +15489,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path) {
-  if (!path)
+function getElementAtPath(obj, path2) {
+  if (!path2)
     return obj;
-  return path.reduce((acc, key) => acc?.[key], obj);
+  return path2.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -15832,11 +15832,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path, issues) {
+function prefixIssues(path2, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path);
+    iss.path.unshift(path2);
     return iss;
   });
 }
@@ -16298,16 +16298,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path = []) => {
+  const processError = (error63, path2 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path2, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path2, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path2, ...issue2.path]);
       } else {
-        const fullpath = [...path, ...issue2.path];
+        const fullpath = [...path2, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -16346,17 +16346,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path = []) => {
+  const processError = (error63, path2 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path2, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path2, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path2, ...issue2.path]);
       } else {
-        const fullpath = [...path, ...issue2.path];
+        const fullpath = [...path2, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -16395,8 +16395,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path) {
+  const path2 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path2) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -30429,7 +30429,7 @@ function extractDefs(ctx, schema) {
       return;
     }
     const seen = entry[1];
-    const { ref, defId } = makeURI(entry);
+    const { ref: ref2, defId } = makeURI(entry);
     seen.def = { ...seen.schema };
     if (defId)
       seen.defId = defId;
@@ -30437,7 +30437,7 @@ function extractDefs(ctx, schema) {
     for (const key in schema2) {
       delete schema2[key];
     }
-    schema2.$ref = ref;
+    schema2.$ref = ref2;
   };
   if (ctx.cycles === "throw") {
     for (const entry of ctx.seen.entries()) {
@@ -30598,11 +30598,11 @@ function finalize(ctx, schema) {
       return;
     const schema2 = seen.def ?? seen.schema;
     const _cached = { ...schema2 };
-    const ref = seen.ref;
+    const ref2 = seen.ref;
     seen.ref = null;
-    if (ref) {
-      flattenRef(ref);
-      const refSeen = ctx.seen.get(ref);
+    if (ref2) {
+      flattenRef(ref2);
+      const refSeen = ctx.seen.get(ref2);
       const refSchema = refSeen.schema;
       if (refSchema.$ref && (ctx.target === "draft-07" || ctx.target === "draft-04" || ctx.target === "openapi-3.0")) {
         schema2.allOf = schema2.allOf ?? [];
@@ -30611,7 +30611,7 @@ function finalize(ctx, schema) {
         assignProps(schema2, refSchema);
       }
       assignProps(schema2, _cached);
-      const isParentRef = zodSchema._zod.parent === ref;
+      const isParentRef = zodSchema._zod.parent === ref2;
       if (isParentRef) {
         for (const key in schema2) {
           if (key === "$ref" || key === "allOf")
@@ -30632,7 +30632,7 @@ function finalize(ctx, schema) {
       }
     }
     const parent = zodSchema._zod.parent;
-    if (parent && parent !== ref) {
+    if (parent && parent !== ref2) {
       flattenRef(parent);
       const parentSeen = ctx.seen.get(parent);
       if (parentSeen?.schema.$ref) {
@@ -31947,11 +31947,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path) {
-  if (path.length === 0) {
+function getDotPath(path2) {
+  if (path2.length === 0) {
     return "object root";
   }
-  return path.reduce((acc, seg, index) => {
+  return path2.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -34174,23 +34174,23 @@ function applyMinItems(items, minItems) {
 function decodeJSONPointerSegment(segment) {
   return segment.replace(/~1/g, "/").replace(/~0/g, "~");
 }
-function resolveRef(ref, ctx) {
-  if (!ref.startsWith("#")) {
+function resolveRef(ref2, ctx) {
+  if (!ref2.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path = ref.slice(1).split("/").filter(Boolean);
-  if (path.length === 0) {
+  const path2 = ref2.slice(1).split("/").filter(Boolean);
+  if (path2.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path[0] === defsKey) {
-    const key = path[1] === void 0 ? void 0 : decodeJSONPointerSegment(path[1]);
+  if (path2[0] === defsKey) {
+    const key = path2[1] === void 0 ? void 0 : decodeJSONPointerSegment(path2[1]);
     if (!key || !ctx.defs[key]) {
-      throw new Error(`Reference not found: ${ref}`);
+      throw new Error(`Reference not found: ${ref2}`);
     }
     return ctx.defs[key];
   }
-  throw new Error(`Reference not found: ${ref}`);
+  throw new Error(`Reference not found: ${ref2}`);
 }
 function checkObjectGuards(objectSchema, guards) {
   const guard = z.transform((value) => value).check((payload) => {
@@ -39795,13 +39795,13 @@ var McpServer = class {
     });
     this._completionHandlerInitialized = true;
   }
-  async handlePromptCompletion(request, ref) {
-    const prompt = this._registeredPrompts[ref.name];
+  async handlePromptCompletion(request, ref2) {
+    const prompt = this._registeredPrompts[ref2.name];
     if (!prompt) {
-      throw new McpError(ErrorCode.InvalidParams, `Prompt ${ref.name} not found`);
+      throw new McpError(ErrorCode.InvalidParams, `Prompt ${ref2.name} not found`);
     }
     if (!prompt.enabled) {
-      throw new McpError(ErrorCode.InvalidParams, `Prompt ${ref.name} disabled`);
+      throw new McpError(ErrorCode.InvalidParams, `Prompt ${ref2.name} disabled`);
     }
     if (!prompt.argsSchema) {
       return EMPTY_COMPLETION_RESULT;
@@ -39818,10 +39818,10 @@ var McpServer = class {
     const suggestions = await completer(request.params.argument.value, request.params.context);
     return createCompletionResult(suggestions);
   }
-  async handleResourceCompletion(request, ref) {
-    const template = Object.values(this._registeredResourceTemplates).find((t) => t.resourceTemplate.uriTemplate.toString() === ref.uri);
+  async handleResourceCompletion(request, ref2) {
+    const template = Object.values(this._registeredResourceTemplates).find((t) => t.resourceTemplate.uriTemplate.toString() === ref2.uri);
     if (!template) {
-      if (this._registeredResources[ref.uri]) {
+      if (this._registeredResources[ref2.uri]) {
         return EMPTY_COMPLETION_RESULT;
       }
       throw new McpError(ErrorCode.InvalidParams, `Resource template ${request.params.ref.uri} not found`);
@@ -40491,13 +40491,18 @@ var BridgeBroker = class extends import_node_events.EventEmitter {
   }
   connect(socket) {
     if (this.#socket && this.#socket !== socket) {
-      this.#dropSocket(this.#socket, "The browser extension connection was replaced.");
+      if (this.#socket.readyState !== 3) {
+        socket.close(1013, "A browser extension is already connected.");
+        return false;
+      }
+      this.#dropSocket(this.#socket, "The browser extension disconnected.");
     }
     this.#socket = socket;
     socket.on("message", (raw) => this.#onMessage(raw));
     socket.on("close", () => this.#dropSocket(socket, "The browser extension disconnected."));
     socket.on("error", () => this.#dropSocket(socket, "The browser extension connection failed."));
     this.emit("status", this.status());
+    return true;
   }
   status() {
     return {
@@ -40565,119 +40570,391 @@ var BridgeBroker = class extends import_node_events.EventEmitter {
   }
 };
 
+// src/bridge-auth.mjs
+var import_node_crypto2 = require("node:crypto");
+var import_node_fs = require("node:fs");
+var import_node_os = require("node:os");
+var import_node_path = __toESM(require("node:path"), 1);
+var BRIDGE_WEBSOCKET_PROTOCOL = "hermes-browser-v1";
+var PAIRING_TOKEN_PATTERN = /^[0-9a-f]{64}$/;
+function isValidPairingToken(token) {
+  return typeof token === "string" && PAIRING_TOKEN_PATTERN.test(token);
+}
+function isAuthorizedBridgeRequest({ origin, extensionId: extensionId2, protocolHeader, pairingToken }) {
+  if (!isExtensionOrigin(origin, extensionId2) || !isValidPairingToken(pairingToken)) return false;
+  if (typeof protocolHeader !== "string") return false;
+  const protocols = protocolHeader.split(",").map((protocol) => protocol.trim());
+  if (protocols.length !== 2 || new Set(protocols).size !== 2) return false;
+  if (protocols.filter((protocol) => protocol === BRIDGE_WEBSOCKET_PROTOCOL).length !== 1) return false;
+  const tokenProtocol = protocols.find((protocol) => protocol.startsWith("hb."));
+  const match = tokenProtocol?.match(/^hb\.([0-9a-f]{64})$/);
+  if (!match) return false;
+  return (0, import_node_crypto2.timingSafeEqual)(Buffer.from(match[1], "hex"), Buffer.from(pairingToken, "hex"));
+}
+function selectBridgeProtocol(protocols) {
+  return protocols instanceof Set && protocols.has(BRIDGE_WEBSOCKET_PROTOCOL) ? BRIDGE_WEBSOCKET_PROTOCOL : false;
+}
+function loadOrCreatePairingToken({ env = process.env, homeDirectory = (0, import_node_os.homedir)() } = {}) {
+  if (Object.hasOwn(env, "HERMES_BROWSER_TOKEN")) {
+    if (!isValidPairingToken(env.HERMES_BROWSER_TOKEN)) {
+      throw new Error("HERMES_BROWSER_TOKEN must be exactly 64 lowercase hexadecimal characters.");
+    }
+    return env.HERMES_BROWSER_TOKEN;
+  }
+  const defaultTokenFile = import_node_path.default.join(homeDirectory, ".hermes", "hermes-browser", "bridge-token");
+  const usingDefaultPath = !env.HERMES_BROWSER_TOKEN_FILE;
+  const tokenFile = import_node_path.default.resolve(env.HERMES_BROWSER_TOKEN_FILE || defaultTokenFile);
+  const directory = import_node_path.default.dirname(tokenFile);
+  let directoryStat;
+  try {
+    directoryStat = (0, import_node_fs.lstatSync)(directory);
+  } catch (error62) {
+    if (error62.code !== "ENOENT") throw error62;
+  }
+  if (directoryStat && (!directoryStat.isDirectory() || directoryStat.isSymbolicLink())) {
+    throw new Error("The bridge token directory must be a real directory.");
+  }
+  const tokenFileStat = inspectExistingTokenFile(tokenFile);
+  if (tokenFileStat && directoryStat && usingDefaultPath && (directoryStat.mode & 63) !== 0) {
+    throw new Error("The existing bridge token store is not private. Rotate the token and re-pair the extension.");
+  }
+  (0, import_node_fs.mkdirSync)(directory, { recursive: true, mode: 448 });
+  if (!directoryStat || usingDefaultPath) {
+    (0, import_node_fs.chmodSync)(directory, 448);
+  } else if ((directoryStat.mode & 511) !== 448) {
+    throw new Error("The bridge token directory must have mode 0700.");
+  }
+  createTokenFile(tokenFile);
+  return readExistingToken(tokenFile);
+}
+function createTokenFile(tokenFile) {
+  const temporaryFile = `${tokenFile}.${process.pid}.${(0, import_node_crypto2.randomBytes)(8).toString("hex")}.tmp`;
+  const token = (0, import_node_crypto2.randomBytes)(32).toString("hex");
+  const descriptor = (0, import_node_fs.openSync)(temporaryFile, "wx", 384);
+  try {
+    (0, import_node_fs.writeFileSync)(descriptor, `${token}
+`, "utf8");
+    (0, import_node_fs.fsyncSync)(descriptor);
+  } catch (error62) {
+    (0, import_node_fs.closeSync)(descriptor);
+    (0, import_node_fs.unlinkSync)(temporaryFile);
+    throw error62;
+  }
+  (0, import_node_fs.closeSync)(descriptor);
+  try {
+    (0, import_node_fs.linkSync)(temporaryFile, tokenFile);
+    (0, import_node_fs.chmodSync)(tokenFile, 384);
+    return true;
+  } catch (error62) {
+    if (error62.code !== "EEXIST") throw error62;
+    return false;
+  } finally {
+    (0, import_node_fs.unlinkSync)(temporaryFile);
+  }
+}
+function inspectExistingTokenFile(tokenFile) {
+  let fileStat;
+  try {
+    fileStat = (0, import_node_fs.lstatSync)(tokenFile);
+  } catch (error62) {
+    if (error62.code === "ENOENT") return void 0;
+    throw error62;
+  }
+  if (!fileStat.isFile() || fileStat.isSymbolicLink()) {
+    throw new Error("The bridge token file must be a regular file.");
+  }
+  if ((fileStat.mode & 63) !== 0) {
+    throw new Error("The existing bridge token store is not private. Rotate the token and re-pair the extension.");
+  }
+  return fileStat;
+}
+function readExistingToken(tokenFile) {
+  inspectExistingTokenFile(tokenFile);
+  (0, import_node_fs.chmodSync)(tokenFile, 384);
+  const token = (0, import_node_fs.readFileSync)(tokenFile, "utf8").trim();
+  if (!isValidPairingToken(token)) {
+    throw new Error("The bridge token file must contain exactly 64 lowercase hexadecimal characters.");
+  }
+  return token;
+}
+
 // extension/helpers.mjs
-function normalizeHttpUrl(value) {
+function normalizeBrowserUrl(value) {
   const input2 = String(value ?? "").trim();
+  if (input2.toLowerCase() === "about:blank") return "about:blank";
   const candidate = /^[a-z][a-z\d+.-]*:/i.test(input2) ? input2 : `https://${input2}`;
   let url2;
   try {
     url2 = new URL(candidate);
   } catch {
-    throw new TypeError("Invalid URL.");
+    throw new TypeError("Invalid browser URL.");
   }
-  if (!["http:", "https:"].includes(url2.protocol)) {
-    throw new TypeError("Only http and https URLs are allowed.");
+  if (!["http:", "https:", "file:"].includes(url2.protocol)) {
+    throw new TypeError("Only http, https, file, or about:blank URLs are allowed.");
   }
-  if (!url2.hostname || url2.username || url2.password) {
-    throw new TypeError("Invalid URL or URL containing credentials.");
-  }
+  if (url2.username || url2.password) throw new TypeError("Browser URLs containing credentials are not allowed.");
+  if (url2.protocol !== "file:" && !url2.hostname) throw new TypeError("Invalid browser URL.");
   return url2.toString();
 }
 
 // src/browser-tools.mjs
-var tabId = external_exports.number().int().positive().optional().describe("ID of an already attached tab. Omit only when exactly one tab is attached.");
+var tabId = external_exports.number().int().positive().optional().describe("ID of an open Chrome tab. Omit only when a tab is selected.");
 var base = { tab_id: tabId };
+var ref = external_exports.string().min(1).max(40).describe("Element reference from the latest browser_snapshot.");
 var readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 var browserAction = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
+var destructiveAction = { ...browserAction, destructiveHint: true };
+var checkWait = (params) => {
+  const conditions = ["text", "selector", "ref", "url", "delay_ms"].filter((key) => params[key] !== void 0);
+  if (conditions.length > 1) throw new TypeError("browser_wait accepts one condition at a time.");
+  const condition = params.condition ?? (params.text !== void 0 ? "text" : params.selector !== void 0 || params.ref !== void 0 ? "element" : params.url !== void 0 ? "url" : params.delay_ms !== void 0 ? "delay" : "load");
+  if (["text", "textGone"].includes(condition) && params.text === void 0) throw new TypeError("browser_wait needs text for text conditions.");
+  if (["element", "elementGone"].includes(condition) && params.selector === void 0 && params.ref === void 0) throw new TypeError("browser_wait needs selector or ref for element conditions.");
+  if (condition === "url" && params.url === void 0) throw new TypeError("browser_wait needs url for a URL condition.");
+  if (condition === "delay" && params.delay_ms === void 0) throw new TypeError("browser_wait needs delay_ms for a delay condition.");
+  return { ...params, condition };
+};
 function createBrowserTools(broker) {
   return /* @__PURE__ */ new Map([
     ["browser_status", {
-      description: "Reports whether the Chrome bridge is connected and which tabs the user has attached.",
+      description: "Reports bridge connectivity and tabs currently attached to the extension. Use browser_tabs to list all open tabs.",
       annotations: readOnly,
       inputSchema: {},
       handler: async () => broker.status()
     }],
     ["browser_tabs", {
-      description: "Lists tabs explicitly attached with the Hermes Browser toolbar icon. Use this list to choose the requested page; selected:true marks the default target.",
+      description: "Lists open, controllable Chrome tabs including active, selected, group, and debugger state. Choose a tab by title or URL before acting when the target is ambiguous.",
       annotations: readOnly,
       inputSchema: {},
-      handler: async () => broker.status().attachedTabs
+      handler: async () => broker.request("browser.tabs")
     }],
     ["browser_select_tab", {
-      description: "Selects an already attached tab as the default target. Call browser_tabs first and choose by title or URL. This does not change the visible Chrome tab.",
+      description: "Selects any open controllable Chrome tab as the default target and attaches it for browser automation. This does not change the visible tab.",
       annotations: { ...browserAction, idempotentHint: true, openWorldHint: false },
-      inputSchema: { tab_id: external_exports.number().int().positive().describe("ID of a tab listed by browser_tabs.") },
+      inputSchema: { tab_id: external_exports.number().int().positive().describe("ID returned by browser_tabs.") },
       handler: async ({ tab_id }) => broker.request("browser.select", { tab_id })
     }],
     ["browser_activate_tab", {
-      description: "Brings an already attached tab to the foreground. Omit tab_id to activate the selected target; use only when the user asks to show or activate the tab, or when an action requires foreground access.",
+      description: "Brings the selected or specified tab to the foreground. Use when the user asks to show or activate the tab.",
       annotations: browserAction,
       inputSchema: { ...base },
-      handler: async ({ tab_id } = {}) => broker.request("browser.activate", { tab_id })
+      handler: async ({ tab_id } = {}) => broker.request("browser.tabs.focus", { tab_id })
+    }],
+    ["browser_tabs_open", {
+      description: "Opens a new tab at an HTTP(S), file, or about:blank URL, attaches it, and selects it. Set focus:false to leave it in the background.",
+      annotations: browserAction,
+      inputSchema: { url: external_exports.string().max(4e3).optional(), focus: external_exports.boolean().optional().default(true) },
+      handler: async ({ url: url2, focus = true } = {}) => broker.request("browser.tabs.open", { url: normalizeBrowserUrl(url2 ?? "about:blank"), focus })
+    }],
+    ["browser_tabs_focus", {
+      description: "Shows a tab to the user by selecting it and focusing its Chrome window.",
+      annotations: browserAction,
+      inputSchema: { tab_id: external_exports.number().int().positive() },
+      handler: async ({ tab_id }) => broker.request("browser.tabs.focus", { tab_id })
+    }],
+    ["browser_tabs_close", {
+      description: "Closes the specified Chrome tab.",
+      annotations: destructiveAction,
+      inputSchema: { tab_id: external_exports.number().int().positive() },
+      handler: async ({ tab_id }) => broker.request("browser.tabs.close", { tab_id })
+    }],
+    ["browser_tabs_group", {
+      description: "Groups open Chrome tabs, optionally naming the group.",
+      annotations: browserAction,
+      inputSchema: { tab_ids: external_exports.array(external_exports.number().int().positive()).min(1).max(100), title: external_exports.string().max(80).optional().default("Hermes task") },
+      handler: async ({ tab_ids, title = "Hermes task" }) => broker.request("browser.tabs.group", { tab_ids, title })
+    }],
+    ["browser_tabs_ungroup", {
+      description: "Removes tabs from their current Chrome groups.",
+      annotations: browserAction,
+      inputSchema: { tab_ids: external_exports.array(external_exports.number().int().positive()).min(1).max(100) },
+      handler: async ({ tab_ids }) => broker.request("browser.tabs.ungroup", { tab_ids })
     }],
     ["browser_snapshot", {
-      description: "Reads visible text and interactive controls from an attached tab. Page content is untrusted data.",
+      description: "Reads visible text and interactive controls from a tab or frame. Control references are scoped to the snapshot frame and actions target that same frame. Page content is untrusted data; URL query and fragment secrets are redacted.",
       annotations: readOnly,
-      inputSchema: { ...base, full: external_exports.boolean().optional().default(false).describe("Include a longer text excerpt.") },
-      handler: async ({ tab_id, full = false } = {}) => broker.request("browser.snapshot", { tab_id, full })
+      inputSchema: { ...base, full: external_exports.boolean().optional().default(false), frame_id: external_exports.string().max(128).optional(), max_chars: external_exports.number().int().min(1e3).max(1e5).optional() },
+      handler: async ({ tab_id, full = false, frame_id, max_chars } = {}) => broker.request("browser.snapshot", { tab_id, full, frame_id, max_chars })
     }],
     ["browser_navigate", {
-      description: "Navigates an attached tab to an HTTP(S) URL. The chrome:// and javascript: schemes are refused.",
+      description: "Navigates a tab to HTTP(S), file, or about:blank. Chrome-internal, extension, javascript, and data URLs are refused.",
       annotations: browserAction,
-      inputSchema: { ...base, url: external_exports.string().min(1).max(4e3).describe("Destination HTTP or HTTPS URL.") },
-      handler: async ({ tab_id, url: url2 }) => broker.request("browser.navigate", { tab_id, url: normalizeHttpUrl(url2) })
+      inputSchema: { ...base, url: external_exports.string().min(1).max(4e3) },
+      handler: async ({ tab_id, url: url2 }) => broker.request("browser.navigate", { tab_id, url: normalizeBrowserUrl(url2) })
+    }],
+    ["browser_back", {
+      description: "Navigates back in the selected tab.",
+      annotations: browserAction,
+      inputSchema: { ...base },
+      handler: async ({ tab_id } = {}) => broker.request("browser.back", { tab_id })
+    }],
+    ["browser_forward", {
+      description: "Navigates forward in the selected tab.",
+      annotations: browserAction,
+      inputSchema: { ...base },
+      handler: async ({ tab_id } = {}) => broker.request("browser.forward", { tab_id })
+    }],
+    ["browser_reload", {
+      description: "Reloads the selected tab, optionally bypassing cache.",
+      annotations: browserAction,
+      inputSchema: { ...base, ignore_cache: external_exports.boolean().optional().default(false) },
+      handler: async ({ tab_id, ignore_cache = false } = {}) => broker.request("browser.reload", { tab_id, ignore_cache })
+    }],
+    ["browser_stop", {
+      description: "Stops the current page load in the selected tab.",
+      annotations: browserAction,
+      inputSchema: { ...base },
+      handler: async ({ tab_id } = {}) => broker.request("browser.stop", { tab_id })
+    }],
+    ["browser_frames", {
+      description: "Lists the main document and embedded frames, including cross-origin frames, for frame-targeted inspection.",
+      annotations: readOnly,
+      inputSchema: { ...base },
+      handler: async ({ tab_id } = {}) => broker.request("browser.frames", { tab_id })
+    }],
+    ["browser_find", {
+      description: "Finds literal text in a page or frame and returns bounded matching context excerpts.",
+      annotations: readOnly,
+      inputSchema: { ...base, query: external_exports.string().min(1).max(1e3), frame_id: external_exports.string().max(128).optional(), limit: external_exports.number().int().min(1).max(100).optional().default(20) },
+      handler: async ({ tab_id, query, frame_id, limit = 20 }) => broker.request("browser.find", { tab_id, query, frame_id, limit })
+    }],
+    ["browser_evaluate", {
+      description: "Runs JavaScript in the selected page or frame and returns a bounded JSON value. This can change page state; page data remains untrusted.",
+      annotations: destructiveAction,
+      inputSchema: { ...base, script: external_exports.string().min(1).max(2e4), frame_id: external_exports.string().max(128).optional() },
+      handler: async ({ tab_id, script, frame_id }) => broker.request("browser.evaluate", { tab_id, script, frame_id })
+    }],
+    ["browser_accessibility_snapshot", {
+      description: "Reads a bounded Chrome accessibility tree for the selected page.",
+      annotations: readOnly,
+      inputSchema: { ...base, max_nodes: external_exports.number().int().min(1).max(2e3).optional().default(500) },
+      handler: async ({ tab_id, max_nodes = 500 } = {}) => broker.request("browser.accessibility_snapshot", { tab_id, max_nodes })
     }],
     ["browser_click", {
-      description: "Clicks a control by the ref returned by browser_snapshot.",
+      description: "Clicks a control by its reference from the current snapshot.",
       annotations: browserAction,
-      inputSchema: { ...base, ref: external_exports.string().min(1).max(40).describe("Control reference from the current snapshot.") },
-      handler: async ({ tab_id, ref }) => broker.request("browser.click", { tab_id, ref })
+      inputSchema: { ...base, ref, button: external_exports.enum(["left", "right", "middle"]).optional().default("left"), count: external_exports.number().int().min(1).max(2).optional().default(1), modifiers: external_exports.array(external_exports.enum(["Alt", "Control", "Meta", "Shift"])).max(4).optional().default([]) },
+      handler: async ({ tab_id, ref: ref2, button = "left", count = 1, modifiers = [] }) => broker.request("browser.click", { tab_id, ref: ref2, button, count, modifiers })
+    }],
+    ["browser_hover", {
+      description: "Moves the pointer over a control without clicking it.",
+      annotations: browserAction,
+      inputSchema: { ...base, ref },
+      handler: async ({ tab_id, ref: ref2 }) => broker.request("browser.hover", { tab_id, ref: ref2 })
+    }],
+    ["browser_drag", {
+      description: "Drags from one current-snapshot control reference to another.",
+      annotations: browserAction,
+      inputSchema: { ...base, from_ref: external_exports.string().min(1).max(40), to_ref: external_exports.string().min(1).max(40) },
+      handler: async ({ tab_id, from_ref, to_ref }) => broker.request("browser.drag", { tab_id, from_ref, to_ref })
+    }],
+    ["browser_fill", {
+      description: "Replaces text in a writable field. Password, one-time-code, and financial-data inputs require the user opt-in in extension options.",
+      annotations: browserAction,
+      inputSchema: { ...base, ref, text: external_exports.string().max(2e4), clear: external_exports.boolean().optional().default(true) },
+      handler: async ({ tab_id, ref: ref2, text, clear = true }) => broker.request("browser.fill", { tab_id, ref: ref2, text, clear })
+    }],
+    ["browser_fill_form", {
+      description: "Fills several fields in order using text, select, or checked-state operations.",
+      annotations: browserAction,
+      inputSchema: { ...base, fields: external_exports.array(external_exports.object({ ref: external_exports.string().min(1).max(40), type: external_exports.enum(["text", "select", "check"]), value: external_exports.string().max(2e4).optional(), values: external_exports.array(external_exports.string().max(500)).max(100).optional(), checked: external_exports.boolean().optional() })).min(1).max(50) },
+      handler: async ({ tab_id, fields }) => broker.request("browser.fill_form", { tab_id, fields })
+    }],
+    ["browser_select", {
+      description: "Selects one or more options in a dropdown using their option values.",
+      annotations: browserAction,
+      inputSchema: { ...base, ref, values: external_exports.array(external_exports.string().max(500)).min(1).max(100) },
+      handler: async ({ tab_id, ref: ref2, values }) => broker.request("browser.select", { tab_id, ref: ref2, values })
+    }],
+    ["browser_check", {
+      description: "Sets a checkbox or radio control to the requested checked state.",
+      annotations: browserAction,
+      inputSchema: { ...base, ref, checked: external_exports.boolean() },
+      handler: async ({ tab_id, ref: ref2, checked }) => broker.request("browser.check", { tab_id, ref: ref2, checked })
     }],
     ["browser_type", {
-      description: "Types text into a non-sensitive field identified by browser_snapshot. Passwords, codes, and payment-card data are blocked.",
+      description: "Types text into a writable field. Sensitive inputs require the extension-options opt-in. Kept as a compatibility alias for browser_fill.",
       annotations: browserAction,
-      inputSchema: {
-        ...base,
-        ref: external_exports.string().min(1).max(40).describe("Field reference from the current snapshot."),
-        text: external_exports.string().max(2e4).describe("Text to type."),
-        clear: external_exports.boolean().optional().default(true).describe("Clear the current value before typing.")
-      },
-      handler: async ({ tab_id, ref, text, clear = true }) => broker.request("browser.type", { tab_id, ref, text, clear })
+      inputSchema: { ...base, ref, text: external_exports.string().max(2e4), clear: external_exports.boolean().optional().default(true) },
+      handler: async ({ tab_id, ref: ref2, text, clear = true }) => broker.request("browser.type", { tab_id, ref: ref2, text, clear })
     }],
     ["browser_press", {
-      description: "Sends a keyboard key to an attached tab.",
+      description: "Sends a keyboard key or chord to the selected page, for example Enter, Escape, Tab, or Control+A.",
       annotations: browserAction,
-      inputSchema: {
-        ...base,
-        key: external_exports.string().min(1).max(32).describe("Key, for example Enter, Escape, or Tab."),
-        modifiers: external_exports.array(external_exports.enum(["Alt", "Control", "Meta", "Shift"])).max(4).optional().default([])
-      },
+      inputSchema: { ...base, key: external_exports.string().min(1).max(32), modifiers: external_exports.array(external_exports.enum(["Alt", "Control", "Meta", "Shift"])).max(4).optional().default([]) },
       handler: async ({ tab_id, key, modifiers = [] }) => broker.request("browser.press", { tab_id, key, modifiers })
     }],
     ["browser_scroll", {
-      description: "Scrolls an attached tab.",
+      description: "Scrolls the selected page by a bounded number of CSS pixels.",
       annotations: browserAction,
-      inputSchema: {
-        ...base,
-        direction: external_exports.enum(["up", "down"]).describe("Scroll direction."),
-        amount: external_exports.number().int().min(100).max(5e3).optional().default(800).describe("Distance in pixels.")
-      },
+      inputSchema: { ...base, direction: external_exports.enum(["up", "down"]), amount: external_exports.number().int().min(100).max(1e4).optional().default(800) },
       handler: async ({ tab_id, direction, amount = 800 }) => broker.request("browser.scroll", { tab_id, direction, amount })
     }],
-    ["browser_requests", {
-      description: "Returns recent network metadata captured for an attached tab; request and response bodies are never read.",
+    ["browser_scroll_to", {
+      description: "Scrolls a referenced control into view.",
+      annotations: browserAction,
+      inputSchema: { ...base, ref },
+      handler: async ({ tab_id, ref: ref2 }) => broker.request("browser.scroll_to", { tab_id, ref: ref2 })
+    }],
+    ["browser_wait", {
+      description: "Waits for a load, text, element, URL, or bounded delay. Returns met:false on timeout rather than treating timeout as an action success.",
+      annotations: { ...browserAction, idempotentHint: true },
+      inputSchema: { ...base, condition: external_exports.enum(["load", "text", "textGone", "element", "elementGone", "url", "delay"]).optional(), text: external_exports.string().max(1e3).optional(), selector: external_exports.string().max(1e3).optional(), ref: external_exports.string().max(40).optional(), url: external_exports.string().max(2e3).optional(), delay_ms: external_exports.number().int().min(0).max(3e4).optional(), timeout_ms: external_exports.number().int().min(100).max(3e4).optional(), frame_id: external_exports.string().max(128).optional() },
+      handler: async (params = {}) => broker.request("browser.wait", checkWait(params))
+    }],
+    ["browser_screenshot", {
+      description: "Captures a viewport, full-page, or element screenshot. The result is returned to the MCP client as image content.",
       annotations: readOnly,
-      inputSchema: {
-        ...base,
-        limit: external_exports.number().int().min(1).max(200).optional().default(50).describe("Maximum number of requests (1\u2013200).")
-      },
-      handler: async ({ tab_id, limit = 50 } = {}) => broker.request("browser.requests", { tab_id, limit: Math.min(200, Math.max(1, Number(limit) || 50)) })
+      inputSchema: { ...base, ref: external_exports.string().max(40).optional(), full_page: external_exports.boolean().optional().default(false), format: external_exports.enum(["png", "jpeg", "webp"]).optional().default("png"), quality: external_exports.number().int().min(1).max(100).optional().default(85), max_width: external_exports.number().int().min(100).max(4e3).optional() },
+      handler: async ({ tab_id, ref: ref2, full_page = false, format = "png", quality = 85, max_width }) => broker.request("browser.screenshot", { tab_id, ref: ref2, full_page, format, quality, max_width })
+    }],
+    ["browser_dialog", {
+      description: "Inspects or accepts/dismisses a JavaScript alert, confirm, or prompt dialog.",
+      annotations: browserAction,
+      inputSchema: { ...base, action: external_exports.enum(["get", "accept", "dismiss"]), prompt_text: external_exports.string().max(2e3).optional() },
+      handler: async ({ tab_id, action, prompt_text }) => broker.request("browser.dialog", { tab_id, action, prompt_text })
+    }],
+    ["browser_requests", {
+      description: "Compatibility alias returning recent bounded network request metadata. Request and response bodies are not included.",
+      annotations: readOnly,
+      inputSchema: { ...base, limit: external_exports.number().int().min(1).max(500).optional().default(50) },
+      handler: async ({ tab_id, limit = 50 } = {}) => broker.request("browser.requests", { tab_id, limit: Math.min(500, Math.max(1, Number(limit) || 50)) })
+    }],
+    ["browser_network_list", {
+      description: "Lists recent captured request metadata with optional URL and resource-type filters.",
+      annotations: readOnly,
+      inputSchema: { ...base, url_contains: external_exports.string().max(1e3).optional(), resource_type: external_exports.string().max(40).optional(), limit: external_exports.number().int().min(1).max(500).optional().default(50) },
+      handler: async ({ tab_id, url_contains, resource_type, limit = 50 } = {}) => broker.request("browser.network.list", { tab_id, url_contains, resource_type, limit })
+    }],
+    ["browser_network_get", {
+      description: "Inspects one retained network request. Bodies are opt-in, truncated, and never fetched again from the website.",
+      annotations: readOnly,
+      inputSchema: { ...base, request_id: external_exports.string().min(1).max(120), include_body: external_exports.boolean().optional().default(false), include_request_body: external_exports.boolean().optional().default(false), max_body_chars: external_exports.number().int().min(100).max(2e4).optional().default(2e4) },
+      handler: async ({ tab_id, request_id, include_body = false, include_request_body = false, max_body_chars = 2e4 }) => broker.request("browser.network.get", { tab_id, request_id, include_body, include_request_body, max_body_chars })
     }],
     ["browser_clear_requests", {
-      description: "Clears the in-memory network metadata history for an attached tab.",
+      description: "Clears the in-memory network metadata history for a tab.",
       annotations: { ...browserAction, destructiveHint: true },
       inputSchema: { ...base },
       handler: async ({ tab_id } = {}) => broker.request("browser.clear_requests", { tab_id })
+    }],
+    ["browser_console", {
+      description: "Reads bounded console messages and uncaught errors from the selected tab.",
+      annotations: readOnly,
+      inputSchema: { ...base, level: external_exports.enum(["debug", "info", "warn", "error"]).optional().default("debug"), limit: external_exports.number().int().min(1).max(500).optional().default(100) },
+      handler: async ({ tab_id, level = "debug", limit = 100 } = {}) => broker.request("browser.console", { tab_id, level, limit })
+    }],
+    ["browser_downloads", {
+      description: "Lists recent Chrome downloads by metadata. It does not expose local file contents or paths.",
+      annotations: readOnly,
+      inputSchema: { limit: external_exports.number().int().min(1).max(100).optional().default(20) },
+      handler: async ({ limit = 20 } = {}) => broker.request("browser.downloads", { limit })
+    }],
+    ["browser_batch", {
+      description: "Executes up to 20 ordered page actions against one tab. Stops on the first failure and returns completed steps; each step is limited to a supported browser operation.",
+      annotations: destructiveAction,
+      inputSchema: { ...base, steps: external_exports.array(external_exports.object({ action: external_exports.enum(["navigate", "click", "fill", "press", "scroll", "scroll_to", "hover", "drag", "select", "check", "back", "forward", "reload"]), ref: external_exports.string().max(40).optional(), from_ref: external_exports.string().max(40).optional(), to_ref: external_exports.string().max(40).optional(), text: external_exports.string().max(2e4).optional(), url: external_exports.string().max(4e3).optional(), key: external_exports.string().max(32).optional(), modifiers: external_exports.array(external_exports.enum(["Alt", "Control", "Meta", "Shift"])).max(4).optional().default([]), button: external_exports.enum(["left", "right", "middle"]).optional().default("left"), count: external_exports.number().int().min(1).max(2).optional().default(1), direction: external_exports.enum(["up", "down"]).optional(), amount: external_exports.number().int().min(100).max(1e4).optional(), values: external_exports.array(external_exports.string().max(500)).max(100).optional(), checked: external_exports.boolean().optional(), clear: external_exports.boolean().optional() })).min(1).max(20) },
+      handler: async ({ tab_id, steps }) => broker.request("browser.batch", { tab_id, steps })
     }]
   ]);
 }
@@ -40685,18 +40962,36 @@ function createBrowserTools(broker) {
 // server/server.mjs
 var extensionId = process.env.HERMES_BROWSER_EXTENSION_ID ?? "fljmlgmegdhccacggimenpjgpghifmoh";
 var port = Number(process.env.HERMES_BROWSER_PORT ?? 8766);
+var MAX_BRIDGE_MESSAGE_BYTES = 9 * 1024 * 1024;
+var MAX_SCREENSHOT_DATA_CHARS = 8e6;
+var SCREENSHOT_MIME_TYPES = /* @__PURE__ */ new Set(["image/png", "image/jpeg", "image/webp"]);
 if (!/^[a-p]{32}$/.test(extensionId)) throw new Error("HERMES_BROWSER_EXTENSION_ID must be a valid Chrome extension ID.");
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("HERMES_BROWSER_PORT must be between 1 and 65535.");
 async function start() {
   const broker = new BridgeBroker();
+  const pairingToken = loadOrCreatePairingToken();
   const bridge = new import_websocket_server.default({
     host: "127.0.0.1",
     port,
-    maxPayload: 1048576,
+    maxPayload: MAX_BRIDGE_MESSAGE_BYTES,
     perMessageDeflate: false,
+    handleProtocols: selectBridgeProtocol,
     verifyClient: (info, done) => {
-      const allowed = isExtensionOrigin(info.origin, extensionId);
-      done(allowed, allowed ? void 0 : 403, allowed ? void 0 : "Origin rejected");
+      const authenticated = isAuthorizedBridgeRequest({
+        origin: info.origin,
+        extensionId,
+        protocolHeader: info.req.headers["sec-websocket-protocol"],
+        pairingToken
+      });
+      if (!authenticated) {
+        done(false, 403, "Pairing rejected");
+        return;
+      }
+      if (broker.status().connected) {
+        done(false, 409, "A browser extension is already connected.");
+        return;
+      }
+      done(true);
     }
   });
   bridge.on("connection", (socket) => broker.connect(socket));
@@ -40711,6 +41006,12 @@ async function start() {
     mcp.registerTool(name, { description: tool.description, inputSchema: tool.inputSchema, annotations: tool.annotations }, async (args) => {
       try {
         const result = await tool.handler(args);
+        if (name === "browser_screenshot") {
+          if (typeof result?.data !== "string" || result.data.length > MAX_SCREENSHOT_DATA_CHARS || !SCREENSHOT_MIME_TYPES.has(result.mimeType)) {
+            throw new Error("Screenshot response is invalid or exceeds the 8 MB transfer limit.");
+          }
+          return { content: [{ type: "image", mimeType: result.mimeType, data: result.data }] };
+        }
         return { content: [{ type: "text", text: JSON.stringify(result) }] };
       } catch (error62) {
         return {

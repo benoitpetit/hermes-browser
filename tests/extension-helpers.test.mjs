@@ -4,11 +4,20 @@ import assert from 'node:assert/strict';
 import {
   isSensitiveField,
   isWritableField,
+  normalizeBrowserUrl,
   normalizeHttpUrl,
   reconcileSelectedTabId,
+  chooseDefaultTabId,
   resolveAttachedTabId,
   redactRequestRecord,
+  redactUrl,
+  redactBodyText,
+  decodeBase64Preview,
+  isBinaryResponseMimeType,
+  isResponseBodyPreviewTruncated,
+  normalizeKeyChord,
   sanitizeRequestRecord,
+  summarizeTab,
 } from '../extension/helpers.mjs';
 
 test('navigation accepts web URLs and refuses privileged browser schemes', () => {
@@ -18,10 +27,20 @@ test('navigation accepts web URLs and refuses privileged browser schemes', () =>
   assert.throws(() => normalizeHttpUrl('javascript:alert(1)'), /http and https/i);
 });
 
+test('browser navigation URLs include file pages and blank tabs but still reject privileged schemes', () => {
+  assert.equal(normalizeBrowserUrl('example.com/path'), 'https://example.com/path');
+  assert.equal(normalizeBrowserUrl('about:blank'), 'about:blank');
+  assert.equal(normalizeBrowserUrl('file:///home/ben/report.html'), 'file:///home/ben/report.html');
+  assert.throws(() => normalizeBrowserUrl('chrome://settings'), /http, https, file, or about:blank/i);
+  assert.throws(() => normalizeBrowserUrl('https://user:pass@example.com'), /credentials/i);
+});
+
 test('sensitive credential fields are never exposed for typing', () => {
   assert.equal(isSensitiveField({ type: 'password' }), true);
   assert.equal(isSensitiveField({ autocomplete: 'one-time-code' }), true);
   assert.equal(isSensitiveField({ name: 'credit_card_number' }), true);
+  assert.equal(isSensitiveField({ name: 'pin' }), true);
+  assert.equal(isSensitiveField({ name: 'shipping' }), false);
   assert.equal(isSensitiveField({ type: 'text', name: 'search' }), false);
 });
 
@@ -41,11 +60,22 @@ test('selected tab reconciliation keeps a valid choice and only auto-selects an 
   assert.equal(reconcileSelectedTabId(11, new Set()), null);
 });
 
+test('default tab selection recovers when its previously selected tab has closed', () => {
+  const remainingTabs = [
+    { id: 8, url: 'https://active.example/', active: true },
+    { id: 9, url: 'https://other.example/', active: false },
+  ];
+  assert.equal(chooseDefaultTabId(7, remainingTabs), 8);
+});
+
 test('typing is restricted to writable, non-sensitive fields', () => {
   assert.equal(isWritableField({ tag: 'input', type: 'text' }), true);
   assert.equal(isWritableField({ tag: 'textarea' }), true);
   assert.equal(isWritableField({ tag: 'div', editable: true }), true);
   assert.equal(isWritableField({ tag: 'input', type: 'password' }), false);
+  assert.equal(isWritableField({ tag: 'input', type: 'password' }, { allowSensitive: false }), false);
+  assert.equal(isWritableField({ tag: 'input', type: 'password' }, { allowSensitive: 'true' }), false);
+  assert.equal(isWritableField({ tag: 'input', type: 'password' }, { allowSensitive: true }), true);
   assert.equal(isWritableField({ tag: 'input', type: 'checkbox' }), false);
   assert.equal(isWritableField({ tag: 'div' }), false);
 });
@@ -84,4 +114,173 @@ test('captured requests are bounded and redact secrets before sending to Hermes'
   assert.equal(row.requestHeaders.Authorization, '[REDACTED]');
   assert.equal(row.requestHeaders.Accept, 'application/json');
   assert.equal(row.responseHeaders['Set-Cookie'], '[REDACTED]');
+});
+
+test('tab summaries redact URL secrets and mark controllability and attachment state', () => {
+  const summary = summarizeTab({
+    id: 8,
+    title: 'Account overview',
+    url: 'https://example.test/account?token=hidden#access_token=also-hidden',
+    active: true,
+    windowId: 3,
+    groupId: 4,
+  }, { selectedTabId: 8, attached: true });
+  assert.equal(summary.id, 8);
+  assert.equal(summary.active, true);
+  assert.equal(summary.selected, true);
+  assert.equal(summary.attached, true);
+  assert.equal(summary.controllable, true);
+  assert.doesNotMatch(summary.url, /hidden/);
+  assert.match(summary.url, /token=%5BREDACTED%5D/);
+  assert.equal(summarizeTab({ id: 9, url: 'chrome://settings' }).controllable, false);
+});
+
+test('keyboard chord parser separates modifiers from a single key', () => {
+  assert.deepEqual(normalizeKeyChord('Control+Shift+A'), { key: 'A', modifiers: ['Control', 'Shift'] });
+  assert.deepEqual(normalizeKeyChord('Ctrl+Enter'), { key: 'Enter', modifiers: ['Control'] });
+  assert.deepEqual(normalizeKeyChord('a', ['Shift']), { key: 'a', modifiers: ['Shift'] });
+  assert.throws(() => normalizeKeyChord('Control+Bogus+A'), /unsupported modifier/i);
+  assert.throws(() => normalizeKeyChord('Control+Shift'), /key/i);
+});
+
+test('response body previews redact structured and inline secrets before truncating', () => {
+  const json = redactBodyText(JSON.stringify({ access_token: 'abc', user: { email: 'a@example.test', password: 'secret' } }), 'application/json', 1000);
+  assert.doesNotMatch(json, /abc|secret/);
+  assert.match(json, /\[REDACTED\]/);
+  const text = redactBodyText('Authorization: Bearer *** access_token=xyz987 other=ok', 'text/plain', 1000);
+  assert.doesNotMatch(text, /abc123|xyz987/);
+  assert.match(text, /other=ok/);
+  assert.match(redactBodyText('{"token":', 'application/json', 1000), /omitted/i);
+});
+
+test('JSON body previews redact the auth key without matching author or authentication', () => {
+  const json = redactBodyText(
+    '{"auth":"private-auth","author":"public-author","authentication":"public-authentication"}',
+    'application/json',
+    1000,
+  );
+  assert.equal(json, '{"auth":"[REDACTED]","author":"public-author","authentication":"public-authentication"}');
+});
+
+test('inline body previews redact auth values without matching author or authentication', () => {
+  const text = redactBodyText(
+    'auth=private-auth author=public-author authentication=public-authentication',
+    'text/plain',
+    1000,
+  );
+  assert.equal(text, 'auth=[REDACTED] author=public-author authentication=public-authentication');
+});
+
+test('network body previews redact financial identifiers in JSON and inline text', () => {
+  const json = redactBodyText(
+    '{"credit_card_number":"card-value","cvv":"987","note":"public-note","shipping":"standard"}',
+    'application/json',
+    1000,
+  );
+  assert.doesNotMatch(json, /card-value|987/);
+  assert.match(json, /\[REDACTED\]/);
+  assert.match(json, /public-note/);
+  assert.match(json, /"shipping":"standard"/);
+
+  const text = redactBodyText(
+    'credit_card_number=card-value cvv=987 note=public-note shipping=standard',
+    'text/plain',
+    1000,
+  );
+  assert.doesNotMatch(text, /card-value|987/);
+  assert.match(text, /note=public-note/);
+  assert.match(text, /shipping=standard/);
+});
+
+test('space-separated financial body labels redact values without matching ordinary labels', () => {
+  const json = redactBodyText(
+    '{"credit card number":"json-credit","cc number":"json-cc","card number":"json-card","security code":"json-security","author":"public-author","authentication":"public-authentication","shipping":"public-shipping","note":"public-note"}',
+    'application/json',
+    1000,
+  );
+  assert.equal(json, '{"credit card number":"[REDACTED]","cc number":"[REDACTED]","card number":"[REDACTED]","security code":"[REDACTED]","author":"public-author","authentication":"public-authentication","shipping":"public-shipping","note":"public-note"}');
+
+  const text = redactBodyText(
+    'credit card number=inline-credit cc number=inline-cc card number=inline-card security code=inline-security author=public-author authentication=public-authentication shipping=public-shipping note=public-note',
+    'text/plain',
+    1000,
+  );
+  assert.equal(text, 'credit card number=[REDACTED] cc number=[REDACTED] card number=[REDACTED] security code=[REDACTED] author=public-author authentication=public-authentication shipping=public-shipping note=public-note');
+
+  const groupedCardNumber = redactBodyText('credit card number=4111 1111 1111 1111 shipping=standard note=keep', 'text/plain', 1000);
+  assert.equal(groupedCardNumber, 'credit card number=[REDACTED] shipping=standard note=keep');
+});
+
+test('base64 response previews decode only a bounded prefix', () => {
+  const encoded = Buffer.from('safe '.repeat(1000), 'utf8').toString('base64');
+  const preview = decodeBase64Preview(encoded, 20, 'text/plain');
+  assert.equal(preview.length <= 20, true);
+  assert.equal(preview, 'safe safe safe safe ');
+});
+
+test('base64 response truncation status follows decoded preview length', () => {
+  const atLimit = Buffer.from('a'.repeat(100), 'utf8').toString('base64');
+  const overLimit = Buffer.from('a'.repeat(101), 'utf8').toString('base64');
+
+  assert.equal(isResponseBodyPreviewTruncated({ body: atLimit, base64Encoded: true }, 'text/plain', 100), false);
+  assert.equal(isResponseBodyPreviewTruncated({ body: overLimit, base64Encoded: true }, 'text/plain', 100), true);
+  assert.equal(isResponseBodyPreviewTruncated({ body: 'a'.repeat(100), base64Encoded: false }, 'text/plain', 100), false);
+  assert.equal(isResponseBodyPreviewTruncated({ body: 'a'.repeat(101), base64Encoded: false }, 'text/plain', 100), true);
+});
+
+test('base64 response previews omit known binary MIME types', () => {
+  const encoded = Buffer.from('not text content', 'utf8').toString('base64');
+  assert.match(decodeBase64Preview(encoded, 100, 'image/png'), /omitted/i);
+  assert.match(decodeBase64Preview(encoded, 100, 'application/octet-stream'), /omitted/i);
+});
+
+test('response body MIME classification fails closed for missing and non-text types', () => {
+  assert.equal(isBinaryResponseMimeType(''), true);
+  assert.equal(isBinaryResponseMimeType('application/vnd.ms-excel'), true);
+  assert.equal(isBinaryResponseMimeType('text/plain'), false);
+  assert.equal(isBinaryResponseMimeType('application/json; charset=utf-8'), false);
+});
+
+test('base64 response previews omit printable bytes for unknown or unlisted MIME types', () => {
+  const encoded = Buffer.from('printable binary payload', 'utf8').toString('base64');
+  assert.match(decodeBase64Preview(encoded, 100, ''), /omitted/i);
+  assert.match(decodeBase64Preview(encoded, 100, 'application/vnd.ms-excel'), /omitted/i);
+});
+
+test('response previews omit unsupported MIME bodies in both encodings and preserve text and JSON', async () => {
+  const { previewResponseBody } = await import('../extension/helpers.mjs');
+  const encodedPrintable = Buffer.from('printable payload', 'utf8').toString('base64');
+  for (const mimeType of ['', 'application/vnd.ms-excel']) {
+    assert.match(previewResponseBody({ body: encodedPrintable, base64Encoded: true }, mimeType, 100), /omitted/i);
+    assert.match(previewResponseBody({ body: 'printable raw payload', base64Encoded: false }, mimeType, 100), /omitted/i);
+  }
+
+  const encodedText = Buffer.from('plain text body', 'utf8').toString('base64');
+  assert.equal(previewResponseBody({ body: encodedText, base64Encoded: true }, 'text/plain', 100), 'plain text body');
+  assert.equal(previewResponseBody({ body: 'plain text body', base64Encoded: false }, 'text/plain', 100), 'plain text body');
+
+  const json = '{"ok":true}';
+  const encodedJson = Buffer.from(json, 'utf8').toString('base64');
+  assert.equal(previewResponseBody({ body: encodedJson, base64Encoded: true }, 'application/json', 100), json);
+  assert.equal(previewResponseBody({ body: json, base64Encoded: false }, 'application/json', 100), json);
+});
+
+test('base64 response previews omit malformed UTF-8 and retain valid text', () => {
+  const malformed = Buffer.from([0xff, 0xfe, 0x61]).toString('base64');
+  assert.match(decodeBase64Preview(malformed, 100, 'text/plain'), /omitted/i);
+
+  const valid = Buffer.from('valid text response', 'utf8').toString('base64');
+  assert.equal(decodeBase64Preview(valid, 100, 'text/plain'), 'valid text response');
+
+  const validAtBoundary = Buffer.from(`${'a'.repeat(10)}€${'€'.repeat(20)}`, 'utf8').toString('base64');
+  assert.equal(decodeBase64Preview(validAtBoundary, 11, 'text/plain'), 'a'.repeat(10));
+});
+
+test('captured and displayed URLs redact secret query parameters, hash parameters, and userinfo', () => {
+  const url = redactUrl('https://person:password@example.test/path?access_token=query-secret&q=hello#/route?session_id=fragment-secret&state=keep');
+  assert.doesNotMatch(url, /person|password|query-secret|fragment-secret/);
+  assert.match(url, /access_token=%5BREDACTED%5D/);
+  assert.match(url, /session_id=%5BREDACTED%5D/);
+  assert.match(url, /q=hello/);
+  assert.match(url, /state=keep/);
 });

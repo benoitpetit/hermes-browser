@@ -2,13 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { spawn } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const extensionId = 'fljmlgmegdhccacggimenpjgpghifmoh';
+const fixtureToken = 'a'.repeat(64);
+const bridgeProtocols = ['hermes-browser-v1', `hb.${fixtureToken}`];
 
 async function freePort() {
   const server = net.createServer();
@@ -87,7 +91,12 @@ test('MCP plugin starts the local bridge, rejects other origins, and serves tool
   const port = await freePort();
   const child = spawn(process.execPath, ['server/standalone.cjs'], {
     cwd: projectRoot,
-    env: { ...process.env, HERMES_BROWSER_PORT: String(port), HERMES_BROWSER_EXTENSION_ID: extensionId },
+    env: {
+      ...process.env,
+      HERMES_BROWSER_PORT: String(port),
+      HERMES_BROWSER_EXTENSION_ID: extensionId,
+      HERMES_BROWSER_TOKEN: fixtureToken,
+    },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   t.after(() => { if (!child.killed) child.kill('SIGTERM'); });
@@ -103,30 +112,109 @@ test('MCP plugin starts the local bridge, rejects other origins, and serves tool
   assert.equal(typeof initialized.result?.protocolVersion, 'string');
   child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
 
-  const blocked = new WebSocket(`ws://127.0.0.1:${port}`, { origin: 'https://example.org' });
+  const blocked = new WebSocket(`ws://127.0.0.1:${port}`, bridgeProtocols, { origin: 'https://example.org' });
   assert.equal(await rejectedStatus(blocked), 403);
 
-  const allowed = new WebSocket(`ws://127.0.0.1:${port}`, { origin: `chrome-extension://${extensionId}` });
+  const allowed = new WebSocket(`ws://127.0.0.1:${port}`, bridgeProtocols, { origin: `chrome-extension://${extensionId}` });
   await waitForOpen(allowed);
   t.after(() => allowed.close());
 
   child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })}\n`);
   const listed = await readMessage();
   const names = listed.result.tools.map((tool) => tool.name);
-  assert.deepEqual(names, [
+  const requiredTools = [
     'browser_status', 'browser_tabs', 'browser_select_tab', 'browser_activate_tab',
     'browser_snapshot', 'browser_navigate', 'browser_click', 'browser_type',
     'browser_press', 'browser_scroll', 'browser_requests', 'browser_clear_requests',
-  ]);
+  ];
+  assert.ok(requiredTools.every((name) => names.includes(name)), 'MCP tools/list should include the required browser tools.');
   const listedTools = new Map(listed.result.tools.map((tool) => [tool.name, tool]));
   assert.equal(listedTools.get('browser_snapshot').annotations.readOnlyHint, true);
   assert.equal(listedTools.get('browser_click').annotations.readOnlyHint, false);
 
-  child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'browser_tabs', arguments: {} } })}\n`);
-  const tabs = await readMessage();
-  assert.deepEqual(JSON.parse(tabs.result.content[0].text), []);
-
-  child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'browser_status', arguments: {} } })}\n`);
+  child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'browser_status', arguments: {} } })}\n`);
   const status = await readMessage();
   assert.deepEqual(JSON.parse(status.result.content[0].text), { connected: true, attachedTabs: [] });
+
+  const screenshotData = Buffer.alloc(800_000).toString('base64');
+  const screenshotReply = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Timed out waiting for screenshot request.')), 5000);
+    const onMessage = (raw) => {
+      const request = JSON.parse(raw.toString());
+      if (request.method !== 'browser.screenshot') return;
+      allowed.off('message', onMessage);
+      allowed.send(JSON.stringify({
+        type: 'response', id: request.id, ok: true,
+        result: { mimeType: 'image/png', data: screenshotData },
+      }), (error) => {
+        clearTimeout(timer);
+        error ? reject(error) : resolve();
+      });
+    };
+    allowed.on('message', onMessage);
+  });
+  child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'browser_screenshot', arguments: {} } })}\n`);
+  const screenshot = await readMessage();
+  await screenshotReply;
+  assert.equal(screenshot.id, 4);
+  assert.deepEqual(screenshot.result.content, [{ type: 'image', mimeType: 'image/png', data: screenshotData }]);
+});
+
+test('standalone bundle rejects unsafe persisted token stores without changing them', async (t) => {
+  const cases = [
+    { name: 'nonprivate default token directory', directoryMode: 0o755, fileMode: 0o600 },
+    { name: 'nonprivate token file', directoryMode: 0o700, fileMode: 0o644 },
+  ];
+
+  for (const fixture of cases) {
+    await t.test(fixture.name, async (subtest) => {
+      const homeDirectory = mkdtempSync(path.join(tmpdir(), 'hermes-browser-server-'));
+      subtest.after(() => rmSync(homeDirectory, { recursive: true, force: true }));
+      const directory = path.join(homeDirectory, '.hermes', 'hermes-browser');
+      mkdirSync(directory, { recursive: true, mode: fixture.directoryMode });
+      chmodSync(directory, fixture.directoryMode);
+      const tokenFile = path.join(directory, 'bridge-token');
+      const token = 'f'.repeat(64);
+      writeFileSync(tokenFile, `${token}\n`, { mode: fixture.fileMode });
+      chmodSync(tokenFile, fixture.fileMode);
+
+      const port = await freePort();
+      const env = {
+        ...process.env,
+        HOME: homeDirectory,
+        HERMES_BROWSER_PORT: String(port),
+        HERMES_BROWSER_EXTENSION_ID: extensionId,
+      };
+      delete env.HERMES_BROWSER_TOKEN;
+      delete env.HERMES_BROWSER_TOKEN_FILE;
+      const child = spawn(process.execPath, ['server/standalone.cjs'], {
+        cwd: projectRoot,
+        env,
+        stdio: ['ignore', 'ignore', 'pipe'],
+      });
+      subtest.after(async () => {
+        if (child.exitCode !== null || child.signalCode !== null) return;
+        await new Promise((resolve) => {
+          const timer = setTimeout(() => child.kill('SIGKILL'), 250);
+          child.once('exit', () => {
+            clearTimeout(timer);
+            resolve();
+          });
+          child.kill('SIGTERM');
+        });
+      });
+
+      let stderr = '';
+      child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+      const childExit = once(child, 'exit');
+      await waitForText(child.stderr, 'Rotate the token and re-pair the extension.', child);
+      const [exitCode] = await childExit;
+
+      assert.equal(exitCode, 1, 'unsafe token storage should prevent startup');
+      assert.equal(stderr.includes(token), false, 'startup errors must not reveal the stored token');
+      assert.equal(statSync(directory).mode & 0o777, fixture.directoryMode);
+      assert.equal(statSync(tokenFile).mode & 0o777, fixture.fileMode);
+      assert.equal(readFileSync(tokenFile, 'utf8'), `${token}\n`);
+    });
+  }
 });

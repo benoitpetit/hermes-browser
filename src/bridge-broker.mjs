@@ -22,13 +22,18 @@ export class BridgeBroker extends EventEmitter {
 
   connect(socket) {
     if (this.#socket && this.#socket !== socket) {
-      this.#dropSocket(this.#socket, 'The browser extension connection was replaced.');
+      if (this.#socket.readyState !== 3) {
+        socket.close(1013, 'A browser extension is already connected.');
+        return false;
+      }
+      this.#dropSocket(this.#socket, 'The browser extension disconnected.');
     }
     this.#socket = socket;
     socket.on('message', (raw) => this.#onMessage(raw));
     socket.on('close', () => this.#dropSocket(socket, 'The browser extension disconnected.'));
     socket.on('error', () => this.#dropSocket(socket, 'The browser extension connection failed.'));
     this.emit('status', this.status());
+    return true;
   }
 
   status() {

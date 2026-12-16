@@ -2,24 +2,46 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { WebSocketServer } from 'ws';
 import { BridgeBroker } from '../src/bridge-broker.mjs';
-import { isExtensionOrigin } from '../src/bridge-core.mjs';
+import {
+  isAuthorizedBridgeRequest,
+  loadOrCreatePairingToken,
+  selectBridgeProtocol,
+} from '../src/bridge-auth.mjs';
 import { createBrowserTools } from '../src/browser-tools.mjs';
 
 const extensionId = process.env.HERMES_BROWSER_EXTENSION_ID ?? 'fljmlgmegdhccacggimenpjgpghifmoh';
 const port = Number(process.env.HERMES_BROWSER_PORT ?? 8766);
+const MAX_BRIDGE_MESSAGE_BYTES = 9 * 1024 * 1024;
+const MAX_SCREENSHOT_DATA_CHARS = 8_000_000;
+const SCREENSHOT_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 if (!/^[a-p]{32}$/.test(extensionId)) throw new Error('HERMES_BROWSER_EXTENSION_ID must be a valid Chrome extension ID.');
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('HERMES_BROWSER_PORT must be between 1 and 65535.');
 
 async function start() {
 const broker = new BridgeBroker();
+const pairingToken = loadOrCreatePairingToken();
 const bridge = new WebSocketServer({
   host: '127.0.0.1',
   port,
-  maxPayload: 1_048_576,
+  maxPayload: MAX_BRIDGE_MESSAGE_BYTES,
   perMessageDeflate: false,
+  handleProtocols: selectBridgeProtocol,
   verifyClient: (info, done) => {
-    const allowed = isExtensionOrigin(info.origin, extensionId);
-    done(allowed, allowed ? undefined : 403, allowed ? undefined : 'Origin rejected');
+    const authenticated = isAuthorizedBridgeRequest({
+      origin: info.origin,
+      extensionId,
+      protocolHeader: info.req.headers['sec-websocket-protocol'],
+      pairingToken,
+    });
+    if (!authenticated) {
+      done(false, 403, 'Pairing rejected');
+      return;
+    }
+    if (broker.status().connected) {
+      done(false, 409, 'A browser extension is already connected.');
+      return;
+    }
+    done(true);
   },
 });
 bridge.on('connection', (socket) => broker.connect(socket));
@@ -34,6 +56,16 @@ for (const [name, tool] of createBrowserTools(broker)) {
   mcp.registerTool(name, { description: tool.description, inputSchema: tool.inputSchema, annotations: tool.annotations }, async (args) => {
     try {
       const result = await tool.handler(args);
+      if (name === 'browser_screenshot') {
+        if (
+          typeof result?.data !== 'string'
+          || result.data.length > MAX_SCREENSHOT_DATA_CHARS
+          || !SCREENSHOT_MIME_TYPES.has(result.mimeType)
+        ) {
+          throw new Error('Screenshot response is invalid or exceeds the 8 MB transfer limit.');
+        }
+        return { content: [{ type: 'image', mimeType: result.mimeType, data: result.data }] };
+      }
       return { content: [{ type: 'text', text: JSON.stringify(result) }] };
     } catch (error) {
       return {

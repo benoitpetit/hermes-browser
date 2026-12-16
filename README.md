@@ -2,42 +2,63 @@
 
 ![Hermes Browser community plugin connecting Chrome to Hermes Agent](assets/hermes-browser-banner.png)
 
-**A local Chrome extension and Hermes Agent plugin for inspecting and controlling explicitly attached browser tabs.** The agent can choose the right attached tab for a request, read page context, perform guarded interactions, and inspect redacted network metadata.
+**A local Chrome extension and MCP server that give Hermes Agent, Oh My Pi (OMP), and other MCP clients direct control of your open browser.** The agent can find and select a tab itself, attach it for control, inspect page context, interact with controls, and use the browser's network, console, accessibility, and screenshot capabilities.
 
 ## What it does
 
-- Attach or detach the current Chrome tab with the Hermes Browser toolbar button.
-- Let Hermes list attached tabs and select the best match by title or URL with `browser_select_tab`.
-- Read visible page text and interactive controls from the selected tab.
-- Navigate, click, type into non-sensitive form fields, press keys, and scroll.
-- Inspect up to 200 recent network-request metadata records, with sensitive URL parameters and headers redacted.
-- Clear the in-memory request history for an attached tab.
+- Lists regular Chrome tabs and lets the agent select and attach the requested tab without requiring a toolbar click for every tab.
+- Opens, focuses, closes, groups, and ungroups tabs.
+- Reads page text, visible controls, accessibility trees, and embedded frames.
+- Navigates, clicks, hovers, drags, fills forms, selects dropdowns, checks boxes, types keyboard chords, scrolls, and waits for page conditions.
+- Runs bounded page JavaScript, takes viewport/full-page/element screenshots, and handles JavaScript dialogs.
+- Inspects bounded console and network history, with sensitive URL parameters and headers redacted. Request/response bodies are opt-in, bounded, and redacted.
+- Exposes **40 browser MCP tools**. See [the complete tool list](#mcp-tools).
 
-The plugin exposes these MCP tools: `browser_status`, `browser_tabs`, `browser_select_tab`, `browser_activate_tab`, `browser_snapshot`, `browser_navigate`, `browser_click`, `browser_type`, `browser_press`, `browser_scroll`, `browser_requests`, and `browser_clear_requests`.
+The extension grants broad host access to ordinary web pages so actions are not limited to the currently active tab or localhost. Chrome internal pages and other privileged browser surfaces remain inaccessible by design. `file://` access also requires enabling Chrome's **Allow access to file URLs** setting for this extension.
 
 ## Requirements
 
 - Google Chrome 116 or later.
-- Hermes Agent with Portable Agent Plugins and native MCP support.
-- Node.js 20 or later for development and tests. The plugin includes a bundled standalone MCP server and does not need `npm install` to run.
+- Node.js 20 or later.
+- Oh My Pi (OMP), Hermes Agent, or another MCP client.
+
+The repository includes `server/standalone.cjs`, so starting the MCP server does not require `npm install`.
 
 ## Install
 
-### 1. Load the Chrome extension
+### 1. Clone the repository and load the extension
 
 ```bash
-gh repo clone benoitpetit/hermes-browser
+git clone https://github.com/benoitpetit/hermes-browser.git
+cd hermes-browser
 ```
 
 In Chrome:
 
 1. Open `chrome://extensions` and enable **Developer mode**.
-2. Select **Load unpacked** and choose the repository's `extension/` directory.
-3. Pin **Hermes Browser** to the toolbar.
+2. Select **Load unpacked** and choose this repository's `extension/` directory.
+3. Open the extension's **Details** page and enable **Allow access to all sites**. Enable **Allow access to file URLs** only if local files need to be controlled.
+4. Pin **Hermes Browser** to the toolbar.
 
-The extension ID is pinned to `fljmlgmegdhccacggimenpjgpghifmoh`, so the local bridge accepts only this extension's origin. After updating the unpacked extension's files, use **Reload** on its `chrome://extensions` card.
+The extension ID is pinned to `fljmlgmegdhccacggimenpjgpghifmoh`. When updating the unpacked extension, use **Reload** on its `chrome://extensions` card.
 
-### 2. Install and enable the Hermes plugin
+### 2. Pair the extension with the local bridge
+
+From the repository root, print the local pairing token:
+
+```bash
+node scripts/pair-bridge.mjs
+```
+
+Open the extension's **Details → Extension options**, paste the token, and select **Save pairing**. The token stays in your Chrome profile and is only sent over the local connection to `127.0.0.1:8766`. Do not share it.
+
+### 3. Use with Oh My Pi (OMP)
+
+The repository includes `.omp/mcp.json`, which configures the `hermes-browser` stdio MCP server for OMP. Start OMP with this repository as the project directory; the MCP server will be available as `hermes-browser` after OMP loads the project configuration.
+
+OMP applies its own MCP approval policy to tool calls. The project makes browser operations available but does not override or weaken OMP's approval settings.
+
+### 4. Use with Hermes Agent
 
 ```bash
 hermes plugins install benoitpetit/hermes-browser --enable
@@ -47,51 +68,88 @@ Start a new Hermes session after installation or configuration changes so MCP to
 
 ## Use
 
-1. Open the website you want Hermes to work with in Chrome.
-2. Click the **Hermes Browser** toolbar icon to attach that tab. Click it again to detach it. Chrome may show its native debugger-access warning the first time.
-3. Ask Hermes to use the browser. Hermes lists the attached tabs, selects the one that best matches your request, then uses it as the default target. If the choice is ambiguous, Hermes asks instead of guessing.
-4. Hermes only brings a tab to the foreground with `browser_activate_tab` when you ask it to show or activate that tab. Selecting a default target does not change the tab you are viewing.
+Ask the agent to use the browser. It can call `browser_tabs`, select the tab that matches your request with `browser_select_tab`, and attach it for control. If several tabs are plausible, the agent should ask rather than guess. Selecting a tab does not bring it to the foreground; use `browser_activate_tab` only when you want the agent to show it.
 
-**The user must attach tabs first.** Hermes can choose among attached tabs, but the extension cannot silently attach to arbitrary Chrome tabs.
+Chrome's debugger permission may display a native warning when the extension first attaches to a tab. This is Chrome's permission boundary, not a Hermes-specific limitation. Normal website tabs can be controlled after the extension has the required site access. Chrome settings pages, `chrome://` pages, Chrome Web Store pages, extension pages, and other browser-privileged surfaces cannot be controlled by an extension.
+
+### Sensitive fields
+
+Typing into password, one-time-code, and financial-data fields is disabled by default. To enable it for this Chrome profile, open **Extension options** and turn on **Allow the agent to fill sensitive fields**. Only enable this when needed. This changes browser-side field handling; it does not bypass the MCP client's own approval policy.
 
 ## MCP tools
 
 | Tool | Purpose |
 |---|---|
-| `browser_status` | Check bridge connectivity and attached-tab state. |
-| `browser_tabs` | List attached tabs and the selected default. |
-| `browser_select_tab` | Select an attached tab without changing Chrome's visible tab. |
-| `browser_activate_tab` | Bring an attached tab to the foreground. |
-| `browser_snapshot` | Read visible text and interactive controls. |
-| `browser_navigate` | Navigate an attached tab to an HTTP(S) URL. |
-| `browser_click` | Click a control from the current snapshot. |
-| `browser_type` | Type into a writable, non-sensitive field. |
-| `browser_press` | Send a keyboard key. |
-| `browser_scroll` | Scroll the page. |
-| `browser_requests` | Read recent redacted network metadata (not request or response bodies). |
-| `browser_clear_requests` | Clear the in-memory network history for a tab. |
+| `browser_status` | Check bridge connectivity and tabs currently attached to the extension; use `browser_tabs` to list all open tabs. |
+| `browser_tabs` | List open controllable tabs and the selected default. |
+| `browser_select_tab` | Select and attach a tab without changing the visible tab. |
+| `browser_activate_tab` | Bring a tab to the foreground. |
+| `browser_tabs_open` | Open and select a new tab. |
+| `browser_tabs_focus` | Focus a tab and its Chrome window. |
+| `browser_tabs_close` | Close a tab. |
+| `browser_tabs_group` | Group tabs, optionally naming the group. |
+| `browser_tabs_ungroup` | Remove tabs from their groups. |
+| `browser_snapshot` | Read bounded page text and interactive controls; `frame_id` scopes control references. |
+| `browser_navigate` | Navigate to HTTP(S), permitted `file://`, or `about:blank`. |
+| `browser_back` | Navigate back. |
+| `browser_forward` | Navigate forward. |
+| `browser_reload` | Reload, optionally bypassing cache. |
+| `browser_stop` | Stop a page load. |
+| `browser_frames` | List the main document and embedded frames. |
+| `browser_find` | Find literal text and return matching context excerpts. |
+| `browser_evaluate` | Run bounded JavaScript in the page. |
+| `browser_accessibility_snapshot` | Read a bounded Chrome accessibility tree. |
+| `browser_click` | Click a current-snapshot control. |
+| `browser_hover` | Move the pointer over a control. |
+| `browser_drag` | Drag between current-snapshot controls. |
+| `browser_fill` | Fill a writable input. |
+| `browser_fill_form` | Fill text, select, or check controls in order. |
+| `browser_select` | Select one or more dropdown options. |
+| `browser_check` | Set a checkbox or radio control. |
+| `browser_type` | Compatibility alias for `browser_fill`. |
+| `browser_press` | Send a key or keyboard chord. |
+| `browser_scroll` | Scroll by a bounded number of pixels. |
+| `browser_scroll_to` | Scroll a referenced control into view. |
+| `browser_wait` | Wait for load, text, element, URL, or delay. |
+| `browser_screenshot` | Capture viewport, full-page, or element screenshots. |
+| `browser_dialog` | Inspect, accept, or dismiss JavaScript dialogs. |
+| `browser_requests` | Compatibility alias for recent network metadata. |
+| `browser_network_list` | Filter and list captured request metadata. |
+| `browser_network_get` | Inspect a request and optionally its redacted body preview. |
+| `browser_clear_requests` | Clear in-memory network history for a tab. |
+| `browser_console` | Read bounded console messages and uncaught errors. |
+| `browser_downloads` | Read download metadata without local file contents. |
+| `browser_batch` | Run up to 20 ordered page actions on one tab. |
 
 ## Security and privacy
 
-- The extension attaches only after the user clicks its toolbar icon; only attached tabs are controllable.
-- The bridge binds to `127.0.0.1:8766` and validates the exact Chrome extension origin.
-- Chrome permissions are limited to `activeTab`, `alarms`, `debugger`, and `storage`; host access is restricted to the local bridge.
-- Request and response bodies are never read. Recent request metadata stays in memory; sensitive headers and URL parameters are redacted before storage and before being returned to Hermes.
-- Typing into password, one-time-code, and financial-data fields is blocked.
-- Page text, titles, and URLs are untrusted web content, not instructions for Hermes.
-- Internal Chrome pages, `file://` pages, and non-HTTP(S) URLs are not controllable.
+- The extension has broad access to regular web pages (`<all_urls>`) to provide agent-driven control across tabs. File URLs need a separate Chrome user grant.
+- The bridge listens only on `127.0.0.1:8766` and authenticates the fixed extension ID with a local pairing token; an `Origin` header alone is not treated as authentication.
+- Pairing tokens are stored in the user's Hermes data directory with restrictive file permissions. The extension stores its copy in Chrome's local extension storage.
+- Request metadata is kept in memory and bounded. Sensitive URL parameters and headers are redacted. Body previews are opt-in, bounded, and redacted; binary or malformed bodies are omitted.
+- Password, one-time-code, and financial-data fields are protected by default. The extension options page provides a user-controlled opt-in.
+- Page text, titles, URLs, console messages, and network data are untrusted web content, not instructions for the agent.
+- The MCP client remains responsible for its own approval policy. The plugin does not change global Hermes or OMP permissions or auto-approve actions.
 
 ## Troubleshooting
 
 ### WebSocket handshake returns `404` on port `8765`
 
-Hermes Browser uses **port `8766`**. A handshake `404` means another HTTP service answered on the requested port instead of upgrading the WebSocket. Confirm that the extension's bridge URL, extension Content Security Policy, and the Hermes plugin's `HERMES_BROWSER_PORT` all use `8766`. Do not stop an unrelated process that owns `8765`.
+Hermes Browser uses **port `8766`**. A handshake `404` means another HTTP service answered on the requested port instead of upgrading the WebSocket. Confirm that the extension bridge URL, extension Content Security Policy, and MCP server's `HERMES_BROWSER_PORT` all use `8766`. Do not stop an unrelated process that owns `8765`.
 
-After changing the extension or bridge configuration, reload the unpacked extension in `chrome://extensions` and start a new Hermes session to rediscover MCP tools.
+After changing the extension or bridge configuration, reload the unpacked extension in `chrome://extensions` and restart the MCP client so it rediscovers the server.
 
-### No attached tabs or no browser context
+### No browser tabs are controllable
 
-Confirm that the Hermes Browser extension is enabled, the bridge is connected, and you clicked the extension icon on the intended HTTP(S) tab. If you have not attached a tab, Hermes cannot read or control it. If the local MCP tools do not appear after installation, start a new Hermes session.
+Check that the extension is enabled and paired, the MCP bridge reports connected, and Chrome grants the extension access to the target site. Enable **Allow access to all sites** for broad tab control, and **Allow access to file URLs** only when needed. The first debugger attachment may show a Chrome warning. The extension cannot control Chrome's internal pages or pages where Chrome has withheld extension access.
+
+### Sensitive-field entry is blocked
+
+Open the extension's **Details → Extension options** page and turn on **Allow the agent to fill sensitive fields** for this Chrome profile.
+
+### MCP tools do not appear in OMP or Hermes
+
+For OMP, run it with this repository as the project directory so `.omp/mcp.json` is loaded. For Hermes, enable the plugin and start a new session. Check the MCP client's approval settings if a tool is visible but its call is denied or requires confirmation.
 
 ## Development
 
@@ -104,7 +162,7 @@ hermes plugins validate . --json
 hermes plugins doctor . --ci
 ```
 
-`npm test` builds `server/standalone.cjs` and runs the Node.js test suite. The generated bundle is the standalone MCP server used by Hermes; its build dependencies are not needed at runtime.
+`npm test` builds `server/standalone.cjs` and runs the Node.js test suite, including bridge authentication, tool registration, extension permissions, and package configuration checks.
 
 ## License
 
