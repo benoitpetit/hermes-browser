@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { createServer } from 'node:http';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { WebSocketServer } from 'ws';
@@ -21,9 +22,21 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('HERMES
 async function start() {
 const broker = new BridgeBroker();
 const pairingToken = loadOrCreatePairingToken();
+const httpServer = createServer((request, response) => {
+  if (request.url?.split('?')[0] === '/healthz') {
+    response.writeHead(200, {
+      'content-type': 'application/json',
+      'cache-control': 'no-store',
+      'access-control-allow-origin': '*',
+    });
+    response.end(JSON.stringify({ ok: true, service: 'hermes-browser' }));
+    return;
+  }
+  response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+  response.end('Not found');
+});
 const bridge = new WebSocketServer({
-  host: '127.0.0.1',
-  port,
+  server: httpServer,
   maxPayload: MAX_BRIDGE_MESSAGE_BYTES,
   perMessageDeflate: false,
   handleProtocols: selectBridgeProtocol,
@@ -47,8 +60,8 @@ const bridge = new WebSocketServer({
 });
 bridge.on('connection', (socket) => broker.connect(socket));
 await new Promise((resolve, reject) => {
-  bridge.once('listening', resolve);
-  bridge.once('error', reject);
+  httpServer.once('error', reject);
+  httpServer.listen(port, '127.0.0.1', resolve);
 });
 process.stderr.write(`hermes-browser: bridge actif sur 127.0.0.1:${port}\n`);
 
@@ -92,6 +105,10 @@ async function close() {
     mcp.close().catch(() => {}),
     new Promise((resolve) => bridge.close(() => resolve())),
   ]);
+  await new Promise((resolve) => {
+    httpServer.close(() => resolve());
+    httpServer.closeAllConnections?.();
+  });
 }
 process.once('SIGINT', () => { void close().finally(() => process.exit(0)); });
 process.once('SIGTERM', () => { void close().finally(() => process.exit(0)); });

@@ -18,6 +18,7 @@ test('extension grants the Chrome capabilities needed for agent-driven tab and p
 
 test('extension still uses a local-only bridge endpoint', () => {
   assert.match(manifest.content_security_policy.extension_pages, /ws:\/\/127\.0\.0\.1:8766/);
+  assert.match(manifest.content_security_policy.extension_pages, /http:\/\/127\.0\.0\.1:8766/);
   assert.doesNotMatch(manifest.content_security_policy.extension_pages, /ws:\/\/(?!127\.0\.0\.1)/);
 });
 

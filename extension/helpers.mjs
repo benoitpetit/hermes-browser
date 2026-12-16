@@ -432,3 +432,25 @@ export function bridgeStatusLabel({ online = false, paired = false } = {}) {
   if (online) return 'Bridge connected.';
   return 'Bridge offline — start Hermes or the hermes-browser MCP server; the extension retries automatically.';
 }
+
+export const BRIDGE_HEALTH_URL = 'http://127.0.0.1:8766/healthz';
+export const BRIDGE_HEALTH_TIMEOUT_MS = 750;
+
+export async function bridgeIsHealthy({
+  fetchImpl = fetch,
+  url = BRIDGE_HEALTH_URL,
+  timeoutMs = BRIDGE_HEALTH_TIMEOUT_MS,
+} = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetchImpl(url, { cache: 'no-store', signal: controller.signal });
+    if (!response.ok) return false;
+    const payload = await response.json();
+    return payload?.ok === true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}

@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import {
   bridgeOfflineMessage,
   bridgeOfflineTitle,
+  bridgeIsHealthy,
+  BRIDGE_HEALTH_URL,
   bridgeStatusLabel,
   isSensitiveField,
   isWritableField,
@@ -398,6 +400,28 @@ test('bridge offline guidance names the endpoint and the recovery action', () =>
   assert.match(message, /127\.0\.0\.1:8766/);
   assert.match(message, /Start Hermes/i);
   assert.match(title, /bridge offline/i);
+});
+
+test('bridge preflight accepts the health endpoint and treats failures as offline', async () => {
+  const healthy = await bridgeIsHealthy({
+    fetchImpl: async (url, options) => {
+      assert.equal(url, BRIDGE_HEALTH_URL);
+      assert.equal(options.cache, 'no-store');
+      assert.ok(options.signal);
+      return { ok: true, json: async () => ({ ok: true }) };
+    },
+  });
+  assert.equal(healthy, true);
+  assert.equal(await bridgeIsHealthy({ fetchImpl: async () => ({ ok: false, json: async () => ({ ok: true }) }) }), false);
+  assert.equal(await bridgeIsHealthy({ fetchImpl: async () => ({ ok: true, json: async () => ({ ok: false }) }) }), false);
+  assert.equal(await bridgeIsHealthy({ fetchImpl: async () => { throw new Error('ERR_CONNECTION_REFUSED'); } }), false);
+});
+
+test('bridge preflight gives up instead of opening a socket when the bridge is slow', async () => {
+  const fetchImpl = (_url, options) => new Promise((_resolve, reject) => {
+    options.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+  });
+  assert.equal(await bridgeIsHealthy({ fetchImpl, timeoutMs: 20 }), false);
 });
 
 test('bridge status label reflects pairing, offline, and online states', () => {

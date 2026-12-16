@@ -1,6 +1,7 @@
 import {
   bridgeOfflineMessage,
   bridgeOfflineTitle,
+  bridgeIsHealthy,
   isSensitiveField,
   isWritableField,
   normalizeBrowserUrl,
@@ -96,7 +97,21 @@ async function connectBridge() {
     return;
   }
   connecting = true;
-  const candidate = new WebSocket(BRIDGE_URL, ['hermes-browser-v1', `hb.${bridgeToken}`]);
+  if (!(await bridgeIsHealthy())) {
+    connecting = false;
+    void setBridgeOnline(false);
+    scheduleReconnect();
+    return;
+  }
+  let candidate;
+  try {
+    candidate = new WebSocket(BRIDGE_URL, ['hermes-browser-v1', `hb.${bridgeToken}`]);
+  } catch {
+    connecting = false;
+    void setBridgeOnline(false);
+    scheduleReconnect();
+    return;
+  }
   socket = candidate;
   candidate.addEventListener('open', async () => {
     connecting = false;
