@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   bridgeOfflineMessage,
   bridgeOfflineTitle,
+  bridgeStatusLabel,
   isSensitiveField,
   isWritableField,
   validateFormFields,
@@ -397,4 +398,10 @@ test('bridge offline guidance names the endpoint and the recovery action', () =>
   assert.match(message, /127\.0\.0\.1:8766/);
   assert.match(message, /Start Hermes/i);
   assert.match(title, /bridge offline/i);
+});
+
+test('bridge status label reflects pairing, offline, and online states', () => {
+  assert.match(bridgeStatusLabel({ paired: false }), /Not paired/i);
+  assert.match(bridgeStatusLabel({ paired: true, online: false }), /Bridge offline/i);
+  assert.match(bridgeStatusLabel({ paired: true, online: true }), /Bridge connected/i);
 });

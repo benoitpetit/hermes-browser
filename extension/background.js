@@ -955,6 +955,27 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   }
 });
 
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (sender.id !== chrome.runtime.id) return;
+  if (message?.type === 'hermes-browser-status') {
+    void chrome.storage.local.get('bridgeToken').then(({ bridgeToken }) => {
+      sendResponse({
+        online: socket?.readyState === WebSocket.OPEN,
+        paired: typeof bridgeToken === 'string' && /^[a-f0-9]{64}$/.test(bridgeToken),
+        attachedTabs: [...attachedTabs.keys()],
+      });
+    });
+    return true;
+  }
+  if (message?.type === 'hermes-browser-reconnect') {
+    reconnectDelay = 1000;
+    if (socket && socket.readyState !== WebSocket.CLOSED) socket.close(4002, 'Manual reconnect');
+    else void connectBridge();
+    sendResponse({ reconnected: true });
+    return true;
+  }
+});
+
 chrome.debugger.onDetach.addListener((source) => {
   if (Number.isInteger(source.tabId)) removeAttachedTab(source.tabId);
 });

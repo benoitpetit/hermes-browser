@@ -17,6 +17,12 @@
       button { margin-top: 12px; padding: 10px 16px; border: 0; border-radius: 8px; background: #73e5b2; color: #07140e; font-weight: 700; cursor: pointer; }
       output { display: block; min-height: 1.5em; margin-top: 12px; color: #73e5b2; }
       .notice { margin-top: 24px; padding: 12px 14px; border-left: 3px solid #8e9cff; background: #191e29; }
+      .status-panel { margin: 24px 0; padding: 14px 16px; border: 1px solid #414a5d; border-radius: 10px; background: #151a24; }
+      .status-panel h2 { margin: 0 0 6px; font-size: 1.05rem; }
+      .status-panel p { margin: 6px 0; color: #b7bdcc; }
+      .muted { color: #8d96a8; font-size: 0.9rem; }
+      #reconnect { background: #2a3140; color: #eef0f6; }
+      #reconnect:disabled { opacity: 0.55; cursor: not-allowed; }
       code { color: #a9b5ff; }
     </style>
   </head>
@@ -25,6 +31,12 @@
       <h1>Pair Hermes Browser</h1>
       <p>Pair this Chrome extension with the local Hermes Browser bridge. The pairing token stays in this Chrome profile and is only sent to <code>127.0.0.1:8766</code>.</p>
       <div class="notice">Generate or read the local token with <code>node scripts/pair-bridge.mjs</code> from the Hermes Browser project, then paste it below. Never share the token.</div>
+      <section class="status-panel" aria-labelledby="bridge-status-title">
+        <h2 id="bridge-status-title">Bridge</h2>
+        <p id="bridge-status" role="status" aria-live="polite">Checking bridge…</p>
+        <p class="muted">Expected endpoint: <code>ws://127.0.0.1:8766</code></p>
+        <button id="reconnect" type="button">Reconnect</button>
+      </section>
       <form id="pairing-form">
         <label for="token">Bridge pairing token</label>
         <input id="token" name="token" type="password" minlength="64" maxlength="64" pattern="[a-f0-9]{64}" autocomplete="off" spellcheck="false" required>

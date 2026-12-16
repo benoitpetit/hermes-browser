@@ -426,3 +426,9 @@ export function bridgeOfflineMessage(url = 'ws://127.0.0.1:8766') {
 export function bridgeOfflineTitle(url = 'ws://127.0.0.1:8766') {
   return `Hermes bridge offline — start Hermes or the hermes-browser MCP server (${url})`;
 }
+
+export function bridgeStatusLabel({ online = false, paired = false } = {}) {
+  if (!paired) return 'Not paired — paste a bridge token in extension options.';
+  if (online) return 'Bridge connected.';
+  return 'Bridge offline — start Hermes or the hermes-browser MCP server; the extension retries automatically.';
+}
