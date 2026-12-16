@@ -12,7 +12,7 @@
 - Navigates, clicks, hovers, drags, fills forms, selects dropdowns, checks boxes, types keyboard chords, scrolls, and waits for page conditions.
 - Runs bounded page JavaScript, takes viewport/full-page/element screenshots, and handles JavaScript dialogs.
 - Inspects bounded console and network history, with sensitive URL parameters and headers redacted. Request/response bodies are opt-in, bounded, and redacted.
-- Exposes **40 browser MCP tools**. See [the complete tool list](#mcp-tools).
+- Exposes **42 browser MCP tools**. See [the complete tool list](#mcp-tools).
 
 The extension grants broad host access to ordinary web pages so actions are not limited to the currently active tab or localhost. Chrome internal pages and other privileged browser surfaces remain inaccessible by design. `file://` access also requires enabling Chrome's **Allow access to file URLs** setting for this extension.
 
@@ -44,15 +44,17 @@ In Chrome:
 
 The extension ID is pinned to `fljmlgmegdhccacggimenpjgpghifmoh`. When updating the unpacked extension, use **Reload** on its `chrome://extensions` card.
 
-### 2. Pair the extension with the local bridge
+### 2. Set up and pair the extension
 
-From the repository root, print the local pairing token:
+Ask Hermes to **set up Hermes Browser** (it can call `browser_setup` to check the bridge/extension and `browser_pair` to generate a token), or from the Hermes Browser project run:
 
 ```bash
-node scripts/pair-bridge.mjs
+npm run setup
 ```
 
-Open the extension's **Details → Extension options**, paste the token, and select **Save pairing**. The token stays in your Chrome profile and is only sent over the local connection to `127.0.0.1:8766`. Do not share it.
+The setup report checks whether the bridge is listening, generates or reuses the local pairing token, and scans the local Chrome/Chromium profiles for the pinned extension ID. It prints the token and the next action. If the extension was not detected, load the unpacked extension from `extension/` via `chrome://extensions` (choose **Load unpacked**), enable **Allow access to all sites**, reload it, then run `browser_setup`/`npm run setup` again. Then open **Extension options → Details → Extension options**, paste the token, and select **Save pairing**. Do not share the token.
+
+`browser_pair` returns the same token through Hermes; `browser_setup` reports whether the extension is registered and connected plus concrete next steps. For a quick token only, run `npm run pair` (or `node scripts/pair-bridge.mjs`).
 
 ### 3. Use with Oh My Pi (OMP)
 
@@ -66,7 +68,7 @@ OMP applies its own MCP approval policy to tool calls. The project makes browser
 hermes plugins install benoitpetit/hermes-browser --enable
 ```
 
-Après l'installation ou une mise à jour, ouvre une nouvelle session Hermes pour découvrir les outils MCP. Si le support MCP optionnel manque (`mcp` absent), installe-le avec `hermes pm install --extra mcp`. Le plugin démarre son pont local sur `127.0.0.1:8766`.
+Après l'installation ou une mise à jour, ouvre une nouvelle session Hermes pour découvrir les outils MCP. Si le support MCP optionnel manque (`mcp` absent), installe-le avec `hermes pm install --extra mcp`. Le plugin démarre son pont local sur `127.0.0.1:8766`. Demande à Hermes de mettre en place Hermes Browser : il peut appeler `browser_setup` (vérification de l'extension/du pont et étapes suivantes) et `browser_pair` (génération/du token de raccordement) ; le rapport de setup scanne les profils Chrome/Chromium locaux et propose de charger l'extension si elle n'est pas détectée.
 
 ## Use
 
@@ -91,6 +93,8 @@ Typing into password, one-time-code, and financial-data fields is disabled by de
 | Tool | Purpose |
 |---|---|
 | `browser_status` | Check bridge connectivity and tabs currently attached to the extension; use `browser_tabs` to list all open tabs. |
+| `browser_setup` | Check whether the Chrome extension is registered in a browser profile and connected to the bridge; returns concrete setup next steps. Read-only. |
+| `browser_pair` | Generate/return the local pairing token so Hermes can guide the user to paste it into Extension options. Treat the token as a secret; never share it. |
 | `browser_tabs` | List open controllable tabs and the selected default. |
 | `browser_select_tab` | Select and attach a tab without changing the visible tab. |
 | `browser_activate_tab` | Bring a tab to the foreground. |
