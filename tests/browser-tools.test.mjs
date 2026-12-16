@@ -5,10 +5,10 @@ import { z } from 'zod';
 
 import { createBrowserTools } from '../src/browser-tools.mjs';
 
-function fakeBroker() {
+function fakeBroker(status = { connected: false, attachedTabs: [] }) {
   return {
     calls: [],
-    status: () => ({ connected: false, attachedTabs: [] }),
+    status: () => status,
     request(method, params) {
       this.calls.push({ method, params });
       return Promise.resolve({ method, params });
@@ -16,10 +16,10 @@ function fakeBroker() {
   };
 }
 
-test('Hermes exposes 40 browser-control tools covering OpenCode’s core workflows', () => {
+test('Hermes exposes 42 browser-control tools covering OpenCode’s core workflows', () => {
   const tools = createBrowserTools(fakeBroker());
   assert.deepEqual([...tools.keys()], [
-    'browser_status', 'browser_tabs', 'browser_select_tab', 'browser_activate_tab',
+    'browser_status', 'browser_setup', 'browser_pair', 'browser_tabs', 'browser_select_tab', 'browser_activate_tab',
     'browser_tabs_open', 'browser_tabs_focus', 'browser_tabs_close', 'browser_tabs_group', 'browser_tabs_ungroup',
     'browser_snapshot', 'browser_navigate', 'browser_back', 'browser_forward', 'browser_reload', 'browser_stop',
     'browser_frames', 'browser_find', 'browser_evaluate', 'browser_accessibility_snapshot',
@@ -37,6 +37,41 @@ test('read-only tools are marked for Hermes approval and actions are writes', ()
   for (const name of ['browser_select_tab', 'browser_activate_tab', 'browser_tabs_open', 'browser_tabs_focus', 'browser_tabs_close', 'browser_tabs_group', 'browser_tabs_ungroup', 'browser_navigate', 'browser_back', 'browser_forward', 'browser_reload', 'browser_stop', 'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_fill_form', 'browser_select', 'browser_check', 'browser_type', 'browser_evaluate', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_dialog', 'browser_clear_requests', 'browser_batch']) {
     assert.equal(tools.get(name).annotations.readOnlyHint, false);
   }
+});
+
+test('browser_setup reports extension/bridge state and next steps', async () => {
+  const tools = createBrowserTools(fakeBroker({ connected: true, attachedTabs: [{ id: 1 }] }), {
+    extensionDir: '/opt/hermes-browser/extension',
+    extensionId: 'fljmlgmegdhccacggimenpjgpghifmoh',
+    port: 8766,
+    tokenConfigured: true,
+    detectExtension: () => ({ detected: true, profiles: [{ profile: '/tmp/Default' }], rootsScanned: 1, note: 'registered' }),
+  });
+  const result = await tools.get('browser_setup').handler();
+  assert.equal(result.ready, true);
+  assert.equal(result.bridge.connected, true);
+  assert.equal(result.bridge.attachedTabs, 1);
+  assert.equal(result.extension.detected, true);
+  assert.match(result.nextSteps.join(' '), /connected/i);
+  assert.equal(tools.get('browser_setup').annotations.readOnlyHint, true);
+});
+
+test('browser_pair returns the local token without putting it in browser_setup', async () => {
+  const token = 'a'.repeat(64);
+  const tools = createBrowserTools(fakeBroker(), {
+    loadToken: () => token,
+    tokenPath: '/tmp/hermes-browser/bridge-token',
+    tokenConfigured: true,
+  });
+  const pair = await tools.get('browser_pair').handler();
+  assert.equal(pair.token, token);
+  assert.equal(pair.tokenPath, '/tmp/hermes-browser/bridge-token');
+  assert.match(pair.instructions, /Never share/i);
+  assert.equal(tools.get('browser_pair').annotations.readOnlyHint, false);
+
+  const setup = await tools.get('browser_setup').handler();
+  assert.equal(setup.pairing.tokenConfigured, true);
+  assert.ok(!('token' in setup));
 });
 
 test('browser_status describes bridge connectivity and attached tabs, not the full inventory', async () => {

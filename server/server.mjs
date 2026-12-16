@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { WebSocketServer } from 'ws';
@@ -52,7 +53,11 @@ await new Promise((resolve, reject) => {
 process.stderr.write(`hermes-browser: bridge actif sur 127.0.0.1:${port}\n`);
 
 const mcp = new McpServer({ name: 'hermes-browser', version: '0.2.0' });
-for (const [name, tool] of createBrowserTools(broker)) {
+for (const [name, tool] of createBrowserTools(broker, {
+  extensionId,
+  port,
+  extensionDir: path.resolve(process.cwd(), 'extension'),
+})) {
   mcp.registerTool(name, { description: tool.description, inputSchema: tool.inputSchema, annotations: tool.annotations }, async (args) => {
     try {
       const result = await tool.handler(args);

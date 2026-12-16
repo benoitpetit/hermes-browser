@@ -1,5 +1,17 @@
+import { homedir } from 'node:os';
+import path from 'node:path';
 import { z } from 'zod';
 import { normalizeBrowserUrl } from '../extension/helpers.mjs';
+import {
+  loadOrCreatePairingToken,
+  isPairingTokenConfigured,
+  resolvePairingTokenPath,
+} from './bridge-auth.mjs';
+import {
+  buildSetupStatus,
+  detectLocalExtensionInstall,
+  DEFAULT_EXTENSION_ID,
+} from './setup-status.mjs';
 
 const tabId = z.number().int().positive().optional().describe('ID of an open Chrome tab. Omit only when a tab is selected.');
 const base = { tab_id: tabId };
@@ -38,13 +50,56 @@ const checkWait = (params) => {
   return { ...params, condition };
 };
 
-export function createBrowserTools(broker) {
+export function createBrowserTools(broker, options = {}) {
+  const settings = {
+    extensionId: options.extensionId ?? process.env.HERMES_BROWSER_EXTENSION_ID ?? DEFAULT_EXTENSION_ID,
+    extensionDir: options.extensionDir ?? path.resolve(process.cwd(), 'extension'),
+    homeDirectory: options.homeDirectory ?? homedir(),
+    env: options.env ?? process.env,
+    port: options.port ?? Number(process.env.HERMES_BROWSER_PORT ?? 8766),
+    roots: options.roots,
+    detectExtension: options.detectExtension,
+    loadToken: options.loadToken,
+    tokenPath: options.tokenPath,
+    tokenConfigured: options.tokenConfigured,
+  };
+  const tokenPath = () => settings.tokenPath ?? resolvePairingTokenPath({ env: settings.env, homeDirectory: settings.homeDirectory });
+  const isTokenConfigured = () => settings.tokenConfigured ?? isPairingTokenConfigured({ env: settings.env, homeDirectory: settings.homeDirectory });
+  const loadToken = () => settings.loadToken?.() ?? loadOrCreatePairingToken({ env: settings.env, homeDirectory: settings.homeDirectory });
+  const detectExtension = (args) => settings.detectExtension?.(args)
+    ?? detectLocalExtensionInstall({ ...args, roots: settings.roots, homeDirectory: settings.homeDirectory });
+
   return new Map([
     ['browser_status', {
       description: 'Reports bridge connectivity and tabs currently attached to the extension. Use browser_tabs to list all open tabs.',
       annotations: readOnly,
       inputSchema: {},
       handler: async () => broker.status(),
+    }],
+    ['browser_setup', {
+      description: 'Checks whether the Chrome extension is registered in a browser profile and connected to the local bridge, and returns setup next steps. Read-only.',
+      annotations: readOnly,
+      inputSchema: {},
+      handler: async () => buildSetupStatus({
+        broker,
+        extensionId: settings.extensionId,
+        extensionDir: settings.extensionDir,
+        tokenConfigured: isTokenConfigured(),
+        homeDirectory: settings.homeDirectory,
+        roots: settings.roots,
+        port: settings.port,
+        detectExtension,
+      }),
+    }],
+    ['browser_pair', {
+      description: 'Returns the local bridge pairing token, creating and storing it if missing, so Hermes can guide the user to paste it into Extension options. The token is a secret; do not share it.',
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      inputSchema: {},
+      handler: async () => ({
+        token: loadToken(),
+        tokenPath: tokenPath(),
+        instructions: 'Paste this token only into the Hermes Browser extension options (Details → Extension options). Never share it or commit it.',
+      }),
     }],
     ['browser_tabs', {
       description: 'Lists open, controllable Chrome tabs including active, selected, group, and debugger state. Choose a tab by title or URL before acting when the target is ambiguous.',

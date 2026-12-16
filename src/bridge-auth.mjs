@@ -22,6 +22,21 @@ export function isValidPairingToken(token) {
   return typeof token === 'string' && PAIRING_TOKEN_PATTERN.test(token);
 }
 
+export function resolvePairingTokenPath({ env = process.env, homeDirectory = homedir() } = {}) {
+  if (Object.hasOwn(env, 'HERMES_BROWSER_TOKEN')) return null;
+  const defaultTokenFile = path.join(homeDirectory, '.hermes', 'hermes-browser', 'bridge-token');
+  return path.resolve(env.HERMES_BROWSER_TOKEN_FILE || defaultTokenFile);
+}
+
+export function isPairingTokenConfigured({ env = process.env, homeDirectory = homedir() } = {}) {
+  if (Object.hasOwn(env, 'HERMES_BROWSER_TOKEN')) return isValidPairingToken(env.HERMES_BROWSER_TOKEN);
+  try {
+    return isValidPairingToken(readFileSync(resolvePairingTokenPath({ env, homeDirectory }), 'utf8').trim());
+  } catch {
+    return false;
+  }
+}
+
 export function isAuthorizedBridgeRequest({ origin, extensionId, protocolHeader, pairingToken }) {
   if (!isExtensionOrigin(origin, extensionId) || !isValidPairingToken(pairingToken)) return false;
   if (typeof protocolHeader !== 'string') return false;
@@ -50,9 +65,9 @@ export function loadOrCreatePairingToken({ env = process.env, homeDirectory = ho
     return env.HERMES_BROWSER_TOKEN;
   }
 
-  const defaultTokenFile = path.join(homeDirectory, '.hermes', 'hermes-browser', 'bridge-token');
-  const usingDefaultPath = !env.HERMES_BROWSER_TOKEN_FILE;
-  const tokenFile = path.resolve(env.HERMES_BROWSER_TOKEN_FILE || defaultTokenFile);
+  const tokenFile = resolvePairingTokenPath({ env, homeDirectory });
+  if (!tokenFile) return env.HERMES_BROWSER_TOKEN;
+  const usingDefaultPath = !Object.hasOwn(env, 'HERMES_BROWSER_TOKEN_FILE');
   const directory = path.dirname(tokenFile);
   let directoryStat;
   try {

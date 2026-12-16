@@ -3261,8 +3261,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path2) {
-      let input2 = path2;
+    function removeDotSegments(path5) {
+      let input2 = path5;
       const output2 = [];
       let nextSlash = -1;
       let len = 0;
@@ -3336,11 +3336,11 @@ var require_utils = __commonJS({
       }
       return output2.join("");
     }
-    function removeDotSegmentsRelative(path2) {
-      if (path2 === "" || path2[0] === "/") {
-        return removeDotSegments(path2);
+    function removeDotSegmentsRelative(path5) {
+      if (path5 === "" || path5[0] === "/") {
+        return removeDotSegments(path5);
       }
-      const segments = path2.split("/");
+      const segments = path5.split("/");
       const last = segments.length - 1;
       const output2 = [];
       let trailingDirectory = false;
@@ -3703,8 +3703,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path2 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path2 && path2 !== "/" ? path2 : void 0;
+        const path5 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path5 && path5 !== "/" ? path5 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -11040,6 +11040,9 @@ var require_websocket_server = __commonJS({
   }
 });
 
+// server/server.mjs
+var import_node_path4 = __toESM(require("node:path"), 1);
+
 // node_modules/zod/v3/helpers/util.js
 var util;
 (function(util2) {
@@ -11414,8 +11417,8 @@ function getErrorMap() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path2, errorMaps, issueData } = params;
-  const fullPath = [...path2, ...issueData.path || []];
+  const { data, path: path5, errorMaps, issueData } = params;
+  const fullPath = [...path5, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -11530,11 +11533,11 @@ var errorUtil;
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path2, key) {
+  constructor(parent, value, path5, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path2;
+    this._path = path5;
     this._key = key;
   }
   get path() {
@@ -15489,10 +15492,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path2) {
-  if (!path2)
+function getElementAtPath(obj, path5) {
+  if (!path5)
     return obj;
-  return path2.reduce((acc, key) => acc?.[key], obj);
+  return path5.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -15832,11 +15835,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path2, issues) {
+function prefixIssues(path5, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path2);
+    iss.path.unshift(path5);
     return iss;
   });
 }
@@ -16298,16 +16301,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path2 = []) => {
+  const processError = (error63, path5 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path2, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path5, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path2, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path2, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
       } else {
-        const fullpath = [...path2, ...issue2.path];
+        const fullpath = [...path5, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -16346,17 +16349,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path2 = []) => {
+  const processError = (error63, path5 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path2, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path5, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path2, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path2, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
       } else {
-        const fullpath = [...path2, ...issue2.path];
+        const fullpath = [...path5, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -16395,8 +16398,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path2 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path2) {
+  const path5 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path5) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -31947,11 +31950,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path2) {
-  if (path2.length === 0) {
+function getDotPath(path5) {
+  if (path5.length === 0) {
     return "object root";
   }
-  return path2.reduce((acc, seg, index) => {
+  return path5.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -34178,13 +34181,13 @@ function resolveRef(ref2, ctx) {
   if (!ref2.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path2 = ref2.slice(1).split("/").filter(Boolean);
-  if (path2.length === 0) {
+  const path5 = ref2.slice(1).split("/").filter(Boolean);
+  if (path5.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path2[0] === defsKey) {
-    const key = path2[1] === void 0 ? void 0 : decodeJSONPointerSegment(path2[1]);
+  if (path5[0] === defsKey) {
+    const key = path5[1] === void 0 ? void 0 : decodeJSONPointerSegment(path5[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref2}`);
     }
@@ -40580,6 +40583,19 @@ var PAIRING_TOKEN_PATTERN = /^[0-9a-f]{64}$/;
 function isValidPairingToken(token) {
   return typeof token === "string" && PAIRING_TOKEN_PATTERN.test(token);
 }
+function resolvePairingTokenPath({ env = process.env, homeDirectory = (0, import_node_os.homedir)() } = {}) {
+  if (Object.hasOwn(env, "HERMES_BROWSER_TOKEN")) return null;
+  const defaultTokenFile = import_node_path.default.join(homeDirectory, ".hermes", "hermes-browser", "bridge-token");
+  return import_node_path.default.resolve(env.HERMES_BROWSER_TOKEN_FILE || defaultTokenFile);
+}
+function isPairingTokenConfigured({ env = process.env, homeDirectory = (0, import_node_os.homedir)() } = {}) {
+  if (Object.hasOwn(env, "HERMES_BROWSER_TOKEN")) return isValidPairingToken(env.HERMES_BROWSER_TOKEN);
+  try {
+    return isValidPairingToken((0, import_node_fs.readFileSync)(resolvePairingTokenPath({ env, homeDirectory }), "utf8").trim());
+  } catch {
+    return false;
+  }
+}
 function isAuthorizedBridgeRequest({ origin, extensionId: extensionId2, protocolHeader, pairingToken }) {
   if (!isExtensionOrigin(origin, extensionId2) || !isValidPairingToken(pairingToken)) return false;
   if (typeof protocolHeader !== "string") return false;
@@ -40601,9 +40617,9 @@ function loadOrCreatePairingToken({ env = process.env, homeDirectory = (0, impor
     }
     return env.HERMES_BROWSER_TOKEN;
   }
-  const defaultTokenFile = import_node_path.default.join(homeDirectory, ".hermes", "hermes-browser", "bridge-token");
-  const usingDefaultPath = !env.HERMES_BROWSER_TOKEN_FILE;
-  const tokenFile = import_node_path.default.resolve(env.HERMES_BROWSER_TOKEN_FILE || defaultTokenFile);
+  const tokenFile = resolvePairingTokenPath({ env, homeDirectory });
+  if (!tokenFile) return env.HERMES_BROWSER_TOKEN;
+  const usingDefaultPath = !Object.hasOwn(env, "HERMES_BROWSER_TOKEN_FILE");
   const directory = import_node_path.default.dirname(tokenFile);
   let directoryStat;
   try {
@@ -40678,6 +40694,10 @@ function readExistingToken(tokenFile) {
   return token;
 }
 
+// src/browser-tools.mjs
+var import_node_os3 = require("node:os");
+var import_node_path3 = __toESM(require("node:path"), 1);
+
 // extension/helpers.mjs
 function normalizeBrowserUrl(value) {
   const input2 = String(value ?? "").trim();
@@ -40695,6 +40715,117 @@ function normalizeBrowserUrl(value) {
   if (url2.username || url2.password) throw new TypeError("Browser URLs containing credentials are not allowed.");
   if (url2.protocol !== "file:" && !url2.hostname) throw new TypeError("Invalid browser URL.");
   return url2.toString();
+}
+
+// src/setup-status.mjs
+var import_node_fs2 = require("node:fs");
+var import_node_os2 = require("node:os");
+var import_node_path2 = __toESM(require("node:path"), 1);
+var DEFAULT_EXTENSION_ID = "fljmlgmegdhccacggimenpjgpghifmoh";
+function browserRoots(homeDirectory = (0, import_node_os2.homedir)()) {
+  if (process.platform === "darwin") {
+    return [
+      import_node_path2.default.join(homeDirectory, "Library/Application Support/Google/Chrome"),
+      import_node_path2.default.join(homeDirectory, "Library/Application Support/Chromium")
+    ];
+  }
+  if (process.platform === "win32") {
+    return [
+      import_node_path2.default.join(homeDirectory, "AppData/Local/Google/Chrome/User Data"),
+      import_node_path2.default.join(homeDirectory, "AppData/Local/Chromium/User Data")
+    ];
+  }
+  return [
+    import_node_path2.default.join(homeDirectory, ".config/google-chrome"),
+    import_node_path2.default.join(homeDirectory, ".config/chromium"),
+    import_node_path2.default.join(homeDirectory, ".config/google-chrome-beta"),
+    import_node_path2.default.join(homeDirectory, ".config/google-chrome-unstable"),
+    import_node_path2.default.join(homeDirectory, ".config/BraveSoftware/Brave-Browser"),
+    import_node_path2.default.join(homeDirectory, ".config/microsoft-edge")
+  ];
+}
+function profileDirectories(root) {
+  let entries;
+  try {
+    entries = (0, import_node_fs2.readdirSync)(root, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries.filter((entry) => entry.isDirectory() && (entry.name === "Default" || entry.name.startsWith("Profile "))).map((entry) => import_node_path2.default.join(root, entry.name));
+}
+function detectLocalExtensionInstall({
+  homeDirectory = (0, import_node_os2.homedir)(),
+  extensionId: extensionId2 = DEFAULT_EXTENSION_ID,
+  roots = browserRoots(homeDirectory)
+} = {}) {
+  const found = [];
+  for (const root of roots) {
+    for (const profile of profileDirectories(root)) {
+      const preferencesPath = import_node_path2.default.join(profile, "Preferences");
+      let settings;
+      try {
+        const parsed = JSON.parse((0, import_node_fs2.readFileSync)(preferencesPath, "utf8"));
+        settings = parsed.extensions?.settings?.[extensionId2];
+      } catch {
+        continue;
+      }
+      if (!settings) continue;
+      const installedPath = typeof settings.path === "string" ? settings.path : null;
+      found.push({
+        profile,
+        root,
+        path: installedPath,
+        manifestPresent: installedPath ? (0, import_node_fs2.existsSync)(import_node_path2.default.join(installedPath, "manifest.json")) : null
+      });
+    }
+  }
+  const profiles = [...new Map(found.map((entry) => [entry.profile, entry])).values()];
+  return {
+    detected: profiles.length > 0,
+    profiles,
+    rootsScanned: roots.length,
+    note: profiles.length > 0 ? "The extension is registered in at least one browser profile. The bridge connection is authoritative for whether it is enabled, paired, and controllable." : "No browser profile registration was found in the standard Chrome/Chromium locations. Load the unpacked extension before pairing."
+  };
+}
+function buildSetupStatus({
+  broker,
+  extensionId: extensionId2 = DEFAULT_EXTENSION_ID,
+  extensionDir,
+  tokenConfigured = false,
+  homeDirectory = (0, import_node_os2.homedir)(),
+  roots,
+  port: port2,
+  detectExtension = detectLocalExtensionInstall
+}) {
+  const status = broker?.status?.() ?? { connected: false, attachedTabs: [] };
+  const extension2 = detectExtension({ homeDirectory, extensionId: extensionId2, roots });
+  const connected = status.connected === true;
+  const bridgePort = port2 ?? 8766;
+  const nextSteps = [];
+  if (connected) {
+    nextSteps.push("The Chrome extension is connected. Use browser_tabs to list tabs, then browser_snapshot or another browser tool on the selected tab.");
+  } else if (extension2.detected) {
+    nextSteps.push(`The extension appears registered in a browser profile but is not connected. Open chrome://extensions, enable or reload Hermes Browser, confirm the bridge is listening on 127.0.0.1:${bridgePort}, then pair or reconnect if needed.`);
+  } else {
+    nextSteps.push(`The extension was not detected in the scanned browser profiles. Load the unpacked extension from ${extensionDir} in chrome://extensions (Developer mode \u2192 Load unpacked), enable its site access, then generate and pair a token.`);
+  }
+  if (!tokenConfigured) {
+    nextSteps.push("No pairing token is configured yet. Ask Hermes to generate one, or run the setup/pairing command in the Hermes Browser project, then paste it into Extension options.");
+  }
+  return {
+    ready: connected,
+    bridge: {
+      connected,
+      attachedTabs: status.attachedTabs?.length ?? 0,
+      port: port2
+    },
+    extension: {
+      ...extension2,
+      suggestedPath: extensionDir
+    },
+    pairing: { tokenConfigured },
+    nextSteps
+  };
 }
 
 // src/browser-tools.mjs
@@ -40734,13 +40865,54 @@ var checkWait = (params) => {
   if (condition === "delay" && params.delay_ms === void 0) throw new TypeError("browser_wait needs delay_ms for a delay condition.");
   return { ...params, condition };
 };
-function createBrowserTools(broker) {
+function createBrowserTools(broker, options = {}) {
+  const settings = {
+    extensionId: options.extensionId ?? process.env.HERMES_BROWSER_EXTENSION_ID ?? DEFAULT_EXTENSION_ID,
+    extensionDir: options.extensionDir ?? import_node_path3.default.resolve(process.cwd(), "extension"),
+    homeDirectory: options.homeDirectory ?? (0, import_node_os3.homedir)(),
+    env: options.env ?? process.env,
+    port: options.port ?? Number(process.env.HERMES_BROWSER_PORT ?? 8766),
+    roots: options.roots,
+    detectExtension: options.detectExtension,
+    loadToken: options.loadToken,
+    tokenPath: options.tokenPath,
+    tokenConfigured: options.tokenConfigured
+  };
+  const tokenPath = () => settings.tokenPath ?? resolvePairingTokenPath({ env: settings.env, homeDirectory: settings.homeDirectory });
+  const isTokenConfigured = () => settings.tokenConfigured ?? isPairingTokenConfigured({ env: settings.env, homeDirectory: settings.homeDirectory });
+  const loadToken = () => settings.loadToken?.() ?? loadOrCreatePairingToken({ env: settings.env, homeDirectory: settings.homeDirectory });
+  const detectExtension = (args) => settings.detectExtension?.(args) ?? detectLocalExtensionInstall({ ...args, roots: settings.roots, homeDirectory: settings.homeDirectory });
   return /* @__PURE__ */ new Map([
     ["browser_status", {
       description: "Reports bridge connectivity and tabs currently attached to the extension. Use browser_tabs to list all open tabs.",
       annotations: readOnly,
       inputSchema: {},
       handler: async () => broker.status()
+    }],
+    ["browser_setup", {
+      description: "Checks whether the Chrome extension is registered in a browser profile and connected to the local bridge, and returns setup next steps. Read-only.",
+      annotations: readOnly,
+      inputSchema: {},
+      handler: async () => buildSetupStatus({
+        broker,
+        extensionId: settings.extensionId,
+        extensionDir: settings.extensionDir,
+        tokenConfigured: isTokenConfigured(),
+        homeDirectory: settings.homeDirectory,
+        roots: settings.roots,
+        port: settings.port,
+        detectExtension
+      })
+    }],
+    ["browser_pair", {
+      description: "Returns the local bridge pairing token, creating and storing it if missing, so Hermes can guide the user to paste it into Extension options. The token is a secret; do not share it.",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      inputSchema: {},
+      handler: async () => ({
+        token: loadToken(),
+        tokenPath: tokenPath(),
+        instructions: "Paste this token only into the Hermes Browser extension options (Details \u2192 Extension options). Never share it or commit it."
+      })
     }],
     ["browser_tabs", {
       description: "Lists open, controllable Chrome tabs including active, selected, group, and debugger state. Choose a tab by title or URL before acting when the target is ambiguous.",
@@ -41022,7 +41194,11 @@ async function start() {
   process.stderr.write(`hermes-browser: bridge actif sur 127.0.0.1:${port}
 `);
   const mcp = new McpServer({ name: "hermes-browser", version: "0.2.0" });
-  for (const [name, tool] of createBrowserTools(broker)) {
+  for (const [name, tool] of createBrowserTools(broker, {
+    extensionId,
+    port,
+    extensionDir: import_node_path4.default.resolve(process.cwd(), "extension")
+  })) {
     mcp.registerTool(name, { description: tool.description, inputSchema: tool.inputSchema, annotations: tool.annotations }, async (args) => {
       try {
         const result = await tool.handler(args);
