@@ -22,4 +22,4 @@ The plugin exposes **77 MCP tools**. The authoritative tool table is in the main
 
 After an update, run `hermes plugins update hermes-browser`, open a new Hermes session, reload the unpacked extension in `chrome://extensions`, and re-check with `browser_setup`/`browser_status`.
 
-This folder contains end-user documentation only. It does not contain design notes, specifications, or internal planning documents.
+This folder contains end-user documentation only.

@@ -335,12 +335,14 @@ await new Promise((resolve, reject) => {
 });
 
 const token = randomBytes(32).toString('hex');
+const tokenFile = path.join(temp, 'bridge-token');
+writeFileSync(tokenFile, token, { mode: 0o600 });
 const server = spawn(process.execPath, [serverPath], {
   cwd: root,
   env: {
     ...process.env,
     HOME: temp,
-    HERMES_BROWSER_TOKEN: token,
+    HERMES_BROWSER_TOKEN_FILE: tokenFile,
     HERMES_BROWSER_PORT: String(bridgePort),
     HERMES_BROWSER_EXTENSION_ID: extensionId,
   },
@@ -922,6 +924,30 @@ async function main() {
   );
   console.log('PASS browser_fill_form filled text/select/check and submit persisted');
 
+  const formCoverageTab = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/comprehensive.html`, focus: false });
+  const formCoverageTabId = formCoverageTab.id ?? formCoverageTab.tab_id;
+  assert.ok(formCoverageTabId, 'browser_tabs_open did not return a form coverage tab id.');
+  await callTool('browser_select_tab', { tab_id: formCoverageTabId });
+  const findResult = await callTool('browser_find', { query: 'Comprehensive', limit: 10 });
+  assert.ok((findResult?.matches?.length ?? 0) > 0, 'browser_find did not expose a match.');
+  const accessibility = await callTool('browser_accessibility_snapshot', { max_nodes: 200 });
+  const accessibilityNodes = Array.isArray(accessibility)
+    ? accessibility
+    : accessibility?.nodes ?? accessibility?.accessibilityNodes ?? accessibility?.tree ?? [];
+  assert.ok(Array.isArray(accessibilityNodes) && accessibilityNodes.length > 0, 'browser_accessibility_snapshot did not expose nodes.');
+  const formRefs = await refreshRefs();
+  await callTool('browser_select', { ref: formRefs.ref('form-select'), values: ['apple'] });
+  assert.equal(await evalValue("document.getElementById('form-select').value"), 'apple', 'browser_select did not retain the selected option.');
+  await callTool('browser_check', { ref: formRefs.ref('form-check'), checked: false });
+  assert.equal(await evalValue("document.getElementById('form-check').checked"), false, 'browser_check did not uncheck the checkbox.');
+  await callTool('browser_check', { ref: formRefs.ref('form-check'), checked: true });
+  assert.equal(await evalValue("document.getElementById('form-check').checked"), true, 'browser_check did not check the checkbox.');
+  await callTool('browser_type', { ref: formRefs.ref('form-name'), text: 'typed' });
+  assert.equal(await evalValue("document.getElementById('form-name').value"), 'typed', 'browser_type did not retain the typed text.');
+  console.log('PASS browser_find/accessibility_snapshot/select/check/type work live');
+  await callTool('browser_tabs_close', { tab_id: formCoverageTabId });
+  await callTool('browser_select_tab', { tab_id: comprehensiveTab.id });
+
   await callTool('browser_scroll_to', { ref: refForComprehensive('click-btn') });
   await callTool('browser_click', { ref: refForComprehensive('click-btn') });
   assert.equal(await evalValue("document.getElementById('click-result').textContent"), 'click');
@@ -1039,6 +1065,10 @@ async function main() {
   const downloadBytes = downloadEntry.total_bytes ?? downloadEntry.received_bytes ?? downloadEntry.bytesReceived;
   assert.ok(typeof downloadBytes === 'number', 'The download entry does not expose byte counts.');
   console.log('PASS browser_downloads listed the /download.txt download');
+  const shown = await callTool('browser_downloads_show', { download_id: String(downloadEntry.id) });
+  assert.equal(shown.download_id, String(downloadEntry.id), 'browser_downloads_show did not echo the download id.');
+  assert.equal(shown.shown, true, 'browser_downloads_show did not report the download as shown.');
+  console.log('PASS browser_downloads_show reveals the test download');
   const cancelled = await callTool('browser_downloads_cancel', { download_id: String(downloadEntry.id) });
   assert.equal(cancelled.download_id, String(downloadEntry.id), 'browser_downloads_cancel did not echo the download id.');
   const cleared = await callTool('browser_downloads_clear', { all: true });
@@ -1064,6 +1094,36 @@ async function main() {
   const logLine = consoleMessages.find((message) => /console log hermes/.test(String(message.text ?? message.args?.[0]?.value ?? message.message ?? '')));
   assert.ok(logLine, `browser_console did not expose the console log: ${JSON.stringify(consoleMessages).slice(0, 2000)}`);
   console.log('PASS browser_network_list/browser_network_get and browser_console read live request and console data');
+
+  const coverageTab = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/second.html`, focus: false });
+  const coverageTabId = coverageTab.id ?? coverageTab.tab_id;
+  assert.ok(coverageTabId, 'browser_tabs_open did not return a coverage tab id.');
+  await callTool('browser_activate_tab', { tab_id: coverageTabId });
+  await callTool('browser_tabs_focus', { tab_id: coverageTabId });
+  await callTool('browser_tabs_close', { tab_id: coverageTabId });
+  const tabsAfterCoverage = await callTool('browser_tabs', {});
+  assert.ok(!tabsAfterCoverage.some((tab) => tab.id === coverageTabId), 'browser_tabs_close left the coverage tab open.');
+  await callTool('browser_select_tab', { tab_id: comprehensiveTab.id });
+
+  const historyTab = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/comprehensive.html`, focus: false });
+  const historyTabId = historyTab.id ?? historyTab.tab_id;
+  assert.ok(historyTabId, 'browser_tabs_open did not return a history tab id.');
+  await callTool('browser_select_tab', { tab_id: historyTabId });
+  await callTool('browser_navigate', { tab_id: historyTabId, url: `http://127.0.0.1:${sitePort}/second.html` });
+  const back = await callTool('browser_back', { tab_id: historyTabId });
+  assert.equal(back.navigated, true, 'browser_back did not navigate.');
+  const forward = await callTool('browser_forward', { tab_id: historyTabId });
+  assert.equal(forward.navigated, true, 'browser_forward did not navigate.');
+  const reload = await callTool('browser_reload', { tab_id: historyTabId });
+  assert.equal(reload.reloaded, true, 'browser_reload did not reload.');
+  await callTool('browser_navigate', { tab_id: historyTabId, url: `http://127.0.0.1:${sitePort}/slow?ms=3000` });
+  await callTool('browser_wait', { condition: 'delay', delay_ms: 250, tab_id: historyTabId });
+  const stop = await callTool('browser_stop', { tab_id: historyTabId });
+  assert.equal(stop.stopped, true, 'browser_stop did not stop the page.');
+  await callTool('browser_navigate', { tab_id: historyTabId, url: `http://127.0.0.1:${sitePort}/comprehensive.html` });
+  await callTool('browser_tabs_close', { tab_id: historyTabId });
+  await callTool('browser_select_tab', { tab_id: comprehensiveTab.id });
+  console.log('PASS browser_activate_tab/browser_tabs_focus/browser_tabs_close/browser_back/forward/reload/stop work live');
 
   const workflowStatus = await callTool('browser_status', {});
   const workflowTabId = workflowStatus.attachedTabs?.find((tab) => tab.selected)?.id ?? workflowStatus.selectedTabId;
@@ -1277,6 +1337,26 @@ async function main() {
   assert.equal(reaIndex.rea.analyzeJavaScriptApplication, 'scripts');
   assert.equal(reaIndex.rea.inspectWebNetworkCapture, 'network.har');
   console.log('PASS capture REA handoff indexes scripts, source maps, and network data');
+
+  const aliasRequests = await callTool('browser_requests', { url_contains: '/api/echo', limit: 20 });
+  const aliasList = Array.isArray(aliasRequests) ? aliasRequests : aliasRequests?.requests ?? [];
+  assert.ok(aliasList.some((request) => String(request.url ?? '').includes('/api/echo')), 'browser_requests did not expose recent network metadata.');
+  const clearedRequests = await callTool('browser_clear_requests', { tab_id: comprehensiveTab.id });
+  assert.equal(clearedRequests.cleared, true, 'browser_clear_requests did not clear network history.');
+  const requestsAfter = await callTool('browser_network_list', { url_contains: '/api/echo', limit: 20 });
+  assert.equal(requestsAfter.length, 0, 'browser_clear_requests left network history.');
+  console.log('PASS browser_requests/browser_clear_requests clear network history');
+
+  const pair = await callTool('browser_pair', {});
+  assert.equal(pair.token, token, 'browser_pair did not return the setup token.');
+  assert.equal(typeof pair.tokenPath, 'string', 'browser_pair did not return a token path.');
+  const rotated = await callTool('browser_rotate_token', {});
+  assert.equal(rotated.rotated, true, 'browser_rotate_token did not rotate the token.');
+  assert.ok(!('token' in rotated), 'browser_rotate_token returned the token.');
+  const rotatedPair = await callTool('browser_pair', {});
+  assert.notEqual(rotatedPair.token, token, 'browser_pair did not return the rotated token.');
+  assert.match(rotatedPair.token, /^[0-9a-f]{64}$/, 'The rotated token has an unexpected format.');
+  console.log('PASS browser_pair/browser_rotate_token rotate and return a new token');
 }
 
 try {

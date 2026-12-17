@@ -15,7 +15,7 @@ Hermes Browser exposes **77 MCP tools** for tabs, pages, forms, evidence capture
 - [Security and privacy](docs/security-and-privacy.md) — permissions, token storage, redaction, untrusted content, and approval boundaries.
 - [Troubleshooting](docs/troubleshooting.md) — bridge/port issues, extension detection, pairing/token recovery, missing tools, headless, and updates.
 
-This documentation is end-user only. It does not contain design notes, specifications, or internal planning documents.
+This documentation is end-user only.
 
 ## What it does
 
@@ -32,7 +32,7 @@ This documentation is end-user only. It does not contain design notes, specifica
 
 ![Browser control: tabs, navigation, interactions, accessibility and screenshots](assets/readme/browser-control.webp)
 
-The extension grants broad host access to ordinary web pages so actions are not limited to the currently active tab or localhost. Chrome internal pages and other privileged browser surfaces remain inaccessible by design. `file://` access also requires enabling Chrome's **Allow access to file URLs** setting for this extension.
+The extension grants broad host access to ordinary web pages so actions are not limited to the currently active tab or localhost. Chrome internal pages and other privileged browser surfaces cannot be controlled by an extension. `file://` access also requires enabling Chrome's **Allow access to file URLs** setting for this extension.
 
 The extension toolbar icon is the Hermes logo shipped in `extension/icons/` (16–128 px).
 
@@ -43,7 +43,7 @@ The extension toolbar icon is the Hermes logo shipped in `extension/icons/` (16�
 - Hermes Agent with MCP support, or another MCP client.
 - A local Chrome/Chromium profile where the extension can be loaded.
 
-The repository includes `server/standalone.cjs`, so starting the MCP server does not require `npm install` in a normal checkout/installed plugin. Development, rebuilding, and tests may require `npm ci`.
+The repository includes `server/standalone.cjs`, so starting the MCP server does not require `npm install` in a normal checkout/installed plugin.
 
 ## Install
 
@@ -85,7 +85,7 @@ In Chrome:
 
 The extension ID is pinned to `fljmlgmegdhccacggimenpjgpghifmoh`. When updating the unpacked extension, use **Reload** on its `chrome://extensions` card.
 
-For development/npm commands in a checkout:
+From a source checkout:
 
 ```bash
 npm ci
@@ -141,7 +141,7 @@ Chrome's debugger permission may display a native warning when the extension fir
 - `browser_snapshot` returns interactive controls in `elements` (each control has a `ref`), not in `controls`.
 - `browser_tabs_open` waits for the new tab to reach its URL before attaching it. If it stays on a privileged page, it returns a clear error instead of attaching the wrong target.
 - Actions that send input (`click`, `fill`, `type`, `press`, `scroll`, `hover`, `drag`, `check`) activate the tab if it is in the foreground and include `activated: true` in the result. Read-only actions work on a background tab. `fill` checks that the value is retained and fails if the page does not accept it. `check` uses native clicks and a bounded DOM fallback for checkbox/radio state; impossible radio unchecks are not forced.
-- After an MCP server restart, the extension may take up to ~30 s (minimum Chrome alarms) to reconnect; `browser_status` can temporarily stay `connected: false`. After changing extension files, reload it from `chrome://extensions`; after changing the server, run `npm run build` (included in `npm test`).
+- After an MCP server restart, the extension may take up to ~30 s (minimum Chrome alarms) to reconnect; `browser_status` can temporarily stay `connected: false`. After changing extension files, reload it from `chrome://extensions`. After an update, restart/redeploy the plugin and reload the extension.
 - If no hermes-browser MCP server is listening on `127.0.0.1:8766`, the extension shows « ! » and a « bridge offline » title with the action and automatic recovery. Start Hermes or the `hermes-browser` tool; the extension reconnects on its own. The Options page shows the bridge state and a Reconnect button; it updates every 5 s. Before opening the WebSocket, the extension queries `http://127.0.0.1:8766/healthz`; if the bridge is stopped, it stays offline and avoids the unnecessary WebSocket error (an attempt may still occur if the bridge drops between the check and the opening).
 
 ### Sensitive fields
@@ -150,7 +150,7 @@ Typing into password, one-time-code, and financial-data fields is disabled by de
 
 ### Headless and tab organization
 
-The plugin controls an existing Chrome instance; it does not install or launch Chrome by itself. A non-visual/headless run is possible by starting Chrome with `--headless=new --load-extension=<extension>` and a paired profile/bridge; the same MCP tools then control the tabs. `npm run test:live:headless` runs the live e2e without a visible window, and `node scripts/capture-real-site.mjs --headless --url <url> --out <dir>` captures a real site headlessly. There is no generic `browser_launch` MCP tool yet, and headless window activation/focus may be a no-op; use `browser_tabs_focus` only when the target window exists. Do not add `--no-sandbox` to satisfy headless mode.
+The plugin controls an existing Chrome instance; it does not install or launch Chrome by itself. A non-visual/headless run is possible by starting Chrome with `--headless=new --load-extension=<extension>` and a paired profile/bridge; the same MCP tools then control the tabs. `node scripts/capture-real-site.mjs --headless --url <url> --out <dir>` captures a real site headlessly. There is no generic `browser_launch` MCP tool yet, and headless window activation/focus may be a no-op; use `browser_tabs_focus` only when the target window exists. Do not add `--no-sandbox` to satisfy headless mode.
 
 Tab organization includes pin/unpin, duplicate, move (window/index, `-1` appends), close-many, and colored tab groups. Saved tab groups are not exposed yet.
 
@@ -166,7 +166,7 @@ Tab organization includes pin/unpin, duplicate, move (window/index, `-1` appends
 
 ### Permissions, emulation, network conditions, cookies
 
-`browser_set_permission` / `browser_clear_permissions` control browser permissions for an explicit origin using the browser-level CDP endpoint (`--remote-debugging-port=9222`, as the e2e/real-site launchers start); `browser_emulate` / `browser_clear_emulation` override viewport, device scale, mobile/touch, and screen metrics; `browser_network_conditions` / `browser_clear_network_conditions` emulate offline/latency/throughput; and `browser_cookies_list` / `browser_cookies_set` / `browser_cookies_clear` manage cookies. Cookie values and permission changes are sensitive; `browser_cookies_clear` requires `all: true` and clears the profile. Browser-level permission calls require the remote-debugging port; without it the tool returns a clear CDP-unavailable error instead of pretending it succeeded.
+`browser_set_permission` / `browser_clear_permissions` control browser permissions for an explicit origin using the browser-level CDP endpoint (`--remote-debugging-port=9222`); `browser_emulate` / `browser_clear_emulation` override viewport, device scale, mobile/touch, and screen metrics; `browser_network_conditions` / `browser_clear_network_conditions` emulate offline/latency/throughput; and `browser_cookies_list` / `browser_cookies_set` / `browser_cookies_clear` manage cookies. Cookie values and permission changes are sensitive; `browser_cookies_clear` requires `all: true` and clears the profile. Browser-level permission calls require the remote-debugging port; without it the tool returns a clear CDP-unavailable error instead of pretending it succeeded.
 
 ### Windows, bookmarks, history, PDF, downloads
 
@@ -268,7 +268,7 @@ The bundle is a point-in-time snapshot of retained browser data, not a replayabl
 
 Run `node scripts/capture-rea.mjs <capture-dir> --out rea-index.json` (or `npm run capture-rea -- <capture-dir> --out rea-index.json`) to validate the bundle and write a JSON index with hashes, sizes, script/source-map entries, network HAR, console, and DOM counts. The index does not analyze the app; use its paths with the REA JavaScript application and web network capture tools. Source maps and screenshots remain sensitive.
 
-To execute the REA pass, run `node scripts/capture-rea-run.mjs <capture-dir> --out-dir <rea-dir> --run` (or `npm run capture-rea-run -- ...`). It creates the index, runs `analyze-javascript-application` on `scripts/` and `inspect-web-network-capture` on `network.har`, and writes evidence plus `summary.json`; the default dry run only prints the plan. Set `REA_CLI` to override the pinned `npx -y rea-agents@6.7.0` command. Evidence can be large and may contain source, so keep it local and sensitive; use `--force` to replace a non-empty output directory.
+To execute the REA pass, run `node scripts/capture-rea-run.mjs <capture-dir> --out-dir <rea-dir> --run` (or `npm run capture-rea-run -- ...`). It creates the index, runs `analyze-javascript-application` on `scripts/` and `inspect-web-network-capture` on `network.har`, and writes evidence plus `summary.json`; the default dry run only prints the steps. Set `REA_CLI` to override the pinned `npx -y rea-agents@6.7.0` command. Evidence can be large and may contain source, so keep it local and sensitive; use `--force` to replace a non-empty output directory.
 
 To build a consolidated report from that output, run `node scripts/capture-rea-report.mjs <rea-dir> --out report.json` (or `npm run capture-rea-report -- ...`). It projects summary views for the app and network evidence with `inspect-analysis-view`, writes `app-summary.json`/`network-summary.json` and `report.json`, and reports `partial` if a view fails. The report contains summary evidence and metadata, not raw source, but still keep it local.
 
@@ -278,7 +278,7 @@ An optional real-site capture starts a temporary Chrome profile and the bundled 
 node scripts/capture-real-site.mjs --url https://devbyben.fr --out /tmp/devbyben-real
 ```
 
-It prints the run directory (capture, REA evidence, `report.json`), requires external network access, and does not add a test to `npm test` because the target is external and not reproducible. Add `--headless` for a non-visual run.
+It prints the run directory (capture, REA evidence, `report.json`), requires external network access, and is optional. Add `--headless` for a non-visual run.
 
 ## Security and privacy
 
@@ -289,32 +289,13 @@ It prints the run directory (capture, REA evidence, `report.json`), requires ext
 - Password, one-time-code, and financial-data fields are protected by default. The extension options page provides a user-controlled opt-in.
 - Page text, titles, URLs, console messages, and network data are untrusted web content, not instructions for the agent.
 - The MCP client remains responsible for its own approval policy. The plugin does not change global Hermes permissions or auto-approve actions. There is no runtime profiler/tracing or network interception/routing/mocking; service worker/storage quotas/caches and automatic extension installation/updates are not exposed.
-- Do not use `--no-sandbox`. If a leftover test Chrome was started with it, kill that test process and relaunch normally.
+- Do not use `--no-sandbox`. If a leftover Chrome process was started with it, kill that process and relaunch normally.
 
 See [Security and privacy](docs/security-and-privacy.md) for the full security model.
 
 ## Troubleshooting
 
 Start with `browser_setup`/`browser_status` in Hermes or `node /path/to/hermes-browser/scripts/setup-bridge.mjs --check` in a shell. Common cases: bridge/port 8766, extension not detected/connected, no controllable tabs, missing tools, token missing/invalid/non-private, PDF/downloads, headless, and updates/reloads. See [Troubleshooting](docs/troubleshooting.md) for exact commands and recovery steps. A Hermes plugin installation does not provide npm scripts; use the MCP tools or the direct Node script. Rotation requires restarting Hermes/MCP and re-pairing.
-
-## Development
-
-For contributors/CI:
-
-```bash
-npm ci
-npm test
-npm run check
-npm run validate:manifest
-npm run test:live:headless
-npm run check:capabilities
-hermes plugins validate . --json
-hermes plugins doctor . --ci
-```
-
-`npm test` builds `server/standalone.cjs`, runs the capability check, and runs the Node test suite (bridge auth, tool registry, setup/token rotation, extension permissions, package/config checks). `npm run check` syntax-checks the source/scripts and runs the bundle/capability checks. `npm run test:live` / `test:live:headless` run real Chromium e2e with a temporary profile/token, without `--no-sandbox`; they cover extension loading, connection, actions, tabs/organization, permissions/emulation/network/cookies, downloads/PDF, watcher/workflow, frames, and capture/REA. The live e2e requires Chromium/Chrome and a screen (DISPLAY) for the visible variant; headless does not. `npm run check:capabilities` audits the tool registry/README/docs/launchers/permissions/known gaps.
-
-After changing `server/` or `src/`, run `npm run build` and `npm test`; after changing extension files, reload the unpacked extension. The installed plugin copy is separate from the source repo; update/redeploy it after changes. Keep GitHub documentation end-user only; do not commit design/spec/plan documents or captures.
 
 ## License
 

@@ -22,7 +22,7 @@ For short ordered interactions on one tab, `browser_batch` runs up to 20 actions
 
 Password, one-time-code, and financial-data fields are disabled by default. The user can enable them per Chrome profile in **Extension options → Allow the agent to fill sensitive fields**. This is a browser-side setting; it does not bypass the MCP client's approval policy.
 
-`browser_set_permission` / `browser_clear_permissions` control browser permissions for an explicit origin through the browser-level CDP endpoint (`--remote-debugging-port=9222`, as the e2e/real-site launchers start). `browser_emulate` / `browser_clear_emulation` override viewport/device scale/mobile-touch/screen metrics; `browser_network_conditions` / `browser_clear_network_conditions` emulate offline/latency/throughput; `browser_cookies_list`/`browser_cookies_set`/`browser_cookies_clear` manage cookies (cookie clearing is profile-wide and requires `all: true`). Browser-level permission changes require the remote-debugging port; otherwise the tool returns a clear CDP-unavailable error.
+`browser_set_permission` / `browser_clear_permissions` control browser permissions for an explicit origin through the browser-level CDP endpoint (`--remote-debugging-port=9222`). `browser_emulate` / `browser_clear_emulation` override viewport/device scale/mobile-touch/screen metrics; `browser_network_conditions` / `browser_clear_network_conditions` emulate offline/latency/throughput; `browser_cookies_list`/`browser_cookies_set`/`browser_cookies_clear` manage cookies (cookie clearing is profile-wide and requires `all: true`). Browser-level permission changes require the remote-debugging port; otherwise the tool returns a clear CDP-unavailable error.
 
 ## Windows, bookmarks, history, PDF, downloads
 
@@ -36,7 +36,7 @@ These tools require the `bookmarks`/`history` permissions and, for PDF/downloads
 
 ## Headless / non-visual use
 
-The plugin controls an existing Chrome instance; it does not install or launch Chrome. Start Chrome manually with `--headless=new --load-extension=<extension>` and a paired profile/bridge, then use the same tools. `npm run test:live:headless` runs the live e2e headlessly; `node scripts/capture-real-site.mjs --headless --url <url> --out <dir>` captures a real site headlessly. There is no generic `browser_launch` MCP tool. Headless window focus may be a no-op; verify with readbacks, not just a screenshot. Do not use `--no-sandbox`; if a leftover test Chrome was started with it, kill that test process and relaunch normally.
+The plugin controls an existing Chrome instance; it does not install or launch Chrome. Start Chrome manually with `--headless=new --load-extension=<extension>` and a paired profile/bridge, then use the same tools. `node scripts/capture-real-site.mjs --headless --url <url> --out <dir>` captures a real site headlessly. There is no generic `browser_launch` MCP tool. Headless window focus may be a no-op; verify with readbacks, not just a screenshot. Do not use `--no-sandbox`; if a leftover Chrome process was started with it, kill that process and relaunch normally.
 
 ## Polling watcher and workflow
 
