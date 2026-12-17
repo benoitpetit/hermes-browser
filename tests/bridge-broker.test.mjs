@@ -38,3 +38,16 @@ test('broker fails pending commands when the extension disconnects', async () =>
   socket.emit('close');
   await assert.rejects(pending, { code: 'BRIDGE_DISCONNECTED' });
 });
+
+test('broker drops a silent extension connection so a new one can reconnect', async () => {
+  const broker = new BridgeBroker({ heartbeatTimeoutMs: 60 });
+  const socket = new FakeSocket();
+  socket.closeCalls = [];
+  socket.close = (code, reason) => socket.closeCalls.push({ code, reason });
+  broker.connect(socket);
+  assert.equal(broker.status().connected, true);
+  await new Promise((resolve) => setTimeout(resolve, 140));
+  assert.equal(broker.status().connected, false);
+  assert.equal(socket.closeCalls[0]?.code, 1013);
+  assert.match(socket.closeCalls[0]?.reason ?? '', /heartbeat/i);
+});

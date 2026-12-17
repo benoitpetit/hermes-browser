@@ -17,9 +17,9 @@ The plugin is declared untrusted, so Hermes may prompt before write-capable tool
 
 ## Full checkup
 
-1. `hermes mcp test hermes-browser` should report 77 tools.
-2. A default chat (no `-t`) should call `mcp__hermes_browser__browser_navigate` and read a real page title.
-3. `npm run test:live:headless` should pass the full 33-check live suite. Ensure no orphaned `standalone.cjs` is holding 8766 first; the isolated suite uses 8776. Check `ss -ltnp | grep -E ':8766|:8776'` and stop only the known hermes-browser process if one is stale.
+1. `npm run check:full` runs the repo tests, static checks, manifest/plugin validation, the 35-check live E2E, MCP discovery on an isolated 8786 port, then a default chat through the host bridge on 8766 and an exact-title fixture page. It never kills 8766. If the bridge has no extension connected, it launches a temporary headless Chrome paired to 8766; if an extension is already connected, it uses the active paired extension. The host gateway must be running.
+2. `hermes mcp test hermes-browser` should report 77 tools when no other Hermes bridge holds 8766; inside an active host gateway, run the isolated check through `npm run check:full` instead of spawning a competing server.
+3. `npm run test:live:headless` should pass the full 35-check live suite. Ensure no orphaned `standalone.cjs` is holding 8776 first; the isolated suite uses 8776 while the normal bridge uses 8766. Check `ss -ltnp | grep -E ':8766|:8776'` and stop only the known hermes-browser process if it is stale.
 
 ## Choose and attach a target tab
 
@@ -41,7 +41,7 @@ The plugin is declared untrusted, so Hermes may prompt before write-capable tool
 - Use `mcp_hermes_browser_browser_windows_list/open/focus/close`, `mcp_hermes_browser_browser_bookmarks_list/create/remove`, and `mcp_hermes_browser_browser_history_list/delete` for window and browsing-history organisation. Window closing, recursive bookmark removal, and history deletion are destructive.
 - Use `mcp_hermes_browser_browser_pdf` for local PDF export and `mcp_hermes_browser_browser_downloads_cancel/show/clear` for download actions. Download clearing and PDF writes are state/file changes; PDF output goes to `output_dir` (default temp).
 - Use `mcp_hermes_browser_browser_tabs_pin`/`mcp_hermes_browser_browser_tabs_unpin`, `mcp_hermes_browser_browser_tabs_duplicate`, `mcp_hermes_browser_browser_tabs_move`, `mcp_hermes_browser_browser_tabs_close_many`, and colored `mcp_hermes_browser_browser_tabs_group` for tab organization; group/ungroup remains available.
-- For non-visual work, start Chrome with `--headless=new --load-extension=<extension>` and a paired bridge/profile before using the tools; there is no generic launch tool yet. Headless window focus may be a no-op.
+- For non-visual work, start Chrome with `--headless=new --load-extension=<extension>` and a paired bridge/profile before using the tools; the launcher CLI `node scripts/launch-chrome.mjs --headless --profile <dir> --debug-port 9222` can start it. There is no generic browser_launch MCP tool yet. Headless window focus may be a no-op.
 - `mcp_hermes_browser_browser_tabs_open` waits for the new tab to reach its URL before attaching it; if the tab stays on a privileged page, it returns a clear error instead of attaching the wrong target.
 - Use `mcp_hermes_browser_browser_screenshot` when visual state matters. Screenshots are returned as image content.
 - Use `mcp_hermes_browser_browser_console` and `mcp_hermes_browser_browser_network_list`/`mcp_hermes_browser_browser_network_get` for diagnostics. Request bodies are opt-in and redacted; never infer that absent body data was inspected.

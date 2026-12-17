@@ -14,10 +14,12 @@ export class BridgeBroker extends EventEmitter {
   #socket = null;
   #pending = new Map();
   #attachedTabs = [];
+  #heartbeatTimer = null;
 
-  constructor({ defaultTimeoutMs = 15_000 } = {}) {
+  constructor({ defaultTimeoutMs = 15_000, heartbeatTimeoutMs = 45_000 } = {}) {
     super();
     this.defaultTimeoutMs = defaultTimeoutMs;
+    this.heartbeatTimeoutMs = heartbeatTimeoutMs;
   }
 
   connect(socket) {
@@ -29,11 +31,26 @@ export class BridgeBroker extends EventEmitter {
       this.#dropSocket(this.#socket, 'The browser extension disconnected.');
     }
     this.#socket = socket;
-    socket.on('message', (raw) => this.#onMessage(raw));
+    socket.on('message', (raw) => {
+      this.#armHeartbeat(socket);
+      this.#onMessage(raw);
+    });
     socket.on('close', () => this.#dropSocket(socket, 'The browser extension disconnected.'));
     socket.on('error', () => this.#dropSocket(socket, 'The browser extension connection failed.'));
+    this.#armHeartbeat(socket);
     this.emit('status', this.status());
     return true;
+  }
+
+  #armHeartbeat(socket) {
+    if (this.#heartbeatTimer) clearTimeout(this.#heartbeatTimer);
+    if (!this.heartbeatTimeoutMs || this.heartbeatTimeoutMs <= 0) return;
+    this.#heartbeatTimer = setTimeout(() => {
+      if (this.#socket !== socket) return;
+      try { socket.close(1013, 'Browser extension heartbeat timed out.'); } catch { /* already closed */ }
+      this.#dropSocket(socket, 'The browser extension stopped responding.');
+    }, this.heartbeatTimeoutMs);
+    this.#heartbeatTimer.unref?.();
   }
 
   status() {
@@ -97,6 +114,8 @@ export class BridgeBroker extends EventEmitter {
 
   #dropSocket(socket, reason) {
     if (this.#socket !== socket) return;
+    if (this.#heartbeatTimer) clearTimeout(this.#heartbeatTimer);
+    this.#heartbeatTimer = null;
     this.#socket = null;
     this.#attachedTabs = [];
     for (const [id, pending] of this.#pending) {

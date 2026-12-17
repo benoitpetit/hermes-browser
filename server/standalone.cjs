@@ -40489,9 +40489,11 @@ var BridgeBroker = class extends import_node_events.EventEmitter {
   #socket = null;
   #pending = /* @__PURE__ */ new Map();
   #attachedTabs = [];
-  constructor({ defaultTimeoutMs = 15e3 } = {}) {
+  #heartbeatTimer = null;
+  constructor({ defaultTimeoutMs = 15e3, heartbeatTimeoutMs = 45e3 } = {}) {
     super();
     this.defaultTimeoutMs = defaultTimeoutMs;
+    this.heartbeatTimeoutMs = heartbeatTimeoutMs;
   }
   connect(socket) {
     if (this.#socket && this.#socket !== socket) {
@@ -40502,11 +40504,28 @@ var BridgeBroker = class extends import_node_events.EventEmitter {
       this.#dropSocket(this.#socket, "The browser extension disconnected.");
     }
     this.#socket = socket;
-    socket.on("message", (raw) => this.#onMessage(raw));
+    socket.on("message", (raw) => {
+      this.#armHeartbeat(socket);
+      this.#onMessage(raw);
+    });
     socket.on("close", () => this.#dropSocket(socket, "The browser extension disconnected."));
     socket.on("error", () => this.#dropSocket(socket, "The browser extension connection failed."));
+    this.#armHeartbeat(socket);
     this.emit("status", this.status());
     return true;
+  }
+  #armHeartbeat(socket) {
+    if (this.#heartbeatTimer) clearTimeout(this.#heartbeatTimer);
+    if (!this.heartbeatTimeoutMs || this.heartbeatTimeoutMs <= 0) return;
+    this.#heartbeatTimer = setTimeout(() => {
+      if (this.#socket !== socket) return;
+      try {
+        socket.close(1013, "Browser extension heartbeat timed out.");
+      } catch {
+      }
+      this.#dropSocket(socket, "The browser extension stopped responding.");
+    }, this.heartbeatTimeoutMs);
+    this.#heartbeatTimer.unref?.();
   }
   status() {
     return {
@@ -40563,6 +40582,8 @@ var BridgeBroker = class extends import_node_events.EventEmitter {
   }
   #dropSocket(socket, reason) {
     if (this.#socket !== socket) return;
+    if (this.#heartbeatTimer) clearTimeout(this.#heartbeatTimer);
+    this.#heartbeatTimer = null;
     this.#socket = null;
     this.#attachedTabs = [];
     for (const [id, pending] of this.#pending) {
@@ -42518,7 +42539,11 @@ async function start() {
         "cache-control": "no-store",
         "access-control-allow-origin": "*"
       });
-      response.end(JSON.stringify({ ok: true, service: "hermes-browser" }));
+      response.end(JSON.stringify({
+        ok: true,
+        service: "hermes-browser",
+        connected: broker.status().connected
+      }));
       return;
     }
     response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });

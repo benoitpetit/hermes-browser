@@ -40,7 +40,7 @@ These tools require the `bookmarks`/`history` permissions and, for PDF/downloads
 
 ## Headless / non-visual use
 
-The plugin controls an existing Chrome instance; it does not install or launch Chrome. Start Chrome manually with `--headless=new --load-extension=<extension>` and a paired profile/bridge, then use the same tools. `node scripts/capture-real-site.mjs --headless --url <url> --out <dir>` captures a real site headlessly. There is no generic `browser_launch` MCP tool. Headless window focus may be a no-op; verify with readbacks, not just a screenshot. Do not use `--no-sandbox`; if a leftover Chrome process was started with it, kill that process and relaunch normally.
+The plugin controls an existing Chrome instance; it does not install or launch Chrome. Start Chrome manually with `--headless=new --load-extension=<extension>` and a paired profile/bridge, then use the same tools. A headless launcher CLI is available: `node scripts/launch-chrome.mjs --headless --profile <dir> --debug-port 9222 --url <url>`; it stays alive, owns Chrome, and cleans a temporary profile. `node scripts/capture-real-site.mjs --headless --url <url> --out <dir>` captures a real site headlessly. There is no generic `browser_launch` MCP tool. Headless window focus may be a no-op; verify with readbacks, not just a screenshot. Do not use `--no-sandbox`; if a leftover Chrome process was started with it, kill that process and relaunch normally.
 
 ## Polling watcher and workflow
 

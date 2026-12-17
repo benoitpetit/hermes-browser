@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
+import { launchChrome } from './chrome-launch.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const extensionDir = path.join(root, 'extension');
@@ -446,49 +447,20 @@ async function waitForBridge() {
   throw new Error(`Bridge did not become ready (${lastError}).\n${serverStderr.slice(-3000)}`);
 }
 
-const chrome = spawn(chromePath, [
-  `--user-data-dir=${profileDir}`,
-  `--load-extension=${tempExtensionDir}`,
-  '--remote-debugging-port=9222',
-  '--no-first-run',
-  '--no-default-browser-check',
-  '--disable-dev-shm-usage',
-  ...(headless ? ['--headless=new'] : []),
-  `http://127.0.0.1:${sitePort}/live.html`,
-], {
-  cwd: temp,
-  stdio: ['ignore', 'pipe', 'pipe'],
-  detached: true,
-});
-
 let chromeLog = '';
-chrome.stdout.setEncoding('utf8');
-chrome.stderr.setEncoding('utf8');
-chrome.stdout.on('data', (chunk) => {
-  chromeLog += chunk;
+const launched = await launchChrome({
+  chromePath,
+  profile: profileDir,
+  extension: tempExtensionDir,
+  debugPort,
+  headless,
+  url: `http://127.0.0.1:${sitePort}/live.html`,
+  onLog: (chunk) => {
+    chromeLog += chunk;
+  },
 });
-chrome.stderr.on('data', (chunk) => {
-  chromeLog += chunk;
-});
-
-async function waitForDevTools() {
-  const deadline = Date.now() + 20000;
-  let lastError = 'unknown';
-  while (Date.now() < deadline) {
-    if (chrome.exitCode !== null) {
-      throw new Error(`Chromium exited before DevTools was ready (${chrome.exitCode}).\n${chromeLog.slice(-4000)}`);
-    }
-    try {
-      const response = await fetch(`http://127.0.0.1:${debugPort}/json/version`);
-      if (response.ok) return;
-      lastError = `HTTP ${response.status}`;
-    } catch (error) {
-      lastError = error.message;
-    }
-    await sleep(250);
-  }
-  throw new Error(`Chromium DevTools did not start (${lastError}).\n${chromeLog.slice(-4000)}`);
-}
+const chrome = launched.child;
+await launched.waitForDevTools();
 
 function connectCdp(webSocketUrl) {
   return new Promise((resolve, reject) => {
@@ -664,7 +636,7 @@ async function main() {
   });
   server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
 
-  await waitForDevTools();
+  await launched.waitForDevTools();
   const optionsTarget = await openOptionsPage();
   const cdp = await connectCdp(optionsTarget.webSocketDebuggerUrl);
   await cdp.send('Runtime.enable');

@@ -29,7 +29,11 @@ const httpServer = createServer((request, response) => {
       'cache-control': 'no-store',
       'access-control-allow-origin': '*',
     });
-    response.end(JSON.stringify({ ok: true, service: 'hermes-browser' }));
+    response.end(JSON.stringify({
+      ok: true,
+      service: 'hermes-browser',
+      connected: broker.status().connected,
+    }));
     return;
   }
   response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });

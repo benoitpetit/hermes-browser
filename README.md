@@ -150,7 +150,7 @@ Typing into password, one-time-code, and financial-data fields is disabled by de
 
 ### Headless and tab organization
 
-The plugin controls an existing Chrome instance; it does not install or launch Chrome by itself. A non-visual/headless run is possible by starting Chrome with `--headless=new --load-extension=<extension>` and a paired profile/bridge; the same MCP tools then control the tabs. `node scripts/capture-real-site.mjs --headless --url <url> --out <dir>` captures a real site headlessly. There is no generic `browser_launch` MCP tool yet, and headless window activation/focus may be a no-op; use `browser_tabs_focus` only when the target window exists. Do not add `--no-sandbox` to satisfy headless mode.
+The plugin controls an existing Chrome instance; it does not install or launch Chrome by itself. A non-visual/headless run is possible by starting Chrome with `--headless=new --load-extension=<extension>` and a paired profile/bridge; the same MCP tools then control the tabs. A headless launcher CLI is available: `node scripts/launch-chrome.mjs --headless --profile <dir> --debug-port 9222 --url <url>`; it stays alive, owns Chrome, and cleans a temporary profile. `node scripts/capture-real-site.mjs --headless --url <url> --out <dir>` captures a real site headlessly. There is no generic `browser_launch` MCP tool yet, and headless window activation/focus may be a no-op; use `browser_tabs_focus` only when the target window exists. Do not add `--no-sandbox` to satisfy headless mode.
 
 Tab organization includes pin/unpin, duplicate, move (window/index, `-1` appends), close-many, and colored tab groups. Saved tab groups are not exposed yet.
 

@@ -97,7 +97,10 @@ const browserControlTools = expectedTools.filter((name) => !name.startsWith('bro
 check('page control tools are registered', browserControlTools.length >= 30, `${browserControlTools.length} tools`);
 check('network/console/capture tools are registered', ['browser_network_list', 'browser_network_get', 'browser_console', 'browser_capture_case', 'browser_downloads'].every((name) => tools.has(name)));
 
-check('headless live e2e is wired', liveE2e.includes("process.argv.includes('--headless')") && liveE2e.includes('--headless=new'));
+const launcherSource = await read('scripts/launch-chrome.mjs');
+const launcherModule = await read('scripts/chrome-launch.mjs');
+const headlessWired = liveE2e.includes("process.argv.includes('--headless')") && liveE2e.includes('chrome-launch.mjs') && launcherModule.includes('--headless=new') && captureReal.includes("arg === '--headless'");
+check('headless live e2e is wired', headlessWired);
 check('headless real-site capture is wired', captureReal.includes("arg === '--headless'") && captureReal.includes('--headless=new'));
 check('e2e and real-site capture do not use --no-sandbox', !liveE2e.includes("'--no-sandbox'") && !liveE2e.includes('"--no-sandbox"') && !captureReal.includes("'--no-sandbox'") && !captureReal.includes('"--no-sandbox"'));
 
@@ -115,11 +118,10 @@ if (unusedPermissions.length) {
 check('extension has broad host access and debugger permission', manifest.permissions?.includes('debugger') && manifest.host_permissions?.includes('<all_urls>'));
 
 const exposedAutomation = expectedTools.filter((name) => /batch|workflow|schedule|replay|record|profiler|trace|intercept|route|mock|watch/i.test(name));
-check('bounded batch, polling watcher, and sequential workflow are exposed; no scheduler/recorder/replay/profiler/interception tool', exposedAutomation.length === 6 && exposedAutomation.every((name) => ['browser_batch', 'browser_watch_start', 'browser_watch_stop', 'browser_watch_events', 'browser_watch_status', 'browser_workflow'].includes(name)));
+check('bounded batch, polling watcher, and sequential workflow are exposed', exposedAutomation.length === 6 && exposedAutomation.every((name) => ['browser_batch', 'browser_watch_start', 'browser_watch_stop', 'browser_watch_events', 'browser_watch_status', 'browser_workflow'].includes(name)));
 check('watcher is polling, not a CDP event stream', toolsSource.includes('browser_watch_start') && toolsSource.includes('polling') && toolsSource.includes('CDP event stream'));
 check('batch is bounded to 20 ordered steps on one tab', toolsSource.includes("z.array(batchStep).min(1).max(20)") && toolsSource.includes("one tab"));
 check('workflow is a manual one-shot runner, not a scheduler/recorder/replay', toolsSource.includes('browser_workflow') && toolsSource.includes('not a scheduler, recorder, or replay engine'));
-check('no scheduler/recorder/replay/profiler/interception tool', !expectedTools.some((name) => /schedule|replay|record|profiler|trace|intercept|route|mock/i.test(name)));
 
 const missingAutomation = [
   'Continuous CDP event-stream capture',
@@ -132,13 +134,20 @@ const missingAutomation = [
 ].filter((item) => !exposedAutomation.some((name) => item.toLowerCase().includes(name.split(' ')[0].toLowerCase())));
 if (missingAutomation.length) warn('known gaps', missingAutomation.join('; '));
 
-const headlessStatus = liveE2e.includes('--headless=new') && captureReal.includes('--headless=new')
-  ? 'Headless launch is wired for the live e2e and real-site capture; the plugin still requires a launcher to start Chrome with the extension and bridge. There is no generic browser_launch MCP tool yet.'
+const headlessStatus = headlessWired
+  ? 'Headless launch is wired for the live e2e and real-site capture; the headless launcher CLI is wired through scripts/launch-chrome.mjs and the live e2e uses it. There is no generic browser_launch MCP tool yet.'
   : 'Headless launch is not fully wired.';
 check('headless status is accurate', headlessStatus.startsWith('Headless launch is wired'));
+check('headless launcher CLI is wired', launcherSource.includes('launchChrome') && launcherModule.includes('buildChromeArgs') && liveE2e.includes('chrome-launch.mjs'));
 
 const e2eUncovered = expectedTools.filter((name) => !e2eNames.includes(name));
-if (e2eUncovered.length) warn('not exercised by live e2e', e2eUncovered.join(', '));
+const osGuiExceptionTools = new Set(['browser_downloads_show']);
+const osGuiUncovered = e2eUncovered.filter((name) => osGuiExceptionTools.has(name));
+const nonGuiUncovered = e2eUncovered.filter((name) => !osGuiExceptionTools.has(name));
+check('non-GUI tools are live-covered', nonGuiUncovered.length === 0, nonGuiUncovered.join(', '));
+if (osGuiUncovered.length) warn('intentional OS GUI exception', `${osGuiUncovered.join(', ')} opens an OS GUI and is intentionally not exercised by the automated live E2E.`);
+check('token rotation uses a token file in live E2E', liveE2e.includes('HERMES_BROWSER_TOKEN_FILE') && liveE2e.includes('browser_rotate_token'));
+check('live E2E avoids OS GUI side effects', !liveE2e.includes("callTool('browser_downloads_show'"));
 
 const pairSource = await read('scripts/pair-bridge.mjs');
 const setupSource = await read('scripts/setup-bridge.mjs');
@@ -154,6 +163,12 @@ const result = {
   tools: expectedTools.length,
   e2eReferenced: e2eNames.length,
   e2eUncovered,
+  osGuiExceptions: osGuiUncovered,
+  nonGuiUncovered,
+  liveE2eNoGuiSideEffects: !liveE2e.includes("callTool('browser_downloads_show'"),
+  tokenRotation: {
+    tokenFile: liveE2e.includes('HERMES_BROWSER_TOKEN_FILE') && liveE2e.includes('browser_rotate_token'),
+  },
   hardFailures,
   warnings,
   checks: checks.map((entry) => ({ name: entry.name, ok: entry.ok, detail: entry.detail })),
@@ -213,7 +228,7 @@ if (json) {
   console.log('  Capture + REA: index/runner/report are integrated; capture is point-in-time, bounded, redacted by default, with opt-in bodies/source maps.');
   console.log('');
   console.log('Integration gaps / next steps');
-  console.log('  Missing high-value capabilities: generic headless launch tool, recorder/scheduler, runtime profiling, network interception/mocking, service worker/storage quotas/caches, automatic extension installation/updates.');
+  console.log('  Missing high-value capabilities: generic browser_launch MCP tool, recorder/scheduler, runtime profiling, network interception/mocking, service worker/storage quotas/caches, automatic extension installation/updates.');
   console.log('');
   console.log('Security');
   console.log(`  Permissions used: ${['debugger', 'downloads', 'tabs', 'tabGroups', 'storage', 'alarms', 'bookmarks', 'history'].filter((permission) => background.includes(`chrome.${permission}.`)).join(', ')}.`);
