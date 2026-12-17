@@ -143,6 +143,8 @@ Run `node scripts/capture-rea.mjs <capture-dir> --out rea-index.json` (or `npm r
 
 To execute the REA pass, run `node scripts/capture-rea-run.mjs <capture-dir> --out-dir <rea-dir> --run` (or `npm run capture-rea-run -- ...`). It creates the index, runs `analyze-javascript-application` on `scripts/` and `inspect-web-network-capture` on `network.har`, and writes evidence plus `summary.json`; the default dry run only prints the plan. Set `REA_CLI` to override the pinned `npx -y rea-agents@6.7.0` command. Evidence can be large and may contain source, so keep it local and sensitive; use `--force` to replace a non-empty output directory.
 
+To build a consolidated report from that output, run `node scripts/capture-rea-report.mjs <rea-dir> --out report.json` (or `npm run capture-rea-report -- ...`). It projects summary views for the app and network evidence with `inspect-analysis-view`, writes `app-summary.json`/`network-summary.json` and `report.json`, and reports `partial` if a view fails. The report contains summary evidence and metadata, not raw source, but still keep it local.
+
 ## Security and privacy
 
 - The extension has broad access to regular web pages (`<all_urls>`) to provide agent-driven control across tabs. File URLs need a separate Chrome user grant.
