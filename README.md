@@ -104,7 +104,9 @@ Tab organization now includes pin/unpin, duplicate, move (window/index, `-1` app
 
 `browser_windows_list` / `browser_windows_open` / `browser_windows_focus` / `browser_windows_close` manage Chrome windows; `browser_bookmarks_list` / `browser_bookmarks_create` / `browser_bookmarks_remove` manage bookmarks and folders; and `browser_history_list` / `browser_history_delete` read and delete history. Bookmarks and history require the `bookmarks` and `history` permissions; window closing and history deletion are destructive. The bookmark tree is flattened with parent IDs, and history results are capped by `maxResults`.
 
-Current limits: capture is point-in-time, and the watcher is bounded polling, not a CDP event stream; `browser_workflow` is a manual one-shot runner, not a scheduler/recorder/replay; there is no runtime profiler/tracing or network interception/routing/mocking; service worker/storage quotas/caches and automatic extension installation/updates are not exposed. Permissions, device metrics/network conditions, cookies, windows, bookmarks, and history are exposed; browser-level permission changes require `--remote-debugging-port=9222`, and cookie clearing is profile-wide.
+PDF export (`browser_pdf`) uses `Page.printToPDF` and writes a local PDF to `output_dir` (default: a temp directory), returning the path and byte count. `browser_downloads_cancel` cancels an active download, `browser_downloads_show` reveals it in the OS file manager, and `browser_downloads_clear` clears all download history (destructive; `all: true`). Download ids are exposed by `browser_downloads`.
+
+Current limits: capture is point-in-time, and the watcher is bounded polling, not a CDP event stream; `browser_workflow` is a manual one-shot runner, not a scheduler/recorder/replay; there is no runtime profiler/tracing or network interception/routing/mocking; service worker/storage quotas/caches and automatic extension installation/updates are not exposed. Permissions, device metrics/network conditions, cookies, windows, bookmarks, history, PDF export, and download actions are exposed; browser-level permission changes require `--remote-debugging-port=9222`, and cookie clearing is profile-wide.
 
 ## MCP tools
 
@@ -182,6 +184,10 @@ Current limits: capture is point-in-time, and the watcher is bounded polling, no
 | `browser_bookmarks_remove` | Remove a bookmark or folder; `recursive` removes a folder and children (destructive). |
 | `browser_history_list` | List browsing history, optionally filtered by text/time range and bounded by `max_results`. |
 | `browser_history_delete` | Delete visits for one URL or a time range (destructive). |
+| `browser_pdf` | Render an attached tab to a local PDF and write it to `output_dir` (default temp); returns path and bytes. |
+| `browser_downloads_cancel` | Cancel an active download by id; completed downloads cannot be cancelled. |
+| `browser_downloads_show` | Show a download in the operating system file manager. |
+| `browser_downloads_clear` | Clear all download history (destructive; requires `all: true`). |
 
 ### Capture an evidence bundle
 

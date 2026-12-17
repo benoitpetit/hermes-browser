@@ -846,6 +846,18 @@ async function handleRequest(message) {
       url: redactUrl(String(item.finalUrl || item.url || '')).slice(0, 2000),
     }));
   }
+  if (method === 'browser.downloads_cancel') {
+    const cancelled = await chrome.downloads.cancel(Number(params.download_id));
+    return { download_id: params.download_id, cancelled: Boolean(cancelled) };
+  }
+  if (method === 'browser.downloads_show') {
+    await chrome.downloads.show(Number(params.download_id));
+    return { download_id: params.download_id, shown: true };
+  }
+  if (method === 'browser.downloads_clear') {
+    const removed = await chrome.downloads.erase({});
+    return { removed };
+  }
 
   if (method === 'browser.select') {
     if (typeof params.ref === 'string') {
@@ -874,6 +886,20 @@ async function handleRequest(message) {
       await saveAttachedTabs();
       await broadcastAttachedTabs();
       return { tab_id: tabId, activated: true };
+    }
+    case 'browser.pdf': {
+      const result = await chrome.debugger.sendCommand({ tabId }, 'Page.printToPDF', {
+        print_background: Boolean(params.print_background ?? true),
+        scale: Number(params.scale ?? 1),
+        ...(params.page_range ? { page_range: params.page_range } : {}),
+        ...(params.margin_top != null ? { margin_top: Number(params.margin_top) } : {}),
+        ...(params.margin_bottom != null ? { margin_bottom: Number(params.margin_bottom) } : {}),
+        ...(params.margin_left != null ? { margin_left: Number(params.margin_left) } : {}),
+        ...(params.margin_right != null ? { margin_right: Number(params.margin_right) } : {}),
+        ...(params.paper_width != null ? { paper_width: Number(params.paper_width) } : {}),
+        ...(params.paper_height != null ? { paper_height: Number(params.paper_height) } : {}),
+      });
+      return { base64: result.data, tab_id: tabId };
     }
     case 'browser.snapshot':
       return pageSnapshot(tabId, params.full === true, params.frame_id ?? null, params.max_chars ?? 0);

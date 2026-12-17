@@ -42348,6 +42348,55 @@ function createBrowserTools(broker, options = {}) {
     }),
     handler: async (args) => broker.request("browser.history_delete", args)
   });
+  tools.set("browser_pdf", {
+    description: "Renders an attached tab to a local PDF via Page.printToPDF and writes it to output_dir (default: a temp directory). Returns the file path and byte count. This writes a file; confirm with the user if the output directory is sensitive.",
+    annotations: browserAction,
+    inputSchema: external_exports.object({
+      tab_id: external_exports.number().int().positive(),
+      output_dir: external_exports.string().min(1).max(2e3).optional(),
+      print_background: external_exports.boolean().optional().default(true),
+      scale: external_exports.number().min(0.1).max(3).optional().default(1),
+      page_range: external_exports.string().max(200).optional(),
+      margin_top: external_exports.number().min(0).max(1).optional(),
+      margin_bottom: external_exports.number().min(0).max(1).optional(),
+      margin_left: external_exports.number().min(0).max(1).optional(),
+      margin_right: external_exports.number().min(0).max(1).optional(),
+      paper_width: external_exports.number().min(0.1).max(20).optional(),
+      paper_height: external_exports.number().min(0.1).max(20).optional()
+    }),
+    handler: async (args) => {
+      const response = await broker.request("browser.pdf", args);
+      if (!response?.base64) throw new Error("browser.pdf returned no PDF data.");
+      const fs = await import("node:fs/promises");
+      const os = await import("node:os");
+      const path7 = await import("node:path");
+      const { randomUUID: randomUUID2 } = await import("node:crypto");
+      const dir = args.output_dir ?? os.tmpdir();
+      await fs.mkdir(dir, { recursive: true });
+      const file2 = path7.join(dir, `hermes-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}-${randomUUID2().slice(0, 8)}.pdf`);
+      const buffer = Buffer.from(response.base64, "base64");
+      await fs.writeFile(file2, buffer);
+      return { path: file2, bytes: buffer.byteLength, tab_id: response.tab_id ?? args.tab_id };
+    }
+  });
+  tools.set("browser_downloads_cancel", {
+    description: "Cancels an active download by id. Completed downloads cannot be cancelled.",
+    annotations: browserAction,
+    inputSchema: external_exports.object({ download_id: external_exports.string().min(1).max(255) }),
+    handler: async ({ download_id }) => broker.request("browser.downloads_cancel", { download_id })
+  });
+  tools.set("browser_downloads_show", {
+    description: "Shows a download in the operating system file manager.",
+    annotations: browserAction,
+    inputSchema: external_exports.object({ download_id: external_exports.string().min(1).max(255) }),
+    handler: async ({ download_id }) => broker.request("browser.downloads_show", { download_id })
+  });
+  tools.set("browser_downloads_clear", {
+    description: "Clears all download history. This is destructive; requires all: true and user confirmation.",
+    annotations: destructiveAction,
+    inputSchema: external_exports.object({ all: external_exports.literal(true) }),
+    handler: async ({ all }) => broker.request("browser.downloads_clear", { all })
+  });
   return tools;
 }
 

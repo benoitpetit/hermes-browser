@@ -706,5 +706,58 @@ export function createBrowserTools(broker, options = {}) {
     handler: async (args) => broker.request('browser.history_delete', args),
   });
 
+  tools.set('browser_pdf', {
+    description: 'Renders an attached tab to a local PDF via Page.printToPDF and writes it to output_dir (default: a temp directory). Returns the file path and byte count. This writes a file; confirm with the user if the output directory is sensitive.',
+    annotations: browserAction,
+    inputSchema: z.object({
+      tab_id: z.number().int().positive(),
+      output_dir: z.string().min(1).max(2000).optional(),
+      print_background: z.boolean().optional().default(true),
+      scale: z.number().min(0.1).max(3).optional().default(1),
+      page_range: z.string().max(200).optional(),
+      margin_top: z.number().min(0).max(1).optional(),
+      margin_bottom: z.number().min(0).max(1).optional(),
+      margin_left: z.number().min(0).max(1).optional(),
+      margin_right: z.number().min(0).max(1).optional(),
+      paper_width: z.number().min(0.1).max(20).optional(),
+      paper_height: z.number().min(0.1).max(20).optional(),
+    }),
+    handler: async (args) => {
+      const response = await broker.request('browser.pdf', args);
+      if (!response?.base64) throw new Error('browser.pdf returned no PDF data.');
+      const fs = await import('node:fs/promises');
+      const os = await import('node:os');
+      const path = await import('node:path');
+      const { randomUUID } = await import('node:crypto');
+      const dir = args.output_dir ?? os.tmpdir();
+      await fs.mkdir(dir, { recursive: true });
+      const file = path.join(dir, `hermes-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}.pdf`);
+      const buffer = Buffer.from(response.base64, 'base64');
+      await fs.writeFile(file, buffer);
+      return { path: file, bytes: buffer.byteLength, tab_id: response.tab_id ?? args.tab_id };
+    },
+  });
+
+  tools.set('browser_downloads_cancel', {
+    description: 'Cancels an active download by id. Completed downloads cannot be cancelled.',
+    annotations: browserAction,
+    inputSchema: z.object({ download_id: z.string().min(1).max(255) }),
+    handler: async ({ download_id }) => broker.request('browser.downloads_cancel', { download_id }),
+  });
+
+  tools.set('browser_downloads_show', {
+    description: 'Shows a download in the operating system file manager.',
+    annotations: browserAction,
+    inputSchema: z.object({ download_id: z.string().min(1).max(255) }),
+    handler: async ({ download_id }) => broker.request('browser.downloads_show', { download_id }),
+  });
+
+  tools.set('browser_downloads_clear', {
+    description: 'Clears all download history. This is destructive; requires all: true and user confirmation.',
+    annotations: destructiveAction,
+    inputSchema: z.object({ all: z.literal(true) }),
+    handler: async ({ all }) => broker.request('browser.downloads_clear', { all }),
+  });
+
   return tools;
 }

@@ -20,6 +20,7 @@ const expectedTools = [
   'browser_windows_list', 'browser_windows_open', 'browser_windows_focus', 'browser_windows_close',
   'browser_bookmarks_list', 'browser_bookmarks_create', 'browser_bookmarks_remove',
   'browser_history_list', 'browser_history_delete',
+  'browser_pdf', 'browser_downloads_cancel', 'browser_downloads_show', 'browser_downloads_clear',
 ];
 
 const hardFailures = [];
@@ -51,7 +52,7 @@ const tools = createBrowserTools(broker, {
   detectExtension: () => ({ detected: false, profiles: [], rootsScanned: 0, note: 'not checked' }),
 });
 
-check('tool registry exposes the expected 72 tools', tools.size === expectedTools.length, `found ${tools.size}`);
+check('tool registry exposes the expected 76 tools', tools.size === expectedTools.length, `found ${tools.size}`);
 check('tool names are exact and ordered', JSON.stringify([...tools.keys()]) === JSON.stringify(expectedTools));
 
 for (const name of expectedTools) {
@@ -189,7 +190,7 @@ if (json) {
   console.log('Browser control');
   console.log('  Tabs: list/select/open/focus/close/group/ungroup; pin/unpin/duplicate/move/close-many; colored groups.');
   console.log('  Pages: snapshot/find/evaluate/accessibility, click/hover/drag/fill/form/upload/select/check/type/press/scroll/wait/screenshot/dialog.');
-  console.log('  Evidence: network metadata/bodies, console, downloads metadata, bounded point-in-time capture, polling watcher.');
+  console.log('  Evidence: network metadata/bodies, console, downloads metadata/cancel/clear, PDF export, bounded point-in-time capture, polling watcher.');
   console.log('  Watcher: bounded polling for DOM/network/console/screenshots; not a CDP event stream.');
   console.log('');
   console.log('Headless / non-visual');

@@ -1039,6 +1039,13 @@ async function main() {
   const downloadBytes = downloadEntry.total_bytes ?? downloadEntry.received_bytes ?? downloadEntry.bytesReceived;
   assert.ok(typeof downloadBytes === 'number', 'The download entry does not expose byte counts.');
   console.log('PASS browser_downloads listed the /download.txt download');
+  const cancelled = await callTool('browser_downloads_cancel', { download_id: String(downloadEntry.id) });
+  assert.equal(cancelled.download_id, String(downloadEntry.id), 'browser_downloads_cancel did not echo the download id.');
+  const cleared = await callTool('browser_downloads_clear', { all: true });
+  assert.ok(cleared.removed >= 1, 'browser_downloads_clear did not remove the test download.');
+  const downloadsAfter = await callTool('browser_downloads', { limit: 20 });
+  assert.equal(downloadsAfter.length, 0, 'browser_downloads_clear left download history.');
+  console.log('PASS browser_downloads_cancel/clear manage download history');
 
   await callTool('browser_scroll_to', { ref: runtimeRefs.ref('post-btn') });
   await callTool('browser_click', { ref: runtimeRefs.ref('post-btn') });
@@ -1204,6 +1211,13 @@ async function main() {
   assert.equal(batch?.failed, undefined, `browser_batch failed a step: ${JSON.stringify(batch?.failed)}`);
   assert.equal(batch?.completed, 5, 'browser_batch did not complete all steps.');
   console.log('PASS browser_batch executed 5 ordered steps against the live tab');
+
+  const pdfDir = path.join(temp, 'pdf');
+  const pdf = await callTool('browser_pdf', { tab_id: comprehensiveBatchTab.id, output_dir: pdfDir, print_background: true });
+  assert.ok(pdf.path && pdf.bytes > 1000, 'browser_pdf did not write a PDF.');
+  const pdfBytes = await readFile(pdf.path);
+  assert.ok(pdfBytes.subarray(0, 5).toString() === '%PDF-', 'browser_pdf did not write a PDF file.');
+  console.log('PASS browser_pdf rendered a local PDF for the comprehensive tab');
 
   const captureDir = path.join(temp, 'capture-case');
   const capture = await callTool('browser_capture_case', {
