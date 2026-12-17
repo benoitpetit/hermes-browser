@@ -61,12 +61,12 @@ writeFileSync(path.join(siteDir, 'upload.html'), `<!doctype html>
 <head><meta charset="utf-8"><title>Hermes upload test</title></head>
 <body>
 <h1>Upload test</h1>
-<label>Upload <input id="upload" type="file"></label>
+<label>Upload <input id="upload" type="file" multiple></label>
 <div id="upload-result">no file</div>
 <script>
   document.getElementById('upload').addEventListener('change', (event) => {
-    const file = event.target.files?.[0];
-    document.getElementById('upload-result').textContent = file ? \${file.name}:\${file.size} : 'no file';
+    const files = Array.from(event.target.files ?? []);
+    document.getElementById('upload-result').textContent = files.map((file) => \`\${file.name}:\${file.size}\`).join(',') || 'no file';
   });
 </script>
 </body>
@@ -75,6 +75,8 @@ writeFileSync(path.join(siteDir, 'upload.html'), `<!doctype html>
 
 const uploadFile = path.join(temp, 'fixture-upload.txt');
 writeFileSync(uploadFile, 'fixture upload content\n');
+const uploadFile2 = path.join(temp, 'fixture-upload-2.txt');
+writeFileSync(uploadFile2, 'second fixture upload\n');
 
 writeFileSync(path.join(siteDir, 'page2.html'), `<!doctype html>
 <html lang="fr">
@@ -726,13 +728,15 @@ async function main() {
       (candidate) => candidate.label === 'Upload' || candidate.attributes?.id === 'upload' || candidate.id === 'upload',
     )?.ref;
     assert.ok(uploadRef, 'No file input ref found on the upload page.');
-    const uploadResult = await callTool('browser_upload', { ref: uploadRef, files: [uploadFile] });
-      assert.equal(uploadResult.uploaded, 1, 'The upload tool did not report one uploaded file.');
-      assert.equal(uploadResult.files?.[0]?.name, 'fixture-upload.txt', 'The upload tool did not report the fixture file name.');
-      assert.equal(
-        uploadResult.files?.[0]?.size,
-        Buffer.byteLength('fixture upload content\n'),
-        'The upload tool did not report the fixture file size.',
+    const uploadResult = await callTool('browser_upload', { ref: uploadRef, files: [uploadFile, uploadFile2] });
+      assert.equal(uploadResult.uploaded, 2, 'The upload tool did not report two uploaded files.');
+      assert.deepEqual(
+        uploadResult.files?.map((file) => ({ name: file.name, size: file.size })),
+        [
+          { name: 'fixture-upload.txt', size: Buffer.byteLength('fixture upload content\n') },
+          { name: 'fixture-upload-2.txt', size: Buffer.byteLength('second fixture upload\n') },
+        ],
+        'The upload tool did not report both fixture files.',
       );
       const uploadFilesEvaluation = await callTool('browser_evaluate', {
         script: "Array.from(document.getElementById('upload').files).map((file) => ({ name: file.name, size: file.size }))",
@@ -740,10 +744,13 @@ async function main() {
       const uploadedFiles = uploadFilesEvaluation?.result ?? uploadFilesEvaluation;
       assert.deepEqual(
         uploadedFiles,
-        [{ name: 'fixture-upload.txt', size: Buffer.byteLength('fixture upload content\n') }],
-        'The file input did not retain the uploaded fixture file.',
+        [
+          { name: 'fixture-upload.txt', size: Buffer.byteLength('fixture upload content\n') },
+          { name: 'fixture-upload-2.txt', size: Buffer.byteLength('second fixture upload\n') },
+        ],
+        'The file input did not retain both uploaded fixture files.',
       );
-      console.log('PASS browser_upload set the local file on the input');
+      console.log('PASS browser_upload set two local files on the input');
 
   await callTool('browser_navigate', { url: `http://127.0.0.1:${sitePort}/comprehensive.html` });
   const comprehensiveSnapshot = await callTool('browser_snapshot', {});
@@ -886,6 +893,17 @@ async function main() {
   assert.ok(topY < 5, 'browser_scroll_to did not return to the top.');
   console.log('PASS browser_scroll_to brought the target into view');
 
+  await callTool('browser_scroll_to', { ref: refForComprehensive('click-btn') });
+  const scrollYBefore = await evalValue('window.scrollY');
+  assert.ok(scrollYBefore < 5, 'The scroll test did not start from the top.');
+  await callTool('browser_scroll', { direction: 'down', amount: 500 });
+  const scrollYDown = await evalValue('window.scrollY');
+  assert.ok(scrollYDown > scrollYBefore, 'browser_scroll down did not move the page.');
+  await callTool('browser_scroll', { direction: 'up', amount: 500 });
+  const scrollYUp = await evalValue('window.scrollY');
+  assert.ok(scrollYUp < scrollYDown, 'browser_scroll up did not move the page back.');
+  console.log('PASS browser_scroll moved down/up from a known top position');
+
   await waitForText('lazy ready');
   const lazyWait = await callTool('browser_wait', { condition: 'element', selector: '#lazy', timeout_ms: 1000 });
   assert.equal(lazyWait.met, true, 'browser_wait did not detect #lazy.');
@@ -953,8 +971,9 @@ async function main() {
   const networkList = await callTool('browser_network_list', { url_contains: '/api/echo', limit: 20 });
   const echoRequest = networkList?.find((request) => String(request.url ?? '').includes('/api/echo'));
   assert.ok(echoRequest, `browser_network_list did not expose the POST /api/echo request: ${JSON.stringify(networkList).slice(0, 2000)}`);
-  const networkGet = await callTool('browser_network_get', { request_id: echoRequest.requestId ?? echoRequest.id, include_body: true, max_body_chars: 2000 });
+  const networkGet = await callTool('browser_network_get', { request_id: echoRequest.requestId ?? echoRequest.id, include_body: true, include_request_body: true, max_body_chars: 2000 });
   assert.ok(networkGet?.response_body ?? networkGet?.responseBody, 'browser_network_get did not return the response body.');
+  assert.match(String(networkGet?.request_body ?? ''), /hello.*hermes/, 'browser_network_get did not return the request body.');
   await callTool('browser_scroll_to', { ref: runtimeRefs.ref('console-btn') });
   await callTool('browser_click', { ref: runtimeRefs.ref('console-btn') });
   await callTool('browser_wait', { condition: 'text', text: 'logged', timeout_ms: 3000 });

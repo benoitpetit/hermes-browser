@@ -342,17 +342,32 @@ test('ensureTabForeground activates only an inactive tab and focuses its window'
   ]);
 });
 
-test('ensureTabForeground leaves an active tab alone', async () => {
+test('ensureTabForeground leaves an active tab alone when its window is focused', async () => {
   let calls = 0;
   const activated = await ensureTabForeground({
     tabId: 1,
     getTab: async () => ({ id: 1, active: true, windowId: 2 }),
     updateTab: async () => { calls += 1; },
     updateWindow: async () => { calls += 1; },
+    getWindow: async () => ({ id: 2, focused: true }),
     wait: async () => { calls += 1; },
   });
   assert.equal(activated, false);
   assert.equal(calls, 0);
+});
+
+test('ensureTabForeground focuses the window for an active tab when the window is unfocused', async () => {
+  const calls = [];
+  const activated = await ensureTabForeground({
+    tabId: 1,
+    getTab: async () => ({ id: 1, active: true, windowId: 2 }),
+    updateTab: async () => { calls.push(['tab']); },
+    updateWindow: async (id, props) => { calls.push(['window', id, props]); },
+    getWindow: async () => ({ id: 2, focused: false }),
+    wait: async () => { calls.push(['wait']); },
+  });
+  assert.equal(activated, true);
+  assert.deepEqual(calls, [['window', 2, { focused: true }], ['wait']]);
 });
 
 test('ensureTabForeground reports a missing tab', async () => {

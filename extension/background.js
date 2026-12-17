@@ -421,6 +421,7 @@ async function ensureInputFocus(tabId) {
     getTab: (id) => chrome.tabs.get(id),
     updateTab: (id, props) => chrome.tabs.update(id, props),
     updateWindow: (id, props) => chrome.windows.update(id, props),
+    getWindow: (id) => chrome.windows.get(id),
   });
 }
 
@@ -911,8 +912,7 @@ async function handleRequest(message) {
     case 'browser.scroll': {
       const amount = Math.min(10000, Math.max(100, Number(params.amount) || 800));
       const activated = await ensureInputFocus(tabId);
-      const viewport = await evaluate(tabId, '({ width: innerWidth, height: innerHeight })');
-      await chrome.debugger.sendCommand({ tabId }, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: Math.max(1, viewport.width / 2), y: Math.max(1, viewport.height / 2), deltaX: 0, deltaY: params.direction === 'up' ? -amount : amount });
+      await evaluate(tabId, `window.scrollBy(0, ${params.direction === 'up' ? -amount : amount})`);
       return { tab_id: tabId, scrolled: params.direction, amount, activated };
     }
     case 'browser.scroll_to': {

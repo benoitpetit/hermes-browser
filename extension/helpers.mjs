@@ -52,11 +52,22 @@ export async function ensureTabForeground(options) {
     getTab,
     updateTab,
     updateWindow,
+    getWindow,
     wait = () => new Promise((resolve) => setTimeout(resolve, 50)),
   } = options;
   const tab = await getTab(tabId);
   if (!tab) throw new Error(`Chrome tab ${tabId} no longer exists.`);
-  if (tab.active === true) return false;
+  if (tab.active === true) {
+    if (getWindow && Number.isInteger(tab.windowId)) {
+      const window = await getWindow(tab.windowId).catch(() => null);
+      if (window && window.focused === false) {
+        await updateWindow(tab.windowId, { focused: true });
+        await wait();
+        return true;
+      }
+    }
+    return false;
+  }
   await updateTab(tabId, { active: true });
   if (Number.isInteger(tab.windowId)) await updateWindow(tab.windowId, { focused: true });
   await wait();
