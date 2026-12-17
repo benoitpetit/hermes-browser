@@ -81,5 +81,6 @@ test('standalone and batch scroll actions share the visible page control collect
   const background = await readFile(new URL('../extension/background.js', import.meta.url), 'utf8');
   assert.match(background, /import \{ collectPage \} from '\.\/page-controls\.mjs';/);
   assert.match(background, /async function scrollControlIntoView\(tabId, target\)[\s\S]*collectPage\.toString\(\)[\s\S]*target\.frameId/);
-  assert.equal((background.match(/scrollControlIntoView\(tabId, target\)/g) ?? []).length, 3);
+  assert.equal((background.match(/scrollControlIntoView\(tabId, target\)/g) ?? []).length, 4);
+  assert.match(background, /async function fillControl\([\s\S]*?scrollControlIntoView\(tabId, target\)/);
 });

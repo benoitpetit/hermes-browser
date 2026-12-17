@@ -40699,6 +40699,53 @@ function readExistingToken(tokenFile) {
 var import_node_os3 = require("node:os");
 var import_node_path5 = __toESM(require("node:path"), 1);
 
+// src/browser-remote.mjs
+var DEFAULT_ENDPOINT = process.env.HERMES_BROWSER_REMOTE_DEBUG_URL ?? "http://127.0.0.1:9222";
+async function callBrowserCdp(method, params = {}, { timeoutMs = 1e4 } = {}) {
+  const endpoint = DEFAULT_ENDPOINT.replace(/\/+$/, "");
+  let url2;
+  try {
+    const response = await fetch(`${endpoint}/json/version`, { signal: AbortSignal.timeout(3e3) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const payload = await response.json();
+    if (typeof payload.webSocketDebuggerUrl !== "string") throw new Error("missing webSocketDebuggerUrl");
+    url2 = payload.webSocketDebuggerUrl;
+  } catch (error62) {
+    throw new Error(`browser-level CDP is unavailable; start Chrome with --remote-debugging-port=9222 (the e2e/real-site launchers do). ${error62 instanceof Error ? error62.message : String(error62)}`);
+  }
+  const socket = new import_websocket.default(url2);
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("browser-level CDP connect timeout")), timeoutMs);
+      socket.once("open", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+      socket.once("error", (error62) => {
+        clearTimeout(timer);
+        reject(new Error(`browser-level CDP connect failed: ${error62.message}`));
+      });
+    });
+    const id = 1;
+    const response = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("browser-level CDP response timeout")), timeoutMs);
+      const onMessage = (raw) => {
+        const message = JSON.parse(raw.toString());
+        if (message.id !== id) return;
+        clearTimeout(timer);
+        socket.off("message", onMessage);
+        if (message.error) reject(new Error(`${method} failed: ${message.error.message}`));
+        else resolve(message.result ?? {});
+      };
+      socket.on("message", onMessage);
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+    return response;
+  } finally {
+    socket.close();
+  }
+}
+
 // extension/helpers.mjs
 var SECRET_PARAMETER = /(?:pass(?:word)?|token|secret|api[-_]?key|authorization|cookie|session|auth|credential|otp|code)/i;
 var SENSITIVE_BODY_KEY = /(?:password|passphrase|secret|token|authorization|cookie|session|api[-_]?key|credential|otp|one[-_]?time[-_]?code|client[-_]?secret|credit[-_ ]?card|cc[-_ ]?number|card[-_ ]?number|cvv|cvc|security[-_ ]?code|(?:^|[^a-z])pin(?:[-_]?code|[-_]?number)?(?:$|[^a-z])|(?:^|[^a-z])auth(?:$|[^a-z]))/i;
@@ -42113,6 +42160,113 @@ function createBrowserTools(broker, options = {}) {
       continueOnError: continue_on_error,
       delayMs: delay_ms
     })
+  });
+  tools.set("browser_set_permission", {
+    description: "Grants, denies, or resets a browser permission for an origin using the browser-level CDP endpoint. Requires Chrome started with --remote-debugging-port=9222 (the e2e/real-site launchers do).",
+    annotations: browserAction,
+    inputSchema: {
+      origin: external_exports.string().url(),
+      permission: external_exports.enum(["accessibility-events", "audio-capture", "background-sync", "clipboard-readWrite", "display-capture", "geolocation", "idle-detection", "local-fonts", "midi", "midi-sync", "notifications", "payment-handler", "persistent-storage", "screen-wake-lock", "sensors", "usb", "video-capture", "web-app-manifest", "window-management"]),
+      setting: external_exports.enum(["grant", "deny", "prompt"]).default("grant")
+    },
+    handler: async ({ origin, permission, setting }) => {
+      const settingValue = setting === "grant" ? "granted" : setting === "deny" ? "denied" : "prompt";
+      const result = await callBrowserCdp("Browser.setPermission", { origin, permission: { name: permission }, setting: settingValue });
+      return { ok: true, origin, permission, setting, ...result ?? {} };
+    }
+  });
+  tools.set("browser_clear_permissions", {
+    description: "Clears all browser permissions (reset) or resets one permission to prompt using the browser-level CDP endpoint. Requires Chrome started with --remote-debugging-port=9222. This is destructive to permission state.",
+    annotations: destructiveAction,
+    inputSchema: {
+      origin: external_exports.string().url(),
+      permission: external_exports.string().max(80).optional()
+    },
+    handler: async ({ origin, permission }) => {
+      const result = permission ? await callBrowserCdp("Browser.setPermission", { origin, permission: { name: permission }, setting: "prompt" }) : await callBrowserCdp("Browser.resetPermissions", {});
+      return { ok: true, origin, permission: permission ?? null, cleared: true, ...result ?? {} };
+    }
+  });
+  tools.set("browser_emulate", {
+    description: "Overrides the page viewport, device scale, mobile/touch hints, and screen metrics. Use browser_clear_emulation to reset. Page data may be sensitive.",
+    annotations: browserAction,
+    inputSchema: external_exports.object({
+      ...base,
+      width: external_exports.number().int().min(1).max(1e4).optional(),
+      height: external_exports.number().int().min(1).max(1e4).optional(),
+      device_scale_factor: external_exports.number().min(0.1).max(8).optional(),
+      mobile: external_exports.boolean().optional(),
+      screen_width: external_exports.number().int().min(1).max(1e4).optional(),
+      screen_height: external_exports.number().int().min(1).max(1e4).optional(),
+      position: external_exports.object({ x: external_exports.number().optional(), y: external_exports.number().optional() }).optional(),
+      touch: external_exports.boolean().optional(),
+      max_touch_points: external_exports.number().int().min(1).max(20).optional()
+    }).refine((value) => value.width != null || value.height != null || value.device_scale_factor != null || value.mobile != null || value.screen_width != null || value.screen_height != null || value.touch != null, {
+      message: "Provide at least one emulation option."
+    }),
+    handler: async (args) => broker.request("browser.emulate", args)
+  });
+  tools.set("browser_clear_emulation", {
+    description: "Clears viewport/device metrics and touch emulation overrides for the tab.",
+    annotations: browserAction,
+    inputSchema: { ...base },
+    handler: async (args) => broker.request("browser.clear_emulation", args)
+  });
+  tools.set("browser_network_conditions", {
+    description: "Emulates offline mode, latency, and download/upload throughput for the tab. Use browser_clear_network_conditions to reset. Network metadata may be sensitive.",
+    annotations: browserAction,
+    inputSchema: {
+      ...base,
+      offline: external_exports.boolean().optional().default(false),
+      latency_ms: external_exports.number().int().min(0).max(12e4).optional().default(0),
+      download_throughput_bps: external_exports.number().int().min(-1).max(1e8).optional().default(-1),
+      upload_throughput_bps: external_exports.number().int().min(-1).max(1e8).optional().default(-1)
+    },
+    handler: async (args) => broker.request("browser.network_conditions", args)
+  });
+  tools.set("browser_clear_network_conditions", {
+    description: "Clears offline/latency/throughput emulation for the tab.",
+    annotations: browserAction,
+    inputSchema: { ...base },
+    handler: async (args) => broker.request("browser.clear_network_conditions", args)
+  });
+  tools.set("browser_cookies_list", {
+    description: "Lists cookies visible to the tab, optionally filtered by domain, path, or name. Cookie values are sensitive; treat the result as secret.",
+    annotations: readOnly,
+    inputSchema: {
+      ...base,
+      domain: external_exports.string().max(255).optional(),
+      path: external_exports.string().max(255).optional(),
+      name: external_exports.string().max(255).optional()
+    },
+    handler: async (args) => broker.request("browser.cookies_list", args)
+  });
+  tools.set("browser_cookies_set", {
+    description: "Sets one cookie for the tab origin. Cookie values are sensitive; prefer setting a test cookie and clearing it after use.",
+    annotations: browserAction,
+    inputSchema: {
+      ...base,
+      cookie: external_exports.object({
+        name: external_exports.string().min(1).max(255),
+        value: external_exports.string().max(4e3).optional(),
+        domain: external_exports.string().max(255).optional(),
+        path: external_exports.string().max(255).optional(),
+        secure: external_exports.boolean().optional(),
+        httpOnly: external_exports.boolean().optional(),
+        sameSite: external_exports.enum(["Strict", "Lax", "None", "unspecified"]).optional(),
+        expires: external_exports.number().optional(),
+        sameParty: external_exports.boolean().optional(),
+        sourceScheme: external_exports.enum(["https", "http"]).optional(),
+        sourcePort: external_exports.number().int().min(1).max(65535).optional()
+      })
+    },
+    handler: async ({ tab_id, cookie }) => broker.request("browser.cookies_set", { tab_id, cookie })
+  });
+  tools.set("browser_cookies_clear", {
+    description: "Clears all cookies for the browser profile attached to this tab. This is destructive; confirm with the user before calling it.",
+    annotations: destructiveAction,
+    inputSchema: { ...base, all: external_exports.literal(true) },
+    handler: async (args) => broker.request("browser.cookies_clear", args)
   });
   return tools;
 }

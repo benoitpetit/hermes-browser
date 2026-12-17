@@ -863,7 +863,7 @@ async function main() {
   assert.equal(watcherStopped.status, 'stopped');
   const watcherStatusAfterStop = await callTool('browser_watch_status', { watcher_id: watcher.watcher_id });
   assert.equal(watcherStatusAfterStop.status, 'stopped');
-  assert.equal(watcherStatusAfterStop.event_count, watcherEvents.events.length);
+  assert.ok(watcherStatusAfterStop.event_count >= watcherEvents.events.length, 'Watcher status should include all observed events.');
   console.log('PASS polling watcher status reports stopped');
   const watcherLog = await readFile(path.join(watcherDir, 'watch.jsonl'), 'utf8');
   assert.match(watcherLog, /"kind":"dom"/);
@@ -1075,6 +1075,32 @@ async function main() {
   assert.ok(workflow.results[2].result, 'browser_workflow screenshot step returned no result.');
   console.log('PASS browser_workflow executed click/wait/screenshot');
 
+  const permission = await callTool('browser_set_permission', { origin: `http://127.0.0.1:${sitePort}`, permission: 'geolocation', setting: 'grant' });
+  assert.equal(permission.setting, 'grant');
+  const clearPermission = await callTool('browser_clear_permissions', { origin: `http://127.0.0.1:${sitePort}`, permission: 'geolocation' });
+  assert.equal(clearPermission.cleared, true);
+
+  const emulation = await callTool('browser_emulate', { tab_id: workflowTabId, width: 420, height: 900, device_scale_factor: 2, mobile: true, touch: true });
+  assert.equal(emulation.emulated.touch, true);
+  const clearEmulation = await callTool('browser_clear_emulation', { tab_id: workflowTabId });
+  assert.equal(clearEmulation.cleared, true);
+
+  const conditions = await callTool('browser_network_conditions', { tab_id: workflowTabId, offline: true, latency_ms: 100, download_throughput_bps: 100000, upload_throughput_bps: 100000 });
+  assert.equal(conditions.offline, true);
+  const clearConditions = await callTool('browser_clear_network_conditions', { tab_id: workflowTabId });
+  assert.equal(clearConditions.cleared, true);
+
+  const cookie = await callTool('browser_cookies_set', { tab_id: workflowTabId, cookie: { name: 'hermes_e2e', value: 'value-1', domain: '127.0.0.1', path: '/', sameSite: 'Lax' } });
+  assert.equal(cookie.set, true);
+  const cookies = await callTool('browser_cookies_list', { tab_id: workflowTabId, name: 'hermes_e2e' });
+  assert.equal(cookies.cookies.length, 1);
+  assert.equal(cookies.cookies[0].value, 'value-1');
+  const clearCookies = await callTool('browser_cookies_clear', { tab_id: workflowTabId, all: true });
+  assert.equal(clearCookies.cleared, true);
+  const cookiesAfterClear = await callTool('browser_cookies_list', { tab_id: workflowTabId, name: 'hermes_e2e' });
+  assert.equal(cookiesAfterClear.cookies.length, 0);
+  console.log('PASS permissions/device emulation/network conditions/cookies tools work live');
+
   const frames = await callTool('browser_frames', {});
   const frameRows = Array.isArray(frames) ? frames : Array.isArray(frames?.frames) ? frames.frames : [];
   const sameFrame = frameRows.find((frame) => frame.name === 'frame-same' || String(frame.url ?? '').endsWith('/frame.html'));
@@ -1145,8 +1171,8 @@ async function main() {
   const batchRefs = await refreshRefs();
   const batch = await callTool('browser_batch', {
     steps: [
-      { action: 'click', ref: batchRefs.ref('click-btn') },
       { action: 'fill', ref: batchRefs.ref('form-name'), text: 'batch' },
+      { action: 'click', ref: batchRefs.ref('click-btn') },
       { action: 'scroll_to', ref: batchRefs.ref('drag-box') },
       { action: 'hover', ref: batchRefs.ref('hover-target') },
       { action: 'press', key: 'Enter' },

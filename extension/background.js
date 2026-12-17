@@ -596,13 +596,15 @@ async function fillControl(tabId, ref, text, clear = true) {
   const { allowSensitiveFields = false } = await chrome.storage.local.get('allowSensitiveFields').catch(() => ({}));
   if (sensitive && allowSensitiveFields !== true) throw new Error('Typing into password, code, or financial-data fields is disabled in extension options.');
   if (!isWritableField(target.meta, { allowSensitive: allowSensitiveFields === true })) throw new Error('The reference does not identify a writable input field.');
-  const activated = await clickAt(tabId, target.rect);
+  await scrollControlIntoView(tabId, target);
+  const visibleTarget = await targetMetrics(tabId, ref);
+  const activated = await clickAt(tabId, visibleTarget.rect);
   if (clear) {
     await pressKey(tabId, 'a', ['Control']);
     await pressKey(tabId, 'Backspace');
   }
   await chrome.debugger.sendCommand({ tabId }, 'Input.insertText', { text: value });
-  const verified = await waitForFieldValue(tabId, target.frameId, target.index, value);
+  const verified = await waitForFieldValue(tabId, visibleTarget.frameId, visibleTarget.index, value);
   if (!verified) throw new Error('The page did not retain the value after filling. The page may normalize input or the reference may be stale; call browser_snapshot to refresh it.');
   return { ref, filled: true, verified: true, activated };
 }
@@ -618,10 +620,12 @@ async function selectControl(tabId, ref, values) {
 
 async function setChecked(tabId, ref, checked) {
   if (typeof checked !== 'boolean') throw new TypeError('checked is required and must be a boolean.');
-  const target = await targetMetrics(tabId, ref);
-  const controlType = target.meta.type.toLowerCase();
-  const controlRole = target.meta.role.toLowerCase();
+  const initial = await targetMetrics(tabId, ref);
+  const controlType = initial.meta.type.toLowerCase();
+  const controlRole = initial.meta.role.toLowerCase();
   if (!['checkbox', 'radio'].includes(controlType) && !['checkbox', 'radio'].includes(controlRole)) throw new Error('The reference is not a checkbox or radio control.');
+  await scrollControlIntoView(tabId, initial);
+  const target = await targetMetrics(tabId, ref);
   const expression = `(() => { const items = Array.from(document.querySelectorAll('a[href],button,input,textarea,select,[role="button"],[role="link"],[role="checkbox"],[role="radio"],[role="switch"],[tabindex]:not([tabindex="-1"])')).filter(el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0'; }); const el = items[${target.index}]; return Boolean(el?.checked ?? el?.getAttribute('aria-checked') === 'true'); })()`;
   const current = await evaluate(tabId, expression, target.frameId);
   const isRadio = controlType === 'radio' || controlRole === 'radio';
@@ -1048,6 +1052,92 @@ async function handleRequest(message) {
         }
       }
       return { tab_id: tabId, completed: results.length, results };
+    }
+    case 'browser.emulate': {
+      const metrics = {};
+      if (params.width != null) metrics.width = Math.max(1, Math.min(10000, Math.round(Number(params.width))));
+      if (params.height != null) metrics.height = Math.max(1, Math.min(10000, Math.round(Number(params.height))));
+      if (params.device_scale_factor != null) metrics.deviceScaleFactor = Math.max(0.1, Math.min(8, Number(params.device_scale_factor)));
+      if (params.mobile != null) metrics.mobile = Boolean(params.mobile);
+      if (params.screen_width != null) metrics.screenWidth = Math.max(1, Math.min(10000, Math.round(Number(params.screen_width))));
+      if (params.screen_height != null) metrics.screenHeight = Math.max(1, Math.min(10000, Math.round(Number(params.screen_height))));
+      if (params.position != null) metrics.position = { x: Number(params.position.x ?? 0), y: Number(params.position.y ?? 0) };
+      if (Object.keys(metrics).length === 0 && !params.touch) throw new Error('browser_emulate requires width, height, device_scale_factor, mobile, touch, or screen dimensions.');
+      const result = await chrome.debugger.sendCommand({ tabId }, 'Emulation.setDeviceMetricsOverride', metrics);
+      if (params.touch) {
+        await chrome.debugger.sendCommand({ tabId }, 'Emulation.setTouchEmulationEnabled', {
+          enabled: true,
+          maxTouchPoints: Math.max(1, Math.min(20, Number(params.max_touch_points ?? 5))),
+        });
+      }
+      return { tab_id: tabId, emulated: { ...metrics, touch: Boolean(params.touch) }, ...(result ?? {}) };
+    }
+    case 'browser.clear_emulation': {
+      await chrome.debugger.sendCommand({ tabId }, 'Emulation.clearDeviceMetricsOverride');
+      await chrome.debugger.sendCommand({ tabId }, 'Emulation.setTouchEmulationEnabled', { enabled: false });
+      return { tab_id: tabId, cleared: true };
+    }
+    case 'browser.network_conditions': {
+      const conditions = {
+        offline: Boolean(params.offline),
+        latency: Math.max(0, Math.min(120000, Number(params.latency_ms ?? 0))),
+        downloadThroughput: Math.max(-1, Math.min(100000000, Number(params.download_throughput_bps ?? -1))),
+        uploadThroughput: Math.max(-1, Math.min(100000000, Number(params.upload_throughput_bps ?? -1))),
+      };
+      const result = await chrome.debugger.sendCommand({ tabId }, 'Network.emulateNetworkConditions', conditions);
+      return {
+        tab_id: tabId,
+        offline: conditions.offline,
+        latency_ms: conditions.latency,
+        download_throughput_bps: conditions.downloadThroughput,
+        upload_throughput_bps: conditions.uploadThroughput,
+        ...(result ?? {}),
+      };
+    }
+    case 'browser.clear_network_conditions': {
+      await chrome.debugger.sendCommand({ tabId }, 'Network.emulateNetworkConditions', {
+        offline: false,
+        latency: 0,
+        downloadThroughput: -1,
+        uploadThroughput: -1,
+      });
+      return { tab_id: tabId, cleared: true };
+    }
+    case 'browser.cookies_list': {
+      const tab = await chrome.tabs.get(tabId);
+      const cookies = await chrome.debugger.sendCommand({ tabId }, 'Network.getCookies', { urls: tab.url ? [tab.url] : [] });
+      const stored = Array.isArray(cookies) ? cookies : [];
+      const result = stored.length === 0 && tab.url && /^https?:/i.test(tab.url)
+        ? (await chrome.debugger.sendCommand({ tabId }, 'Runtime.evaluate', { expression: 'document.cookie', returnByValue: true })).result?.value?.split(';')
+          .map((part) => part.trim())
+          .filter(Boolean)
+          .map((part) => {
+            const index = part.indexOf('=');
+            return { name: index === -1 ? part : part.slice(0, index), value: index === -1 ? '' : part.slice(index + 1), domain: new URL(tab.url).hostname, path: '/', httpOnly: false, secure: new URL(tab.url).protocol === 'https:' };
+          })
+        : stored;
+      const filtered = result.filter((cookie) => (
+        (!params.domain || cookie.domain === params.domain)
+        && (!params.path || cookie.path === params.path)
+        && (!params.name || cookie.name === params.name)
+      ));
+      return { tab_id: tabId, cookies: filtered };
+    }
+    case 'browser.cookies_set': {
+      const cookie = params.cookie ?? {};
+      const result = await chrome.debugger.sendCommand({ tabId }, 'Storage.setCookies', { cookies: [cookie] });
+      return {
+        tab_id: tabId,
+        set: true,
+        name: String(cookie.name ?? ''),
+        domain: String(cookie.domain ?? ''),
+        path: String(cookie.path ?? '/'),
+        ...(result ?? {}),
+      };
+    }
+    case 'browser.cookies_clear': {
+      await chrome.debugger.sendCommand({ tabId }, 'Storage.clearCookies', {});
+      return { tab_id: tabId, cleared: true };
     }
     default:
       throw new Error(`Unknown command: ${method}`);

@@ -15,6 +15,8 @@ const expectedTools = [
   'browser_type', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_screenshot', 'browser_dialog',
   'browser_requests', 'browser_network_list', 'browser_network_get', 'browser_clear_requests', 'browser_console', 'browser_capture_case', 'browser_downloads', 'browser_batch',
   'browser_watch_start', 'browser_watch_stop', 'browser_watch_events', 'browser_watch_status', 'browser_workflow',
+  'browser_set_permission', 'browser_clear_permissions', 'browser_emulate', 'browser_clear_emulation',
+  'browser_network_conditions', 'browser_clear_network_conditions', 'browser_cookies_list', 'browser_cookies_set', 'browser_cookies_clear',
 ];
 
 const hardFailures = [];
@@ -46,7 +48,7 @@ const tools = createBrowserTools(broker, {
   detectExtension: () => ({ detected: false, profiles: [], rootsScanned: 0, note: 'not checked' }),
 });
 
-check('tool registry exposes the expected 54 tools', tools.size === expectedTools.length, `found ${tools.size}`);
+check('tool registry exposes the expected 63 tools', tools.size === expectedTools.length, `found ${tools.size}`);
 check('tool names are exact and ordered', JSON.stringify([...tools.keys()]) === JSON.stringify(expectedTools));
 
 for (const name of expectedTools) {
@@ -115,8 +117,7 @@ const missingAutomation = [
   'Recording/replay of actions',
   'Runtime profiler/tracing',
   'Network interception, routing, mocking',
-  'Browser-level permissions, cookies/storage, device emulation',
-  'Window/bookmark/history management',
+  'Service worker/storage quotas/caches',
   'Automatic extension installation or store updates',
 ].filter((item) => !exposedAutomation.some((name) => item.toLowerCase().includes(name.split(' ')[0].toLowerCase())));
 if (missingAutomation.length) warn('known gaps', missingAutomation.join('; '));
@@ -164,6 +165,10 @@ const result = {
     replay: false,
     profiler: false,
     interception: false,
+    permissions: true,
+    deviceEmulation: true,
+    networkConditions: true,
+    cookies: true,
   },
 };
 
@@ -195,7 +200,7 @@ if (json) {
   console.log('  Capture + REA: index/runner/report are integrated; capture is point-in-time, bounded, redacted by default, with opt-in bodies/source maps.');
   console.log('');
   console.log('Integration gaps / next steps');
-  console.log('  Missing high-value capabilities: generic headless launch tool, recorder/scheduler, runtime profiling, network interception/mocking, browser permissions/storage/device emulation, window/bookmark/history management, automatic extension installation/updates.');
+  console.log('  Missing high-value capabilities: generic headless launch tool, recorder/scheduler, runtime profiling, network interception/mocking, service worker/storage quotas/caches, window/bookmark/history management, automatic extension installation/updates.');
   console.log('');
   console.log('Security');
   console.log(`  Permissions used: ${['debugger', 'downloads', 'tabs', 'tabGroups', 'storage', 'alarms'].filter((permission) => background.includes(`chrome.${permission}.`)).join(', ')}.`);

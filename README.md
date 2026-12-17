@@ -96,7 +96,11 @@ Tab organization now includes pin/unpin, duplicate, move (window/index, `-1` app
 
 `browser_workflow` runs up to 50 steps on one tab. Each step names a supported browser tool and its `params`; steps can set `retries` (0–3), and the run can set `continue_on_error` and a delay between steps. The result reports `ok`, `completed`, `total`, per-step results, and the stopping index/error when it stops. It is a manual, one-shot runner: not a scheduler, recorder, or replay engine, and it does not run in the background.
 
-Current limits: capture is point-in-time, and the watcher is bounded polling, not a CDP event stream; `browser_workflow` is a manual one-shot runner, not a scheduler/recorder/replay; there is no runtime profiler/tracing or network interception/routing/mocking; browser-level permissions, cookies/storage, device emulation, and automatic extension installation/updates are not exposed.
+#### Permissions, emulation, network conditions, cookies
+
+`browser_set_permission` / `browser_clear_permissions` control browser permissions for an explicit origin using the browser-level CDP endpoint (`--remote-debugging-port=9222`, as the e2e/real-site launchers start); `browser_emulate` / `browser_clear_emulation` override viewport, device scale, mobile/touch, and screen metrics; `browser_network_conditions` / `browser_clear_network_conditions` emulate offline/latency/throughput; and `browser_cookies_list` / `browser_cookies_set` / `browser_cookies_clear` manage cookies. Cookie values and permission changes are sensitive; `browser_cookies_clear` requires `all: true` and clears the profile. Browser-level permission calls require the remote-debugging port; without it the tool returns a clear CDP-unavailable error instead of pretending it succeeded.
+
+Current limits: capture is point-in-time, and the watcher is bounded polling, not a CDP event stream; `browser_workflow` is a manual one-shot runner, not a scheduler/recorder/replay; there is no runtime profiler/tracing or network interception/routing/mocking; service worker/storage quotas/caches, window management/bookmarks/history, and automatic extension installation/updates are not exposed. Permissions, device metrics/network conditions, and cookies are exposed; browser-level permission changes require `--remote-debugging-port=9222`, and cookie clearing is profile-wide.
 
 ## MCP tools
 
@@ -156,6 +160,15 @@ Current limits: capture is point-in-time, and the watcher is bounded polling, no
 | `browser_watch_events` | Read recent watcher events, including DOM changes, network metadata, console entries, and screenshot paths. |
 | `browser_watch_status` | Read watcher state, counters, elapsed time, and errors. |
 | `browser_workflow` | Run a bounded one-shot sequence of supported browser tools on one tab, with per-step retries, optional continue-on-error, and delay. |
+| `browser_set_permission` | Grant/deny/prompt a browser permission for an explicit origin (requires the remote-debugging port). |
+| `browser_clear_permissions` | Reset all permissions, or reset one permission to prompt, for an origin. |
+| `browser_emulate` | Override viewport, device scale, mobile/touch, and screen metrics for a tab. |
+| `browser_clear_emulation` | Clear viewport/device/touch overrides for a tab. |
+| `browser_network_conditions` | Emulate offline, latency, and download/upload throughput for a tab. |
+| `browser_clear_network_conditions` | Clear offline/latency/throughput emulation for a tab. |
+| `browser_cookies_list` | List cookies for the tab, optionally filtered by domain/path/name; values are sensitive. |
+| `browser_cookies_set` | Set one cookie for the tab origin. |
+| `browser_cookies_clear` | Clear all cookies in the profile (destructive; requires `all: true`). |
 
 ### Capture an evidence bundle
 

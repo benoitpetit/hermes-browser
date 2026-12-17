@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
+import { callBrowserCdp } from './browser-remote.mjs';
 import { normalizeBrowserUrl } from '../extension/helpers.mjs';
 import {
   loadOrCreatePairingToken,
@@ -496,6 +497,124 @@ export function createBrowserTools(broker, options = {}) {
       continueOnError: continue_on_error,
       delayMs: delay_ms,
     }),
+  });
+
+  tools.set('browser_set_permission', {
+    description: 'Grants, denies, or resets a browser permission for an origin using the browser-level CDP endpoint. Requires Chrome started with --remote-debugging-port=9222 (the e2e/real-site launchers do).',
+    annotations: browserAction,
+    inputSchema: {
+      origin: z.string().url(),
+      permission: z.enum(['accessibility-events', 'audio-capture', 'background-sync', 'clipboard-readWrite', 'display-capture', 'geolocation', 'idle-detection', 'local-fonts', 'midi', 'midi-sync', 'notifications', 'payment-handler', 'persistent-storage', 'screen-wake-lock', 'sensors', 'usb', 'video-capture', 'web-app-manifest', 'window-management']),
+      setting: z.enum(['grant', 'deny', 'prompt']).default('grant'),
+    },
+    handler: async ({ origin, permission, setting }) => {
+      const settingValue = setting === 'grant' ? 'granted' : setting === 'deny' ? 'denied' : 'prompt';
+      const result = await callBrowserCdp('Browser.setPermission', { origin, permission: { name: permission }, setting: settingValue });
+      return { ok: true, origin, permission, setting, ...(result ?? {}) };
+    },
+  });
+
+  tools.set('browser_clear_permissions', {
+    description: 'Clears all browser permissions (reset) or resets one permission to prompt using the browser-level CDP endpoint. Requires Chrome started with --remote-debugging-port=9222. This is destructive to permission state.',
+    annotations: destructiveAction,
+    inputSchema: {
+      origin: z.string().url(),
+      permission: z.string().max(80).optional(),
+    },
+    handler: async ({ origin, permission }) => {
+      const result = permission
+        ? await callBrowserCdp('Browser.setPermission', { origin, permission: { name: permission }, setting: 'prompt' })
+        : await callBrowserCdp('Browser.resetPermissions', {});
+      return { ok: true, origin, permission: permission ?? null, cleared: true, ...(result ?? {}) };
+    },
+  });
+
+  tools.set('browser_emulate', {
+    description: 'Overrides the page viewport, device scale, mobile/touch hints, and screen metrics. Use browser_clear_emulation to reset. Page data may be sensitive.',
+    annotations: browserAction,
+    inputSchema: z.object({
+      ...base,
+      width: z.number().int().min(1).max(10000).optional(),
+      height: z.number().int().min(1).max(10000).optional(),
+      device_scale_factor: z.number().min(0.1).max(8).optional(),
+      mobile: z.boolean().optional(),
+      screen_width: z.number().int().min(1).max(10000).optional(),
+      screen_height: z.number().int().min(1).max(10000).optional(),
+      position: z.object({ x: z.number().optional(), y: z.number().optional() }).optional(),
+      touch: z.boolean().optional(),
+      max_touch_points: z.number().int().min(1).max(20).optional(),
+    }).refine((value) => value.width != null || value.height != null || value.device_scale_factor != null || value.mobile != null || value.screen_width != null || value.screen_height != null || value.touch != null, {
+      message: 'Provide at least one emulation option.',
+    }),
+    handler: async (args) => broker.request('browser.emulate', args),
+  });
+
+  tools.set('browser_clear_emulation', {
+    description: 'Clears viewport/device metrics and touch emulation overrides for the tab.',
+    annotations: browserAction,
+    inputSchema: { ...base },
+    handler: async (args) => broker.request('browser.clear_emulation', args),
+  });
+
+  tools.set('browser_network_conditions', {
+    description: 'Emulates offline mode, latency, and download/upload throughput for the tab. Use browser_clear_network_conditions to reset. Network metadata may be sensitive.',
+    annotations: browserAction,
+    inputSchema: {
+      ...base,
+      offline: z.boolean().optional().default(false),
+      latency_ms: z.number().int().min(0).max(120000).optional().default(0),
+      download_throughput_bps: z.number().int().min(-1).max(100000000).optional().default(-1),
+      upload_throughput_bps: z.number().int().min(-1).max(100000000).optional().default(-1),
+    },
+    handler: async (args) => broker.request('browser.network_conditions', args),
+  });
+
+  tools.set('browser_clear_network_conditions', {
+    description: 'Clears offline/latency/throughput emulation for the tab.',
+    annotations: browserAction,
+    inputSchema: { ...base },
+    handler: async (args) => broker.request('browser.clear_network_conditions', args),
+  });
+
+  tools.set('browser_cookies_list', {
+    description: 'Lists cookies visible to the tab, optionally filtered by domain, path, or name. Cookie values are sensitive; treat the result as secret.',
+    annotations: readOnly,
+    inputSchema: {
+      ...base,
+      domain: z.string().max(255).optional(),
+      path: z.string().max(255).optional(),
+      name: z.string().max(255).optional(),
+    },
+    handler: async (args) => broker.request('browser.cookies_list', args),
+  });
+
+  tools.set('browser_cookies_set', {
+    description: 'Sets one cookie for the tab origin. Cookie values are sensitive; prefer setting a test cookie and clearing it after use.',
+    annotations: browserAction,
+    inputSchema: {
+      ...base,
+      cookie: z.object({
+        name: z.string().min(1).max(255),
+        value: z.string().max(4000).optional(),
+        domain: z.string().max(255).optional(),
+        path: z.string().max(255).optional(),
+        secure: z.boolean().optional(),
+        httpOnly: z.boolean().optional(),
+        sameSite: z.enum(['Strict', 'Lax', 'None', 'unspecified']).optional(),
+        expires: z.number().optional(),
+        sameParty: z.boolean().optional(),
+        sourceScheme: z.enum(['https', 'http']).optional(),
+        sourcePort: z.number().int().min(1).max(65535).optional(),
+      }),
+    },
+    handler: async ({ tab_id, cookie }) => broker.request('browser.cookies_set', { tab_id, cookie }),
+  });
+
+  tools.set('browser_cookies_clear', {
+    description: 'Clears all cookies for the browser profile attached to this tab. This is destructive; confirm with the user before calling it.',
+    annotations: destructiveAction,
+    inputSchema: { ...base, all: z.literal(true) },
+    handler: async (args) => broker.request('browser.cookies_clear', args),
   });
 
   return tools;
