@@ -10,7 +10,8 @@
     "pair": "node scripts/pair-bridge.mjs",
     "check:bundle": "node scripts/check-standalone-bundle.mjs",
     "test": "npm run check:bundle && npm run build && node --test tests/*.test.mjs",
-    "check": "node --check server/server.mjs && node --check server/standalone.cjs && node --check src/bridge-auth.mjs && node --check src/bridge-core.mjs && node --check src/bridge-broker.mjs && node --check src/browser-tools.mjs && node --check src/setup-status.mjs && node --check extension/background.js && node --check extension/options.js && node --check extension/helpers.mjs && node --check extension/request-log.mjs && node --check extension/frame-targets.mjs && node --check extension/page-controls.mjs && node --check scripts/pair-bridge.mjs && node --check scripts/setup-bridge.mjs && node --check scripts/check-standalone-bundle.mjs && npm run check:bundle",
+    "test:live": "npm run build && node scripts/live-e2e.mjs",
+    "check": "node --check server/server.mjs && node --check server/standalone.cjs && node --check src/bridge-auth.mjs && node --check src/bridge-core.mjs && node --check src/bridge-broker.mjs && node --check src/browser-tools.mjs && node --check src/setup-status.mjs && node --check extension/background.js && node --check extension/options.js && node --check extension/helpers.mjs && node --check extension/request-log.mjs && node --check extension/frame-targets.mjs && node --check extension/page-controls.mjs && node --check scripts/pair-bridge.mjs && node --check scripts/setup-bridge.mjs && node --check scripts/check-standalone-bundle.mjs && node --check scripts/live-e2e.mjs && npm run check:bundle",
     "validate:manifest": "node scripts/validate-manifest.mjs"
   },
   "dependencies": {

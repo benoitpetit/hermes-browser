@@ -239,6 +239,12 @@ export function createBrowserTools(broker, options = {}) {
       inputSchema: { ...base, fields: z.array(formField).min(1).max(50) },
       handler: async ({ tab_id, fields }) => broker.request('browser.fill_form', { tab_id, fields }),
     }],
+    ['browser_upload', {
+      description: 'Sets the files of a file input using local absolute paths. The Chrome instance and MCP server must run on the same machine; paths are applied with CDP.',
+      annotations: browserAction,
+      inputSchema: { ...base, ref, files: z.array(z.string().min(1).max(4000)).min(1).max(20) },
+      handler: async ({ tab_id, ref, files }) => broker.request('browser.upload', { tab_id, ref, files }),
+    }],
     ['browser_select', {
       description: 'Selects one or more options in a dropdown using their option values.',
       annotations: browserAction,

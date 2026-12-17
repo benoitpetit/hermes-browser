@@ -522,6 +522,69 @@ async function waitForFieldValue(tabId, frameId, index, expected) {
   return false;
 }
 
+async function setFileInputFiles(tabId, target, files) {
+  const contextId = await isolatedContext(tabId, target.frameId);
+  const selector = 'a[href],button,input,textarea,select,[role="button"],[role="link"],[role="checkbox"],[role="radio"],[role="switch"],[tabindex]:not([tabindex="-1"])';
+  const visible = (element) => {
+    const rect = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none' && style.opacity !== '0';
+  };
+  const resolve = `(() => {
+    const visible = (element) => {
+      const rect = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none' && style.opacity !== '0';
+    };
+    const items = Array.from(document.querySelectorAll(${JSON.stringify(selector)})).filter(visible);
+    const el = items[${target.index}];
+    if (!el || el.tagName !== 'INPUT' || el.type.toLowerCase() !== 'file') throw new Error('File input expired. Call browser_snapshot to refresh references.');
+    return el;
+  })()`;
+  const response = await chrome.debugger.sendCommand({ tabId }, 'Runtime.evaluate', {
+    expression: resolve,
+    contextId,
+    returnByValue: false,
+    awaitPromise: true,
+  });
+  if (response.exceptionDetails) {
+    throw new Error(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text ?? 'Could not resolve the file input.');
+  }
+  const objectId = response.result?.objectId;
+  if (!objectId) throw new Error('Could not resolve the file input.');
+  try {
+    await chrome.debugger.sendCommand({ tabId }, 'DOM.setFileInputFiles', { objectId, files: files.map((file) => String(file)) });
+    await evaluate(tabId, `(() => {
+      const visible = (element) => {
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none' && style.opacity !== '0';
+      };
+      const items = Array.from(document.querySelectorAll(${JSON.stringify(selector)})).filter(visible);
+      const el = items[${target.index}];
+      if (!el || el.tagName !== 'INPUT' || el.type.toLowerCase() !== 'file') throw new Error('File input expired after upload.');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    })()`, target.frameId);
+    const uploaded = await evaluate(tabId, `(() => {
+      const visible = (element) => {
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none' && style.opacity !== '0';
+      };
+      const items = Array.from(document.querySelectorAll(${JSON.stringify(selector)})).filter(visible);
+      const el = items[${target.index}];
+      if (!el || el.tagName !== 'INPUT' || el.type.toLowerCase() !== 'file') throw new Error('File input expired after upload.');
+      return Array.from(el.files).map((file) => ({ name: file.name, size: file.size }));
+    })()`, target.frameId);
+    if (!Array.isArray(uploaded) || uploaded.length !== files.length) throw new Error('The file input did not retain the selected files.');
+    return uploaded;
+  } finally {
+    await chrome.debugger.sendCommand({ tabId }, 'Runtime.releaseObject', { objectId }).catch(() => {});
+  }
+}
+
 async function fillControl(tabId, ref, text, clear = true) {
   if (typeof text !== 'string') throw new TypeError('text is required and must be a string.');
   if (typeof clear !== 'boolean') throw new TypeError('clear must be a boolean.');
@@ -816,6 +879,16 @@ async function handleRequest(message) {
     case 'browser.fill':
     case 'browser.type':
       return { tab_id: tabId, ...(await fillControl(tabId, String(params.ref ?? ''), params.text, Object.hasOwn(params, 'clear') ? params.clear : true)) };
+    case 'browser.upload': {
+      const tabId = await resolveTabId(params.tab_id);
+      const files = Array.isArray(params.files) ? params.files.map(String) : [];
+      if (!files.length) throw new Error('Provide at least one local file path for browser_upload.');
+      if (files.some((file) => file.length > 4000)) throw new Error('A file path exceeds the 4,000-character limit.');
+      const target = await targetMetrics(tabId, String(params.ref ?? ''));
+      if (target.meta.tag !== 'input' || target.meta.type.toLowerCase() !== 'file') throw new Error('The reference does not identify a file input.');
+      const uploaded = await setFileInputFiles(tabId, target, files);
+      return { tab_id: tabId, ref: params.ref, uploaded: uploaded.length, files: uploaded };
+    }
     case 'browser.fill_form': {
       const fields = validateFormFields(params);
       const completed = [];

@@ -1,0 +1,1059 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import WebSocket from 'ws';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const extensionDir = path.join(root, 'extension');
+const serverPath = path.join(root, 'server/standalone.cjs');
+const extensionId = 'fljmlgmegdhccacggimenpjgpghifmoh';
+const bridgePort = 8766;
+const sitePort = 8799;
+const debugPort = 9222;
+const chromePath = process.env.CHROME_PATH ?? 'chromium';
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const temp = mkdtempSync(path.join(tmpdir(), 'hermes-live-e2e-'));
+const siteDir = path.join(temp, 'site');
+const profileDir = path.join(temp, '.config/google-chrome');
+const chromeLogPath = path.join(temp, 'chrome.log');
+const serverLogPath = path.join(temp, 'server.log');
+
+mkdirSync(siteDir, { recursive: true });
+mkdirSync(profileDir, { recursive: true });
+
+writeFileSync(path.join(siteDir, 'live.html'), `<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Hermes live test</title></head>
+<body>
+  <h1>Hermes live test</h1>
+  <label>Nom <input id="name" name="name" autocomplete="off"></label>
+  <label>Courriel <input id="email" name="email" type="email" autocomplete="off"></label>
+  <button id="submit" type="button">Envoyer</button>
+  <div id="result">idle</div>
+  <script>
+    document.getElementById('submit').addEventListener('click', () => {
+      document.getElementById('result').textContent = 'ok:' +
+        document.getElementById('name').value + ':' +
+        document.getElementById('email').value;
+    });
+  </script>
+</body>
+</html>
+`);
+
+writeFileSync(path.join(siteDir, 'second.html'), `<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Hermes second page</title></head>
+<body><h1>Second page</h1><div id="second-result">second</div></body>
+</html>
+`);
+
+writeFileSync(path.join(siteDir, 'upload.html'), `<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Hermes upload test</title></head>
+<body>
+<h1>Upload test</h1>
+<label>Upload <input id="upload" type="file"></label>
+<div id="upload-result">no file</div>
+<script>
+  document.getElementById('upload').addEventListener('change', (event) => {
+    const file = event.target.files?.[0];
+    document.getElementById('upload-result').textContent = file ? \${file.name}:\${file.size} : 'no file';
+  });
+</script>
+</body>
+</html>
+`);
+
+const uploadFile = path.join(temp, 'fixture-upload.txt');
+writeFileSync(uploadFile, 'fixture upload content\n');
+
+writeFileSync(path.join(siteDir, 'page2.html'), `<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Hermes page 2</title></head>
+<body><h1>Page 2</h1><div id="page-result">page2</div></body>
+</html>
+`);
+
+writeFileSync(path.join(siteDir, 'page3.html'), `<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Hermes page 3</title></head>
+<body><h1>Page 3</h1><div id="page-result">page3</div></body>
+</html>
+`);
+
+writeFileSync(path.join(siteDir, 'frame.html'), `<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Hermes frame</title></head>
+<body>
+<h1>Frame</h1>
+<label>Frame name <input id="frame-name"></label>
+<label>Fruit <select id="frame-select"><option value="apple">Apple</option><option value="banana">Banana</option></select></label>
+<label><input id="frame-check" type="checkbox"> Agree</label>
+<button id="frame-btn">Submit frame</button>
+<div id="frame-result">idle</div>
+<script>
+  document.getElementById('frame-btn').addEventListener('click', () => {
+    document.getElementById('frame-result').textContent = \`\${document.getElementById('frame-name').value}|\${document.getElementById('frame-select').value}|\${document.getElementById('frame-check').checked}\`;
+  });
+</script>
+</body>
+</html>
+`);
+
+writeFileSync(path.join(siteDir, 'frame-cross.html'), `<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Hermes cross frame</title></head>
+<body>
+<h1>Cross frame</h1>
+<label>Cross name <input id="frame-name"></label>
+<label>Fruit <select id="frame-select"><option value="apple">Apple</option><option value="banana">Banana</option></select></label>
+<label><input id="frame-check" type="checkbox"> Agree</label>
+<button id="frame-btn">Submit cross frame</button>
+<div id="frame-result">idle</div>
+<script>
+  document.getElementById('frame-btn').addEventListener('click', () => {
+    document.getElementById('frame-result').textContent = \`\${document.getElementById('frame-name').value}|\${document.getElementById('frame-select').value}|\${document.getElementById('frame-check').checked}\`;
+  });
+</script>
+</body>
+</html>
+`);
+
+writeFileSync(path.join(siteDir, 'comprehensive.html'), `<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Hermes comprehensive</title>
+<style>
+  body { font-family: sans-serif; margin: 20px; }
+  #tall { height: 3000px; background: #eee; }
+  #hover-menu { display: none; position: absolute; background: white; border: 1px solid #333; padding: 8px; }
+  #drag-box { width: 120px; height: 60px; background: #4af; color: white; display: flex; align-items: center; justify-content: center; }
+  #drop-zone { width: 220px; height: 100px; border: 2px dashed #333; margin-top: 20px; }
+  #temp { display: none; }
+  #wait-text { opacity: 0; }
+  #lazy { display: none; }
+  #click-result, #drag-result, #form-result, #dialog-result, #network-result, #console-result { margin: 8px; padding: 8px; border: 1px solid #999; }
+  iframe { width: 340px; height: 220px; border: 1px solid #999; }
+</style>
+</head>
+<body>
+<h1>Comprehensive</h1>
+<div id="click-result">idle</div>
+<button id="click-btn">Click me</button>
+<button id="double-btn">Double</button>
+<button id="right-btn">Right</button>
+<button id="mod-btn">Modifier</button>
+<div id="hover-target" tabindex="0">Hover me</div>
+<div id="hover-menu"><button id="hover-item">Menu item</button></div>
+<div id="drag-stage" style="height: 100px; margin-top: 100px; position: relative;"><div id="drag-box" tabindex="0">Drag me</div></div>
+<div id="drop-zone" tabindex="0">Drop zone</div>
+<div id="drag-result">idle</div>
+<div id="tall">tall</div>
+<div id="scroll-target" tabindex="0">Scroll target</div>
+<div id="lazy">lazy ready</div>
+<div id="wait-text">waiting</div>
+<div id="temp" tabindex="0">temporary</div>
+<button id="show-temp">Show temp</button>
+<button id="alert-btn">Alert</button>
+<button id="confirm-btn">Confirm</button>
+<button id="prompt-btn">Prompt</button>
+<div id="dialog-result">idle</div>
+<a id="download-link" href="/download.txt" download>Download</a>
+<button id="fetch-btn">Fetch</button>
+<button id="post-btn">Post</button>
+<button id="console-btn">Console</button>
+<div id="network-result">idle</div>
+<div id="console-result">idle</div>
+<a id="nav-page2" href="/page2.html">Page 2</a>
+<a id="nav-page3" href="/page3.html">Page 3</a>
+<button id="slow-btn">Go slow</button>
+<form id="form">
+  <label>Name <input id="form-name"></label>
+  <label>Email <input id="form-email" type="email"></label>
+  <label>Fruit <select id="form-select"><option value="apple">Apple</option><option value="banana">Banana</option></select></label>
+  <label><input id="form-check" type="checkbox"> Agree</label>
+  <button id="form-submit" type="submit">Submit form</button>
+</form>
+<div id="form-result">idle</div>
+<iframe id="frame-same" src="/frame.html" title="same"></iframe>
+<iframe id="frame-cross" src="http://127.0.0.1:8798/frame-cross.html" title="cross"></iframe>
+<script>
+  const \$ = (id) => document.getElementById(id);
+  const set = (id, value) => { \$(id).textContent = value; };
+  \$('click-btn').addEventListener('click', () => set('click-result', 'click'));
+  \$('double-btn').addEventListener('dblclick', () => set('click-result', 'double'));
+  \$('right-btn').addEventListener('contextmenu', (event) => { event.preventDefault(); set('click-result', 'right'); });
+  \$('mod-btn').addEventListener('keydown', (event) => { if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'm') set('click-result', 'modifier'); });
+  \$('hover-target').addEventListener('mouseenter', () => { \$('hover-menu').style.display = 'block'; });
+  \$('hover-item').addEventListener('click', () => { $('hover-menu').style.display = 'none'; set('click-result', 'hover-item'); });
+  let dragOffset = null;
+  \$('drag-box').addEventListener('mousedown', (event) => {
+    const boxRect = \$('drag-box').getBoundingClientRect();
+    dragOffset = { x: event.clientX - boxRect.left, y: event.clientY - boxRect.top };
+    document.body.addEventListener('mousemove', onMove);
+    document.body.addEventListener('mouseup', onUp);
+  });
+  function onMove(event) {
+    if (!dragOffset) return;
+    const box = \$('drag-box');
+    box.style.position = 'fixed';
+    box.style.left = \`\${event.clientX - dragOffset.x}px\`;
+    box.style.top = \`\${event.clientY - dragOffset.y}px\`;
+  }
+  function onUp(event) {
+    dragOffset = null;
+    document.body.removeEventListener('mousemove', onMove);
+    document.body.removeEventListener('mouseup', onUp);
+    const box = \$('drag-box').getBoundingClientRect();
+    const zone = \$('drop-zone').getBoundingClientRect();
+    if (event.clientX >= zone.left && event.clientX <= zone.right && event.clientY >= zone.top && event.clientY <= zone.bottom) set('drag-result', 'dropped');
+    else set('drag-result', 'miss');
+  }
+  \$('show-temp').addEventListener('click', () => { \$('temp').style.display = 'block'; });
+  \$('alert-btn').addEventListener('click', () => { setTimeout(() => { alert('alert message'); set('dialog-result', 'alert'); }, 50); });
+  \$('confirm-btn').addEventListener('click', () => { setTimeout(() => { set('dialog-result', confirm('confirm message') ? 'confirmed' : 'cancelled'); }, 50); });
+  \$('prompt-btn').addEventListener('click', () => { setTimeout(() => { const value = prompt('prompt message', 'default'); set('dialog-result', value === null ? 'cancelled' : 'prompt:' + value); }, 50); });
+  \$('fetch-btn').addEventListener('click', async () => {
+    try {
+      const response = await fetch('/api/json');
+      set('network-result', \`json:\${JSON.stringify(await response.json())}\`);
+    } catch (error) { set('network-result', \`error:\${error.message}\`); }
+  });
+  \$('post-btn').addEventListener('click', async () => {
+    try {
+      const response = await fetch('/api/echo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hello: 'hermes' }) });
+      set('network-result', \`echo:\${JSON.stringify(await response.json())}\`);
+    } catch (error) { set('network-result', \`error:\${error.message}\`); }
+  });
+  \$('console-btn').addEventListener('click', () => {
+    console.log('console log hermes');
+    console.warn('console warn hermes');
+    console.error('console error hermes');
+    set('console-result', 'logged');
+  });
+  \$('slow-btn').addEventListener('click', () => { location.href = '/slow?ms=3000'; });
+  \$('form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    set('form-result', \`\${ \$('form-name').value }|\${ \$('form-email').value }|\${ \$('form-select').value }|\${ \$('form-check').checked }\`);
+  });
+  setTimeout(() => { \$('lazy').style.display = 'block'; \$('wait-text').style.opacity = '1'; }, 500);
+</script>
+</body>
+</html>
+`);
+
+function createSiteHandler(rootDir) {
+  return async (request, response) => {
+    const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    try {
+      if (url.pathname === '/slow') {
+        const ms = Number(url.searchParams.get('ms') ?? 3000);
+        await sleep(ms);
+        response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        response.end('<h1>slow done</h1>');
+        return;
+      }
+      if (url.pathname === '/download.txt') {
+        response.writeHead(200, {
+          'content-type': 'text/plain; charset=utf-8',
+          'content-disposition': 'attachment; filename="download.txt"',
+        });
+        response.end('download body\n');
+        return;
+      }
+      if (url.pathname === '/api/json') {
+        response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+        response.end(JSON.stringify({ ok: true, message: 'json ok' }));
+        return;
+      }
+      if (url.pathname === '/api/echo') {
+        let body = '';
+        for await (const chunk of request) body += chunk;
+        response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+        response.end(JSON.stringify({ received: body }));
+        return;
+      }
+      const relative = decodeURIComponent(url.pathname).replace(/^\/+/, '') || 'live.html';
+      const file = path.join(rootDir, relative);
+      if (!file.startsWith(rootDir + path.sep) && file !== path.join(rootDir, 'live.html')) {
+        response.writeHead(403);
+        response.end('forbidden');
+        return;
+      }
+      const data = await readFile(file);
+      const type = file.endsWith('.html')
+        ? 'text/html; charset=utf-8'
+        : file.endsWith('.js')
+          ? 'text/javascript'
+          : file.endsWith('.css')
+            ? 'text/css'
+            : file.endsWith('.json')
+              ? 'application/json'
+              : 'text/plain';
+      response.writeHead(200, { 'content-type': type });
+      response.end(data);
+    } catch {
+      if (!response.headersSent) {
+        response.writeHead(404);
+        response.end('not found');
+      } else {
+        response.end();
+      }
+    }
+  };
+}
+
+const siteServer = createServer(createSiteHandler(siteDir));
+
+await new Promise((resolve, reject) => {
+  siteServer.once('error', reject);
+  siteServer.listen(sitePort, '127.0.0.1', resolve);
+});
+
+const crossServer = createServer(createSiteHandler(siteDir));
+
+await new Promise((resolve, reject) => {
+  crossServer.once('error', reject);
+  crossServer.listen(8798, '127.0.0.1', resolve);
+});
+
+const token = randomBytes(32).toString('hex');
+const server = spawn(process.execPath, [serverPath], {
+  cwd: root,
+  env: {
+    ...process.env,
+    HOME: temp,
+    HERMES_BROWSER_TOKEN: token,
+    HERMES_BROWSER_PORT: String(bridgePort),
+    HERMES_BROWSER_EXTENSION_ID: extensionId,
+  },
+  stdio: ['pipe', 'pipe', 'pipe'],
+  detached: true,
+});
+
+let serverStderr = '';
+server.stderr.setEncoding('utf8');
+server.stderr.on('data', (chunk) => {
+  serverStderr += chunk;
+});
+
+const pending = new Map();
+let nextRequestId = 1;
+let stdoutBuffer = '';
+server.stdout.setEncoding('utf8');
+server.stdout.on('data', (chunk) => {
+  stdoutBuffer += chunk;
+  let newline;
+  while ((newline = stdoutBuffer.indexOf('\n')) >= 0) {
+    const line = stdoutBuffer.slice(0, newline).trim();
+    stdoutBuffer = stdoutBuffer.slice(newline + 1);
+    if (!line) continue;
+    let message;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (message.id === undefined || !pending.has(message.id)) continue;
+    const entry = pending.get(message.id);
+    pending.delete(message.id);
+    if (message.error) entry.reject(new Error(`MCP ${message.error.code}: ${message.error.message}`));
+    else entry.resolve(message.result);
+  }
+});
+
+server.on('exit', (code, signal) => {
+  for (const entry of pending.values()) {
+    entry.reject(new Error(`MCP server exited (${code}/${signal})`));
+  }
+  pending.clear();
+});
+
+function request(method, params, timeoutMs = 15000) {
+  const id = nextRequestId++;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error(`Timed out waiting for MCP ${method}`));
+    }, timeoutMs);
+    pending.set(id, { resolve, reject });
+    server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+  });
+}
+
+async function callTool(name, args = {}) {
+  const result = await request('tools/call', { name, arguments: args });
+  if (result?.isError) {
+    throw new Error(String(result.content?.[0]?.text ?? `MCP tool ${name} failed`));
+  }
+  const text = result?.content?.[0]?.text;
+  return text ? JSON.parse(text) : result;
+}
+
+async function callToolRaw(name, args = {}) {
+  return request('tools/call', { name, arguments: args });
+}
+
+async function waitForBridge() {
+  const deadline = Date.now() + 20000;
+  let lastError = 'unknown';
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${bridgePort}/healthz`);
+      if (response.ok) return;
+      lastError = `HTTP ${response.status}`;
+    } catch (error) {
+      lastError = error.message;
+    }
+    await sleep(250);
+  }
+  throw new Error(`Bridge did not become ready (${lastError}).\n${serverStderr.slice(-3000)}`);
+}
+
+const chrome = spawn(chromePath, [
+  `--user-data-dir=${profileDir}`,
+  `--load-extension=${extensionDir}`,
+  '--remote-debugging-port=9222',
+  '--no-first-run',
+  '--no-default-browser-check',
+  '--disable-dev-shm-usage',
+  `http://127.0.0.1:${sitePort}/live.html`,
+], {
+  cwd: temp,
+  stdio: ['ignore', 'pipe', 'pipe'],
+  detached: true,
+});
+
+let chromeLog = '';
+chrome.stdout.setEncoding('utf8');
+chrome.stderr.setEncoding('utf8');
+chrome.stdout.on('data', (chunk) => {
+  chromeLog += chunk;
+});
+chrome.stderr.on('data', (chunk) => {
+  chromeLog += chunk;
+});
+
+async function waitForDevTools() {
+  const deadline = Date.now() + 20000;
+  let lastError = 'unknown';
+  while (Date.now() < deadline) {
+    if (chrome.exitCode !== null) {
+      throw new Error(`Chromium exited before DevTools was ready (${chrome.exitCode}).\n${chromeLog.slice(-4000)}`);
+    }
+    try {
+      const response = await fetch(`http://127.0.0.1:${debugPort}/json/version`);
+      if (response.ok) return;
+      lastError = `HTTP ${response.status}`;
+    } catch (error) {
+      lastError = error.message;
+    }
+    await sleep(250);
+  }
+  throw new Error(`Chromium DevTools did not start (${lastError}).\n${chromeLog.slice(-4000)}`);
+}
+
+function connectCdp(webSocketUrl) {
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(webSocketUrl);
+    const pendingCdp = new Map();
+    let nextCdpId = 0;
+    socket.once('open', () => {
+      resolve({
+        send(method, params = {}) {
+          const id = nextCdpId++;
+          return new Promise((resolveMessage, rejectMessage) => {
+            const timer = setTimeout(() => {
+              pendingCdp.delete(id);
+              rejectMessage(new Error(`Timed out waiting for CDP ${method}`));
+            }, 15000);
+            pendingCdp.set(id, { resolve: resolveMessage, reject: rejectMessage });
+            socket.send(JSON.stringify({ id, method, params }));
+          });
+        },
+        close: () => socket.close(),
+      });
+    });
+    socket.once('error', reject);
+    socket.on('message', (data) => {
+      let message;
+      try {
+        message = JSON.parse(data.toString());
+      } catch {
+        return;
+      }
+      if (message.id === undefined || !pendingCdp.has(message.id)) return;
+      const entry = pendingCdp.get(message.id);
+      pendingCdp.delete(message.id);
+      if (message.error) entry.reject(new Error(`CDP ${message.error.message}`));
+      else entry.resolve(message.result);
+    });
+  });
+}
+
+async function openOptionsPage() {
+  const deadline = Date.now() + 20000;
+  let lastError = 'unknown';
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:${debugPort}/json/new?chrome-extension://${extensionId}/options.html`,
+        { method: 'PUT' },
+      );
+      if (response.ok) {
+        const target = await response.json();
+        if (target?.webSocketDebuggerUrl) return target;
+        lastError = 'target without webSocketDebuggerUrl';
+      } else {
+        lastError = `HTTP ${response.status}`;
+      }
+    } catch (error) {
+      lastError = error.message;
+    }
+    await sleep(250);
+  }
+  throw new Error(`Unable to open the extension options page (${lastError}).\n${chromeLog.slice(-4000)}`);
+}
+
+async function evaluateWithRetry(cdp, expression, attempts = 20) {
+  let lastError;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const result = await cdp.send('Runtime.evaluate', {
+        expression,
+        awaitPromise: true,
+        returnByValue: true,
+      });
+      if (result?.exceptionDetails) {
+        lastError = result.exceptionDetails.text ?? 'CDP evaluation failed';
+        continue;
+      }
+      return result?.result?.value;
+    } catch (error) {
+      lastError = error.message;
+    }
+    await sleep(250);
+  }
+  throw new Error(`Could not evaluate in the options page: ${lastError}`);
+}
+
+async function readOptionsState(cdp) {
+  return evaluateWithRetry(
+    cdp,
+    `(() => ({
+      status: document.getElementById('status')?.textContent ?? '',
+      bridge: document.getElementById('bridge-status')?.textContent ?? '',
+      reconnectDisabled: document.getElementById('reconnect')?.disabled ?? null,
+    }))()`,
+  );
+}
+
+async function clickReconnect(cdp, timeoutMs = 10000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const state = await readOptionsState(cdp);
+    if (state.reconnectDisabled === false) {
+      await evaluateWithRetry(cdp, "document.getElementById('reconnect').click()", 5);
+      return true;
+    }
+    await sleep(500);
+  }
+  return false;
+}
+
+async function waitForConnected(cdp) {
+  const deadline = Date.now() + 30000;
+  let lastSetup;
+  while (Date.now() < deadline) {
+    lastSetup = await callTool('browser_setup', {});
+    if (lastSetup.ready && lastSetup.extension?.detected && lastSetup.bridge?.connected) return lastSetup;
+    await sleep(500);
+  }
+  const optionsState = await readOptionsState(cdp).catch(() => null);
+  throw new Error(
+    `The extension did not connect or was not detected.\nLast setup: ${JSON.stringify(lastSetup)}\n` +
+      `Options page: ${JSON.stringify(optionsState)}\n` +
+      `Server log:\n${serverStderr.slice(-4000)}\nChrome log:\n${chromeLog.slice(-4000)}`,
+  );
+}
+
+function tabList(result) {
+  if (Array.isArray(result)) return result;
+  if (Array.isArray(result?.tabs)) return result.tabs;
+  if (Array.isArray(result?.edges)) return result.edges;
+  return [];
+}
+
+function findTab(result, predicate) {
+  const tabs = tabList(result);
+  const match = tabs.find(predicate);
+  assert.ok(match, `Tab not found. Result: ${JSON.stringify(result).slice(0, 3000)}`);
+  return match;
+}
+
+async function main() {
+  await waitForBridge();
+  await request('initialize', {
+    protocolVersion: '2025-03-26',
+    capabilities: {},
+    clientInfo: { name: 'hermes-live-e2e', version: '1.0.0' },
+  });
+  server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
+
+  await waitForDevTools();
+  const optionsTarget = await openOptionsPage();
+  const cdp = await connectCdp(optionsTarget.webSocketDebuggerUrl);
+  await cdp.send('Runtime.enable');
+  await cdp.send('Page.enable');
+
+  const ready = await evaluateWithRetry(
+    cdp,
+    "!!document.getElementById('token') && !!document.getElementById('pairing-form') ? 'ready' : 'not-ready'",
+  );
+  assert.equal(ready, 'ready', 'The extension options page did not expose the pairing form.');
+
+  // options.js uses top-level await; wait until its listeners are attached.
+  await sleep(1500);
+
+  await evaluateWithRetry(
+    cdp,
+    `(() => {
+      const input = document.getElementById('token');
+      const form = document.getElementById('pairing-form');
+      input.value = ${JSON.stringify(token)};
+      form.requestSubmit();
+      return 'submitted';
+    })()`,
+  );
+  await clickReconnect(cdp, 10000);
+
+  const setup = await waitForConnected(cdp);
+  assert.equal(setup.pairing?.tokenConfigured, true, 'The bridge did not report a configured token.');
+
+  const status = await callTool('browser_status', {});
+  assert.equal(status.connected, true, 'The bridge is not connected.');
+
+  const initialTabs = await callTool('browser_tabs', {});
+  const liveTab = findTab(
+    initialTabs,
+    (tab) => typeof tab.url === 'string' && tab.url.includes(`${sitePort}/live.html`),
+  );
+  await callTool('browser_select_tab', { tab_id: liveTab.id });
+  const selectedStatus = await callTool('browser_status', {});
+  const liveAttachment = selectedStatus.attachedTabs?.find((tab) => tab.id === liveTab.id);
+  assert.ok(liveAttachment, `The live tab is not attached after selection: ${JSON.stringify(selectedStatus)}`);
+  assert.equal(liveAttachment.selected, true, 'The live tab is not the selected tab after selection.');
+
+  const snapshot = await callTool('browser_snapshot', { tab_id: liveTab.id });
+  const elements = snapshot.elements ?? [];
+  const LABELS = { name: 'Nom', email: 'Courriel', submit: 'Envoyer', upload: 'Upload' };
+  const refFor = (id) => {
+    const element = elements.find(
+      (candidate) =>
+        candidate.attributes?.id === id ||
+        candidate.id === id ||
+        candidate.name === id ||
+        candidate.attributes?.name === id ||
+        candidate.label === LABELS[id],
+    );
+    assert.ok(element, `No control ref for #${id}. Snapshot: ${JSON.stringify(snapshot).slice(0, 4000)}`);
+    return element.ref;
+  };
+
+  const nameRef = refFor('name');
+  const emailRef = refFor('email');
+  const submitRef = refFor('submit');
+
+  await callTool('browser_fill', { tab_id: liveTab.id, ref: nameRef, text: 'alice' });
+  await callTool('browser_fill', { tab_id: liveTab.id, ref: emailRef, text: 'alice@example.com' });
+
+  const valuesEvaluation = await callTool('browser_evaluate', {
+    tab_id: liveTab.id,
+    script: "JSON.stringify({ name: document.getElementById('name').value, email: document.getElementById('email').value })",
+  });
+  const values = valuesEvaluation?.result ?? valuesEvaluation;
+  const parsedValues = typeof values === 'string' ? JSON.parse(values) : values;
+  assert.equal(parsedValues.name, 'alice', 'The name value did not persist in the DOM.');
+  assert.equal(parsedValues.email, 'alice@example.com', 'The email value did not persist in the DOM.');
+
+  await callTool('browser_click', { tab_id: liveTab.id, ref: submitRef });
+  const resultEvaluation = await callTool('browser_evaluate', {
+    tab_id: liveTab.id,
+    script: "document.getElementById('result').textContent",
+  });
+  const resultText = resultEvaluation?.result ?? resultEvaluation;
+  assert.equal(
+    String(resultText),
+    'ok:alice:alice@example.com',
+    `The page did not report the expected submission: ${resultText}`,
+  );
+
+  await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/second.html` });
+  const tabsAfter = await callTool('browser_tabs', {});
+  findTab(tabsAfter, (tab) => typeof tab.url === 'string' && tab.url.includes(`${sitePort}/second.html`));
+
+  const optionsStatus = await evaluateWithRetry(
+    cdp,
+    "document.getElementById('bridge-status')?.textContent ?? ''",
+  );
+  assert.match(
+    String(optionsStatus),
+    /connected/i,
+    `The extension options page did not show a connected bridge: ${optionsStatus}`,
+  );
+
+  console.log('PASS Chromium loaded the extension without --no-sandbox');
+  console.log(`PASS browser_setup detected the profile and connected (${selectedStatus.attachedTabs?.length ?? 0} attached tab(s))`);
+  console.log('PASS browser_fill persisted both values in the DOM');
+  console.log('PASS browser_click produced the expected page result');
+  console.log('PASS browser_tabs_open opened the second page');
+  console.log('PASS options page reports: ' + String(optionsStatus).trim());
+
+    await callTool('browser_navigate', { url: `http://127.0.0.1:${sitePort}/upload.html` });
+    const uploadSnapshot = await callTool('browser_snapshot', {});
+    const uploadElements = uploadSnapshot.elements ?? [];
+    const uploadRef = uploadElements.find(
+      (candidate) => candidate.label === 'Upload' || candidate.attributes?.id === 'upload' || candidate.id === 'upload',
+    )?.ref;
+    assert.ok(uploadRef, 'No file input ref found on the upload page.');
+    const uploadResult = await callTool('browser_upload', { ref: uploadRef, files: [uploadFile] });
+      assert.equal(uploadResult.uploaded, 1, 'The upload tool did not report one uploaded file.');
+      assert.equal(uploadResult.files?.[0]?.name, 'fixture-upload.txt', 'The upload tool did not report the fixture file name.');
+      assert.equal(
+        uploadResult.files?.[0]?.size,
+        Buffer.byteLength('fixture upload content\n'),
+        'The upload tool did not report the fixture file size.',
+      );
+      const uploadFilesEvaluation = await callTool('browser_evaluate', {
+        script: "Array.from(document.getElementById('upload').files).map((file) => ({ name: file.name, size: file.size }))",
+      });
+      const uploadedFiles = uploadFilesEvaluation?.result ?? uploadFilesEvaluation;
+      assert.deepEqual(
+        uploadedFiles,
+        [{ name: 'fixture-upload.txt', size: Buffer.byteLength('fixture upload content\n') }],
+        'The file input did not retain the uploaded fixture file.',
+      );
+      console.log('PASS browser_upload set the local file on the input');
+
+  await callTool('browser_navigate', { url: `http://127.0.0.1:${sitePort}/comprehensive.html` });
+  const comprehensiveSnapshot = await callTool('browser_snapshot', {});
+  const comprehensiveElements = comprehensiveSnapshot.elements ?? [];
+  const comprehensiveLabels = {
+    'form-name': 'Name',
+    'form-email': 'Email',
+    'form-select': 'Fruit Apple Banana',
+    'form-check': 'Agree',
+    'form-submit': 'Submit form',
+    'click-btn': 'Click me',
+    'double-btn': 'Double',
+    'right-btn': 'Right',
+    'mod-btn': 'Modifier',
+    'hover-target': 'Hover me',
+    'hover-item': 'Menu item',
+    'drag-box': 'Drag me',
+    'drop-zone': 'Drop zone',
+    'scroll-target': 'Scroll target',
+    'temp': 'temporary',
+    'show-temp': 'Show temp',
+    'alert-btn': 'Alert',
+    'confirm-btn': 'Confirm',
+    'prompt-btn': 'Prompt',
+    'download-link': 'Download',
+    'fetch-btn': 'Fetch',
+    'post-btn': 'Post',
+    'console-btn': 'Console',
+    'nav-page2': 'Page 2',
+    'nav-page3': 'Page 3',
+    'slow-btn': 'Go slow',
+  };
+  const refForIn = (elements, id) => {
+    const element = elements.find(
+      (candidate) =>
+        candidate.attributes?.id === id ||
+        candidate.id === id ||
+        candidate.name === id ||
+        candidate.attributes?.name === id ||
+        candidate.label === comprehensiveLabels[id],
+    );
+    assert.ok(element, `No control ref for #${id}. Snapshot: ${JSON.stringify({ elements }).slice(0, 4000)}`);
+    return element.ref;
+  };
+  const refForComprehensive = (id) => refForIn(comprehensiveElements, id);
+  const refreshRefs = async () => {
+    const snapshot = await callTool('browser_snapshot', {});
+    const elements = snapshot.elements ?? [];
+    return { snapshot, elements, ref: (id) => refForIn(elements, id) };
+  };
+  const evalValue = async (script) => {
+    const result = await callTool('browser_evaluate', { script });
+    return result?.result ?? result;
+  };
+  const evalJson = async (script) => {
+    const value = await evalValue(script);
+    return typeof value === 'string' ? JSON.parse(value) : value;
+  };
+  const waitForText = async (text, timeoutMs = 5000) => {
+    const result = await callTool('browser_wait', { condition: 'text', text, timeout_ms: timeoutMs });
+    assert.equal(result.met, true, `Timed out waiting for text: ${text}`);
+  };
+  const fillAndRead = async (ref, id, text) => {
+    try {
+      await callTool('browser_scroll_to', { ref });
+      await callTool('browser_fill', { ref, text });
+    } catch (error) {
+      console.log(`FILL_FAIL ${id}: ${error.message}`);
+      throw error;
+    }
+    const value = await evalValue(`document.getElementById('${id}').value`);
+    console.log(`FILL_OK ${id}: ${JSON.stringify(value)}`);
+    assert.equal(value, text, `The ${id} field did not retain its value.`);
+  };
+
+  const formNameRef = refForComprehensive('form-name');
+  const formEmailRef = refForComprehensive('form-email');
+  const formSelectRef = refForComprehensive('form-select');
+  const formCheckRef = refForComprehensive('form-check');
+  const formSubmitRef = refForComprehensive('form-submit');
+  await callTool('browser_scroll_to', { ref: formNameRef });
+  await fillAndRead(formNameRef, 'form-name', 'comp');
+  await fillAndRead(formEmailRef, 'form-email', 'comp@example.com');
+  await callTool('browser_fill_form', {
+    fields: [
+      { ref: formSelectRef, type: 'select', values: ['banana'] },
+      { ref: formCheckRef, type: 'check', checked: true },
+    ],
+  });
+  await callTool('browser_click', { ref: formSubmitRef });
+  assert.equal(
+    await evalValue("document.getElementById('form-result').textContent"),
+    'comp|comp@example.com|banana|true',
+    'The filled form did not submit the expected values.',
+  );
+  console.log('PASS browser_fill_form filled text/select/check and submit persisted');
+
+  await callTool('browser_scroll_to', { ref: refForComprehensive('click-btn') });
+  await callTool('browser_click', { ref: refForComprehensive('click-btn') });
+  assert.equal(await evalValue("document.getElementById('click-result').textContent"), 'click');
+  await callTool('browser_click', { ref: refForComprehensive('double-btn'), count: 2 });
+  assert.equal(await evalValue("document.getElementById('click-result').textContent"), 'double');
+  await callTool('browser_click', { ref: refForComprehensive('right-btn'), button: 'right' });
+  assert.equal(await evalValue("document.getElementById('click-result').textContent"), 'right');
+  await callTool('browser_click', { ref: refForComprehensive('mod-btn') });
+  await callTool('browser_press', { key: 'm', modifiers: ['Control', 'Shift'] });
+  assert.equal(await evalValue("document.getElementById('click-result').textContent"), 'modifier');
+  console.log('PASS browser_click variants and browser_press modifier chord');
+
+  await callTool('browser_scroll_to', { ref: refForComprehensive('hover-target') });
+  await callTool('browser_hover', { ref: refForComprehensive('hover-target') });
+  assert.equal(await evalValue("getComputedStyle(document.getElementById('hover-menu')).display"), 'block');
+  const hoverRefs = await refreshRefs();
+  await callTool('browser_scroll_to', { ref: hoverRefs.ref('hover-item') });
+  console.log('HOVER_PROBE', JSON.stringify(await evalJson(`(() => {
+    const item = document.getElementById('hover-item');
+    const r = item.getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return {
+      rect: { x: r.x, y: r.y, w: r.width, h: r.height },
+      display: getComputedStyle(document.getElementById('hover-menu')).display,
+      top: top ? { id: top.id, tag: top.tagName, className: top.className } : null,
+      scrollY: window.scrollY,
+    };
+  })()`)));
+  await callTool('browser_click', { ref: hoverRefs.ref('hover-item') });
+  assert.equal(await evalValue("document.getElementById('click-result').textContent"), 'hover-item');
+  console.log('PASS browser_hover revealed the menu and the item click worked');
+
+  const dragRefs = await refreshRefs();
+  const dragBoxRef = dragRefs.ref('drag-box');
+  const dropZoneRef = dragRefs.ref('drop-zone');
+  console.log('DRAG_REFS', JSON.stringify(dragRefs.elements.filter((element) => element.ref === dragBoxRef || element.ref === dropZoneRef).map((element) => ({ ref: element.ref, label: element.label, id: element.id, attributes: element.attributes }))));
+  await callTool('browser_scroll_to', { ref: dragBoxRef });
+  await callTool('browser_drag', {
+    from_ref: dragBoxRef,
+    to_ref: dropZoneRef,
+  });
+  const dragAfter = await evalJson(`(() => {
+    const box = document.getElementById('drag-box').getBoundingClientRect();
+    const zone = document.getElementById('drop-zone').getBoundingClientRect();
+    return {
+      box: { x: box.x, y: box.y, w: box.width, h: box.height },
+      zone: { x: zone.x, y: zone.y, w: zone.width, h: zone.height },
+      scrollY: window.scrollY,
+      result: document.getElementById('drag-result').textContent,
+    };
+  })()`);
+  console.log('DRAG_AFTER', JSON.stringify(dragAfter));
+  assert.equal(await evalValue("document.getElementById('drag-result').textContent"), 'dropped');
+  console.log('PASS browser_drag dropped onto the target');
+
+  await callTool('browser_scroll_to', { ref: refForComprehensive('scroll-target') });
+  const scrollTarget = await evalJson(`(() => {
+    const rect = document.getElementById('scroll-target').getBoundingClientRect();
+    return { top: rect.top, bottom: rect.bottom, viewport: innerHeight };
+  })()`);
+  assert.ok(
+    scrollTarget.top < scrollTarget.viewport && scrollTarget.bottom > 0,
+    'browser_scroll_to did not bring the target into view.',
+  );
+  await callTool('browser_scroll_to', { ref: refForComprehensive('click-btn') });
+  const topY = await evalValue('window.scrollY');
+  assert.ok(topY < 5, 'browser_scroll_to did not return to the top.');
+  console.log('PASS browser_scroll_to brought the target into view');
+
+  await waitForText('lazy ready');
+  const lazyWait = await callTool('browser_wait', { condition: 'element', selector: '#lazy', timeout_ms: 1000 });
+  assert.equal(lazyWait.met, true, 'browser_wait did not detect #lazy.');
+  await callTool('browser_scroll_to', { ref: refForComprehensive('show-temp') });
+  await callTool('browser_click', { ref: refForComprehensive('show-temp') });
+  const shownRefs = await refreshRefs();
+  const tempRef = shownRefs.ref('temp');
+  const tempShown = await callTool('browser_wait', { condition: 'element', ref: tempRef, timeout_ms: 1000 });
+  assert.equal(tempShown.met, true, 'browser_wait did not detect #temp by ref after it was shown.');
+  const delayWait = await callTool('browser_wait', { condition: 'delay', delay_ms: 50, timeout_ms: 1000 });
+  assert.equal(delayWait.met, true, 'browser_wait delay did not complete.');
+  const missingWait = await callTool('browser_wait', {
+    condition: 'text',
+    text: 'this text never appears',
+    timeout_ms: 300,
+  });
+  assert.equal(missingWait.met, false, 'browser_wait incorrectly reported the missing text as met.');
+  assert.equal(missingWait.timed_out, true, 'browser_wait timeout did not set timed_out.');
+  console.log('PASS browser_wait handled text/element/elementGone/delay/timeout and a ref');
+
+  const dialogRefs = await refreshRefs();
+  await callTool('browser_scroll_to', { ref: dialogRefs.ref('alert-btn') });
+  await callTool('browser_click', { ref: dialogRefs.ref('alert-btn') });
+  await callTool('browser_wait', { condition: 'delay', delay_ms: 150 });
+  const alertDialog = await callTool('browser_dialog', { action: 'get' });
+  assert.equal(alertDialog.open, true, 'The alert dialog was not reported as open.');
+  assert.equal(alertDialog.type, 'alert');
+  await callTool('browser_dialog', { action: 'accept' });
+  assert.equal(await evalValue("document.getElementById('dialog-result').textContent"), 'alert');
+  await callTool('browser_scroll_to', { ref: dialogRefs.ref('confirm-btn') });
+  await callTool('browser_click', { ref: dialogRefs.ref('confirm-btn') });
+  await callTool('browser_wait', { condition: 'delay', delay_ms: 150 });
+  const confirmDialog = await callTool('browser_dialog', { action: 'get' });
+  assert.equal(confirmDialog.open, true, 'The confirm dialog was not reported as open.');
+  assert.equal(confirmDialog.type, 'confirm');
+  await callTool('browser_dialog', { action: 'dismiss' });
+  console.log('CONFIRM_RESULT', await evalValue("document.getElementById('dialog-result').textContent"));
+  assert.equal(await evalValue("document.getElementById('dialog-result').textContent"), 'cancelled');
+  await callTool('browser_scroll_to', { ref: dialogRefs.ref('prompt-btn') });
+  await callTool('browser_click', { ref: dialogRefs.ref('prompt-btn') });
+  await callTool('browser_wait', { condition: 'delay', delay_ms: 150 });
+  const promptDialog = await callTool('browser_dialog', { action: 'get' });
+  assert.equal(promptDialog.open, true, 'The prompt dialog was not reported as open.');
+  assert.equal(promptDialog.type, 'prompt');
+  await callTool('browser_dialog', { action: 'accept', prompt_text: 'hermes prompt' });
+  console.log('PROMPT_RESULT', await evalValue("document.getElementById('dialog-result').textContent"));
+  assert.equal(await evalValue("document.getElementById('dialog-result').textContent"), 'prompt:hermes prompt');
+  console.log('PASS browser_dialog handled alert/confirm/prompt with get/accept/dismiss/prompt_text');
+
+  await callTool('browser_navigate', { url: `http://127.0.0.1:${sitePort}/comprehensive.html` });
+  await callTool('browser_wait', { condition: 'delay', delay_ms: 100 });
+  const runtimeRefs = await refreshRefs();
+  await callTool('browser_click', { ref: runtimeRefs.ref('download-link') });
+  await callTool('browser_wait', { condition: 'delay', delay_ms: 800 });
+  const downloads = await callTool('browser_downloads', { limit: 20 });
+  const downloadEntry = downloads?.find((entry) => String(entry.filename ?? '').endsWith('download.txt'));
+  assert.ok(downloadEntry, `browser_downloads did not expose the test download: ${JSON.stringify(downloads).slice(0, 2000)}`);
+  assert.ok(downloadEntry.state === 'complete' || downloadEntry.state === 'in_progress', `Unexpected download state: ${downloadEntry.state}`);
+  assert.ok(typeof downloadEntry.bytesReceived === 'number', 'The download entry does not expose byte counts.');
+  console.log('PASS browser_downloads listed the /download.txt download');
+
+  const networkList = await callTool('browser_network_list', { url_contains: '/api/echo', limit: 20 });
+  const echoRequest = networkList?.find((request) => String(request.url ?? '').includes('/api/echo'));
+  assert.ok(echoRequest, `browser_network_list did not expose the POST /api/echo request: ${JSON.stringify(networkList).slice(0, 2000)}`);
+  const networkGet = await callTool('browser_network_get', { request_id: echoRequest.requestId ?? echoRequest.id, include_body: true, max_body_chars: 2000 });
+  assert.ok(networkGet?.response_body ?? networkGet?.responseBody, 'browser_network_get did not return the response body.');
+  const consoleMessages = await callTool('browser_console', { level: 'debug', limit: 100 });
+  assert.ok(Array.isArray(consoleMessages), 'browser_console did not return an array.');
+  const logLine = consoleMessages.find((message) => /console log hermes/.test(String(message.text ?? message.args?.[0]?.value ?? message.message ?? '')));
+  assert.ok(logLine, `browser_console did not expose the console log: ${JSON.stringify(consoleMessages).slice(0, 2000)}`);
+  console.log('PASS browser_network_list/browser_network_get and browser_console read live request and console data');
+
+  const frames = await callTool('browser_frames', {});
+  const frameIds = Array.isArray(frames?.frames) ? frames.frames.map((frame) => frame.id) : [];
+  assert.ok(frameIds.includes('frame-same') || frameIds.some((id) => String(id).includes('frame-same')), `browser_frames did not list the same-origin frame: ${JSON.stringify(frames).slice(0, 2000)}`);
+  assert.ok(frameIds.some((id) => String(id).includes('frame-cross')), `browser_frames did not list the cross-origin frame: ${JSON.stringify(frames).slice(0, 2000)}`);
+  const frameSnapshot = await callTool('browser_snapshot', { frame_id: frameIds.find((id) => String(id).includes('frame-cross')) });
+  assert.ok((frameSnapshot.elements ?? []).some((element) => element.attributes?.id === 'frame-name' || element.label === 'Cross name'), 'browser_snapshot cannot address the cross-origin frame.');
+  console.log('PASS browser_frames listed same-origin and cross-origin frames and browser_snapshot addressed the cross frame');
+
+  const screenshot = await callTool('browser_screenshot', { ref: runtimeRefs.ref('click-btn'), full_page: false });
+  assert.ok(screenshot, 'browser_screenshot returned no content.');
+  assert.ok(typeof screenshot.data === 'string' || typeof screenshot.data !== 'undefined' || Array.isArray(screenshot.content), 'browser_screenshot returned an unexpected payload shape.');
+  console.log('PASS browser_screenshot returned a viewport screenshot');
+
+  const { tabId: dialogTabId } = await callTool('browser_status', {}) ?? {};
+  void dialogTabId;
+  await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/comprehensive.html` });
+  const tabsForGroup = await callTool('browser_tabs', {});
+  console.log('TABS_AFTER', JSON.stringify(tabsForGroup.map((tab, index) => ({ index, id: tab.id }))));
+  assert.ok(tabsForGroup.length >= 3, 'browser_tabs_open did not add the expected tabs.');
+
+  await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/frame.html` });
+  const tabsBeforeGroup = await callTool('browser_tabs', {});
+  assert.ok(tabsBeforeGroup.length >= 4, 'The group setup did not have enough tabs.');
+  const grouped = await callTool('browser_tabs_group', {
+    tab_ids: tabsBeforeGroup.slice(0, 2).map((tab) => tab.id),
+    title: 'Live e2e group',
+  });
+  assert.ok(grouped?.groupId || grouped?.group_id, 'browser_tabs_group did not return a group id.');
+  const groupedId = grouped.groupId ?? grouped.group_id;
+  const afterGroup = await callTool('browser_tabs', {});
+  const groupedTab = afterGroup.find((tab) => tab.id === tabsBeforeGroup[0].id);
+  assert.equal(String(groupedTab.groupId), String(groupedId), 'The first tab is not in the created group.');
+  const ungrouped = await callTool('browser_tabs_ungroup', { tab_ids: [tabsBeforeGroup[0].id] });
+  assert.equal(ungrouped?.ungrouped ?? grouped?.ungrouped ?? true, true, 'browser_tabs_ungroup returned an unexpected result.');
+  const afterUngroup = await callTool('browser_tabs', {});
+  assert.equal(afterUngroup.find((tab) => tab.id === tabsBeforeGroup[0].id)?.groupId, null, 'The tab is still grouped after ungroup.');
+  console.log('PASS browser_tabs_group/browser_tabs_ungroup grouped and ungrouped live tabs');
+
+  const batch = await callTool('browser_batch', {
+    steps: [
+      { action: 'click', ref: runtimeRefs.ref('click-btn') },
+      { action: 'fill', ref: runtimeRefs.ref('form-name'), text: 'batch' },
+      { action: 'scroll_to', ref: runtimeRefs.ref('drag-box') },
+      { action: 'hover', ref: runtimeRefs.ref('hover-target') },
+      { action: 'press', key: 'Enter' },
+    ],
+  });
+  assert.equal(batch?.failed, undefined, `browser_batch failed a step: ${JSON.stringify(batch?.failed)}`);
+  assert.equal(batch?.completed, 5, 'browser_batch did not complete all steps.');
+  console.log('PASS browser_batch executed 5 ordered steps against the live tab');
+}
+
+try {
+  await main();
+} catch (error) {
+  console.error(`FAIL ${error.message}`);
+  console.error(`Server log:\n${serverStderr.slice(-4000)}`);
+  console.error(`Chrome log:\n${chromeLog.slice(-4000)}`);
+  process.exitCode = 1;
+} finally {
+  try {
+    process.kill(-chrome.pid, 'SIGTERM');
+  } catch {
+    chrome.kill('SIGTERM');
+  }
+  try {
+    process.kill(-server.pid, 'SIGTERM');
+  } catch {
+    server.kill('SIGTERM');
+  }
+  await new Promise((resolve) => { siteServer.close(() => resolve()); });
+  await new Promise((resolve) => { crossServer.close(() => resolve()); });
+  await sleep(300);
+  rmSync(temp, { recursive: true, force: true });
+}

@@ -68,7 +68,7 @@ OMP applies its own MCP approval policy to tool calls. The project makes browser
 hermes plugins install benoitpetit/hermes-browser --enable
 ```
 
-Après l'installation ou une mise à jour, ouvre une nouvelle session Hermes pour découvrir les outils MCP. Si le support MCP optionnel manque (`mcp` absent), installe-le avec `hermes pm install --extra mcp`. Le plugin démarre son pont local sur `127.0.0.1:8766`. Demande à Hermes de mettre en place Hermes Browser : il peut appeler `browser_setup` (vérification de l'extension/du pont et étapes suivantes) et `browser_pair` (génération/du token de raccordement) ; le rapport de setup scanne les profils Chrome/Chromium locaux et propose de charger l'extension si elle n'est pas détectée.
+After installation or an update, open a new Hermes session to discover the MCP tools. If the optional MCP support is missing (`mcp` absent), install it with `hermes pm install --extra mcp`. The plugin starts its local bridge on `127.0.0.1:8766`. Ask Hermes to set up Hermes Browser: it can call `browser_setup` (extension/bridge check and next steps) and `browser_pair` (generate/return the pairing token); the setup report scans local Chrome/Chromium profiles and offers to load the extension if it is not detected.
 
 ## Use
 
@@ -76,13 +76,13 @@ Ask the agent to use the browser. It can call `browser_tabs`, select the tab tha
 
 Chrome's debugger permission may display a native warning when the extension first attaches to a tab. This is Chrome's permission boundary, not a Hermes-specific limitation. Normal website tabs can be controlled after the extension has the required site access. Chrome settings pages, `chrome://` pages, Chrome Web Store pages, extension pages, and other browser-privileged surfaces cannot be controlled by an extension.
 
-### Comportement des actions
+### Action behavior
 
-- `browser_snapshot` renvoie les contrôles interactifs dans `elements` (chaque contrôle a un `ref`), et non dans `controls`.
-- `browser_tabs_open` attend que le nouvel onglet atteigne son URL avant de l'attacher. S'il reste sur une page privilégiée, il renvoie une erreur claire au lieu d'attacher la mauvaise cible.
-- Les actions qui envoient des entrées (`click`, `fill`, `type`, `press`, `scroll`, `hover`, `drag`, `check`) activent l'onglet s'il est au premier plan et incluent `activated: true` dans le résultat. Les actions en lecture seule fonctionnent sur un onglet d'arrière-plan. `fill` vérifie que la valeur est conservée et échoue si la page ne l'accepte pas.
-- Après un redémarrage du serveur MCP, l'extension peut mettre jusqu'à ~30 s (minimum Chrome pour les alarms) à se reconnecter ; `browser_status` peut rester `connected: false` temporairement. Après modification des fichiers de l'extension, recharge-la depuis `chrome://extensions` ; après modification du serveur, relance `npm run build` (inclus dans `npm test`).
-- Si aucun serveur MCP hermes-browser n'écoute sur `127.0.0.1:8766`, l'extension affiche « ! » et un titre « bridge offline » avec l'action et la reprise automatique. Démarre Hermes ou l'outil `hermes-browser` ; l'extension se reconnecte seule. La page Options affiche l'état du pont (connecté, hors ligne ou non apparié) et un bouton Reconnect ; elle se met à jour toutes les 5 s. Avant d'ouvrir le WebSocket, l'extension interroge `http://127.0.0.1:8766/healthz` : si le pont est arrêté ou ne répond pas, elle reste hors ligne et évite l'erreur WebSocket inutile (une tentative peut encore se produire si le pont tombe entre la vérification et l'ouverture).
+- `browser_snapshot` returns interactive controls in `elements` (each control has a `ref`), not in `controls`.
+- `browser_tabs_open` waits for the new tab to reach its URL before attaching it. If it stays on a privileged page, it returns a clear error instead of attaching the wrong target.
+- Actions that send input (`click`, `fill`, `type`, `press`, `scroll`, `hover`, `drag`, `check`) activate the tab if it is in the foreground and include `activated: true` in the result. Read-only actions work on a background tab. `fill` checks that the value is retained and fails if the page does not accept it.
+- After an MCP server restart, the extension may take up to ~30 s (minimum Chrome for alarms) to reconnect; `browser_status` can temporarily stay `connected: false`. After changing extension files, reload it from `chrome://extensions`; after changing the server, run `npm run build` (included in `npm test`).
+- If no hermes-browser MCP server is listening on `127.0.0.1:8766`, the extension shows « ! » and a « bridge offline » title with the action and automatic recovery. Start Hermes or the `hermes-browser` tool; the extension reconnects on its own. The Options page shows the bridge state (connected, offline, or unpaired) and a Reconnect button; it updates every 5 s. Before opening the WebSocket, the extension queries `http://127.0.0.1:8766/healthz`: if the bridge is stopped or does not respond, it stays offline and avoids the unnecessary WebSocket error (an attempt may still occur if the bridge drops between the check and the opening).
 
 ### Sensitive fields
 
@@ -118,6 +118,7 @@ Typing into password, one-time-code, and financial-data fields is disabled by de
 | `browser_drag` | Drag between current-snapshot controls. |
 | `browser_fill` | Fill a writable input. |
 | `browser_fill_form` | Fill text, select, or check controls in order. |
+| `browser_upload` | Set local files on a file input (Chrome and MCP server on the same machine). |
 | `browser_select` | Select one or more dropdown options. |
 | `browser_check` | Set a checkbox or radio control. |
 | `browser_type` | Compatibility alias for `browser_fill`. |
@@ -165,7 +166,7 @@ Open the extension's **Details → Extension options** page and turn on **Allow 
 
 For OMP, run it with this repository as the project directory so `.omp/mcp.json` is loaded. For Hermes, enable the plugin and start a new session. Check the MCP client's approval settings if a tool is visible but its call is denied or requires confirmation.
 
-For a step-by-step French diagnostic that distinguishes Hermes MCP discovery, the Chrome bridge, and the separate Hermes Control browser tools, see [le guide de diagnostic Hermes Browser](docs/diagnostic-hermes-fr.md).
+For the current project state, see [current state](docs/current-state.md).
 
 ## Development
 
@@ -179,6 +180,8 @@ hermes plugins doctor . --ci
 ```
 
 `npm test` builds `server/standalone.cjs` and runs the Node.js test suite, including bridge authentication, tool registration, extension permissions, and package configuration checks.
+
+The live browser test (`npm run test:live`) rebuilds the server and then runs a real e2e in Chromium with a temporary profile and token, without `--no-sandbox`: extension loading, connection, `fill`/`click`, opening a second tab, and the « Bridge connected » state in options. It cleans up afterward and does not touch your real profile or token. It requires Chromium/Chrome and a screen (DISPLAY). `npm test` remains the unit/integration suite.
 
 ## License
 
