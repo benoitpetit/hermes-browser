@@ -49,16 +49,6 @@ test('Hermes portable plugin launches the bundled MCP server with no account cre
   assert.match(serverSource, /HERMES_BROWSER_PORT \?\? 8766/);
 });
 
-test('Oh My Pi project config launches the same bundled MCP server from the repository root', async () => {
-  const mcp = await readJson('.omp/mcp.json');
-  const server = mcp.mcpServers['hermes-browser'];
-  assert.equal(server.type, 'stdio');
-  assert.equal(server.command, 'node');
-  assert.deepEqual(server.args, ['./server/standalone.cjs']);
-  assert.deepEqual(server.env, { HERMES_BROWSER_PORT: '8766' });
-  assert.equal(Object.hasOwn(server, 'cwd'), false, 'OMP defaults MCP cwd to the project root');
-});
-
 test('bundled browser skill teaches the agent to select and attach its target tab', async () => {
   const skill = await readFile(path.join(root, 'skills/hermes-browser/SKILL.md'), 'utf8');
   assert.match(skill, /mcp_hermes_browser_browser_tabs/);

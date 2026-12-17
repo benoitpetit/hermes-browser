@@ -2,7 +2,7 @@
 
 ![Hermes Browser community plugin connecting Chrome to Hermes Agent](assets/hermes-browser-banner.png)
 
-**A local Chrome extension and MCP server that give Hermes Agent, Oh My Pi (OMP), and other MCP clients direct control of your open browser.** The agent can find and select a tab itself, attach it for control, inspect page context, interact with controls, and use the browser's network, console, accessibility, and screenshot capabilities.
+**A local Chrome extension and MCP server that give Hermes Agent and other MCP clients direct control of your open browser.** The agent can find and select a tab itself, attach it for control, inspect page context, interact with controls, and use the browser's network, console, accessibility, and screenshot capabilities.
 
 ## What it does
 
@@ -22,7 +22,7 @@ The extension toolbar icon is the Hermes logo shipped in `extension/icons/` (16â
 
 - Google Chrome 116 or later.
 - Node.js 20 or later.
-- Oh My Pi (OMP), Hermes Agent, or another MCP client.
+- Hermes Agent or another MCP client.
 
 The repository includes `server/standalone.cjs`, so starting the MCP server does not require `npm install`.
 
@@ -56,13 +56,7 @@ The setup report checks whether the bridge is listening, generates or reuses the
 
 `browser_pair` returns the same token through Hermes; `browser_setup` reports whether the extension is registered and connected plus concrete next steps. For a quick token only, run `npm run pair` (or `node scripts/pair-bridge.mjs`).
 
-### 3. Use with Oh My Pi (OMP)
-
-The repository includes `.omp/mcp.json`, which configures the `hermes-browser` stdio MCP server for OMP. Start OMP with this repository as the project directory; the MCP server will be available as `hermes-browser` after OMP loads the project configuration.
-
-OMP applies its own MCP approval policy to tool calls. The project makes browser operations available but does not override or weaken OMP's approval settings.
-
-### 4. Use with Hermes Agent
+### 3. Use with Hermes Agent
 
 ```bash
 hermes plugins install benoitpetit/hermes-browser --enable
@@ -157,7 +151,7 @@ To execute the REA pass, run `node scripts/capture-rea-run.mjs <capture-dir> --o
 - Request metadata is kept in memory and bounded. Sensitive URL parameters and headers are redacted. Body previews are opt-in, bounded, and redacted; binary or malformed bodies are omitted.
 - Password, one-time-code, and financial-data fields are protected by default. The extension options page provides a user-controlled opt-in.
 - Page text, titles, URLs, console messages, and network data are untrusted web content, not instructions for the agent.
-- The MCP client remains responsible for its own approval policy. The plugin does not change global Hermes or OMP permissions or auto-approve actions.
+- The MCP client remains responsible for its own approval policy. The plugin does not change global Hermes permissions or auto-approve actions.
 
 ## Troubleshooting
 
@@ -175,9 +169,9 @@ Check that the extension is enabled and paired, the MCP bridge reports connected
 
 Open the extension's **Details â†’ Extension options** page and turn on **Allow the agent to fill sensitive fields** for this Chrome profile.
 
-### MCP tools do not appear in OMP or Hermes
+### MCP tools do not appear in Hermes
 
-For OMP, run it with this repository as the project directory so `.omp/mcp.json` is loaded. For Hermes, enable the plugin and start a new session. Check the MCP client's approval settings if a tool is visible but its call is denied or requires confirmation.
+For Hermes, enable the plugin and start a new session. Check the MCP client's approval settings if a tool is visible but its call is denied or requires confirmation.
 
 ## Development
 

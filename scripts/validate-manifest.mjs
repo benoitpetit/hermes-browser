@@ -25,8 +25,4 @@ for (const filename of [manifest.background.service_worker, 'helpers.mjs', 'requ
 const server = JSON.parse(await readFile(path.join(root, 'mcp.json'), 'utf8')).mcpServers['hermes-browser'];
 assert.deepEqual(server.args, ['${PLUGIN_ROOT}/server/standalone.cjs'], 'MCP must launch the bundled standalone server.');
 await access(path.join(root, 'server', 'standalone.cjs'));
-const ompServer = JSON.parse(await readFile(path.join(root, '.omp', 'mcp.json'), 'utf8')).mcpServers['hermes-browser'];
-assert.equal(ompServer.type, 'stdio', 'OMP must use an stdio MCP server.');
-assert.equal(ompServer.command, 'node', 'OMP must launch the bundled server with Node.js.');
-assert.deepEqual(ompServer.args, ['./server/standalone.cjs'], 'OMP must launch the standalone server from the project root.');
 console.log(`Manifest valid — Chrome extension ID ${extensionId}; broad site access is declared and Chrome user grants are required.`);
