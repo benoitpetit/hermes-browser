@@ -1,6 +1,6 @@
 # Usage
 
-This page covers everyday browser control. The authoritative list of all **77 MCP tools** is the tool table in the main [README](../README.md); use the tool names there when calling Hermes directly.
+This page covers everyday browser control. The authoritative list of all **78 MCP tools** is the tool table in the main [README](../README.md); use the tool names there when calling Hermes directly.
 
 ## Default runtime and approval
 
@@ -40,7 +40,7 @@ These tools require the `bookmarks`/`history` permissions and, for PDF/downloads
 
 ## Headless / non-visual use
 
-The plugin controls an existing Chrome instance; it does not install or launch Chrome. Start Chrome manually with `--headless=new --load-extension=<extension>` and a paired profile/bridge, then use the same tools. A headless launcher CLI is available: `node scripts/launch-chrome.mjs --headless --profile <dir> --debug-port 9222 --url <url>`; it stays alive, owns Chrome, and cleans a temporary profile. `node scripts/capture-real-site.mjs --headless --url <url> --out <dir>` captures a real site headlessly. There is no generic `browser_launch` MCP tool. Headless window focus may be a no-op; verify with readbacks, not just a screenshot. Do not use `--no-sandbox`; if a leftover Chrome process was started with it, kill that process and relaunch normally.
+The plugin controls an existing Chrome instance and can launch an isolated headless Chrome through `browser_launch` (start/status/stop, temporary profile, optional pairing) or `node scripts/launch-chrome.mjs --headless --profile <dir> --debug-port 9222 --url <url>`. `node scripts/capture-real-site.mjs --headless --url <url> --out <dir>` captures a real site headlessly. Headless window focus may be a no-op; verify with readbacks, not just a screenshot. Do not use `--no-sandbox`; if a leftover Chrome process was started with it, kill that process and relaunch normally.
 
 ## Polling watcher and workflow
 
@@ -63,4 +63,4 @@ See [Capture and REA](capture-and-rea.md) for artifacts, limits, dry runs, and s
 
 ## Limits
 
-Capture is point-in-time; the watcher is bounded polling, not a CDP event stream; `browser_workflow` is a manual one-shot runner, not a scheduler/recorder/replay. There is no runtime profiler/tracing or network interception/routing/mocking; service worker/storage quotas/caches and automatic extension installation/updates are not exposed. No generic `browser_launch` tool. Chrome internal/privileged pages, `chrome://` pages, the Web Store, and extension pages cannot be controlled. `file://` requires Chrome's **Allow access to file URLs** grant. These are intentional boundaries, not missing features to bypass.
+Capture is point-in-time; the watcher is bounded polling, not a CDP event stream; `browser_workflow` is a manual one-shot runner, not a scheduler/recorder/replay. There is no runtime profiler/tracing or network interception/routing/mocking; service worker/storage quotas/caches and automatic extension installation/updates are not exposed. Chrome internal/privileged pages, `chrome://` pages, the Web Store, and extension pages cannot be controlled. `file://` requires Chrome's **Allow access to file URLs** grant. These are intentional boundaries, not missing features to bypass.

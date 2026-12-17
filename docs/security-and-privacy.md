@@ -26,7 +26,7 @@ Hermes Browser gives an MCP client broad control of an existing Chrome profile. 
 
 ## Limits and safe failure
 
-- The plugin controls an existing Chrome instance; it does not install/launch Chrome or bypass Chrome security. Headless requires a manual launch/pair; there is no generic `browser_launch` tool.
+- The plugin controls an existing Chrome instance and can launch an isolated Chrome through `browser_launch` (start/status/stop, temporary profile, optional pairing, no `--no-sandbox`); it does not bypass Chrome security.
 - There is no runtime profiler/tracing or network interception/routing/mocking; service worker/storage quotas/caches and automatic extension installation/updates are not exposed. These are intentional boundaries.
 - Do not use `--no-sandbox`. If a leftover Chrome process was started with it, kill that process and relaunch normally.
 - If the bridge/extension/token is misconfigured, tools fail with clear errors rather than pretending success. The setup/troubleshooting docs name the recovery path.

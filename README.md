@@ -4,7 +4,7 @@
 
 **A local Chrome extension and MCP server that give Hermes Agent and other MCP clients direct control of your open browser.** The agent can find and select a tab itself, attach it for control, inspect page context, interact with controls, and use the browser's network, console, accessibility, and screenshot capabilities.
 
-Hermes Browser exposes **77 MCP tools** for tabs, pages, forms, evidence capture, polling/watch/workflow automation, permissions/emulation/network/cookies, windows/bookmarks/history, PDF export, and download actions.
+Hermes Browser exposes **78 MCP tools** for tabs, pages, forms, evidence capture, polling/watch/workflow automation, permissions/emulation/network/cookies, windows/bookmarks/history, PDF export, download actions, and isolated Chrome launch control.
 
 ## Documentation
 
@@ -150,7 +150,7 @@ Typing into password, one-time-code, and financial-data fields is disabled by de
 
 ### Headless and tab organization
 
-The plugin controls an existing Chrome instance; it does not install or launch Chrome by itself. A non-visual/headless run is possible by starting Chrome with `--headless=new --load-extension=<extension>` and a paired profile/bridge; the same MCP tools then control the tabs. A headless launcher CLI is available: `node scripts/launch-chrome.mjs --headless --profile <dir> --debug-port 9222 --url <url>`; it stays alive, owns Chrome, and cleans a temporary profile. `node scripts/capture-real-site.mjs --headless --url <url> --out <dir>` captures a real site headlessly. There is no generic `browser_launch` MCP tool yet, and headless window activation/focus may be a no-op; use `browser_tabs_focus` only when the target window exists. Do not add `--no-sandbox` to satisfy headless mode.
+The plugin controls an existing Chrome instance and can also launch an isolated headless Chrome through the `browser_launch` MCP tool (start/status/stop, temporary profile, optional extension pairing, no `--no-sandbox`) or the `node scripts/launch-chrome.mjs --headless --profile <dir> --debug-port 9222 --url <url>` CLI. `node scripts/capture-real-site.mjs --headless --url <url> --out <dir>` captures a real site headlessly. Headless window activation/focus may be a no-op; use `browser_tabs_focus` only when the target window exists. Do not add `--no-sandbox` to satisfy headless mode.
 
 Tab organization includes pin/unpin, duplicate, move (window/index, `-1` appends), close-many, and colored tab groups. Saved tab groups are not exposed yet.
 
@@ -174,7 +174,7 @@ Tab organization includes pin/unpin, duplicate, move (window/index, `-1` appends
 
 `browser_pdf` uses `Page.printToPDF` and writes a local PDF to `output_dir` (default temp), returning path/bytes. `browser_downloads_cancel` cancels an active download, `browser_downloads_show` reveals it in the OS file manager, and `browser_downloads_clear` clears all download history (destructive; `all: true`). Download ids are exposed by `browser_downloads`.
 
-Current limits: capture is point-in-time, and the watcher is bounded polling, not a CDP event stream; `browser_workflow` is a manual one-shot runner, not a scheduler/recorder/replay; there is no runtime profiler/tracing or network interception/routing/mocking; service worker/storage quotas/caches and automatic extension installation/updates are not exposed. Saved tab groups, a generic `browser_launch`, and profiler/interception/install-auto-update features are not exposed. Permissions, device metrics/network conditions, cookies, windows, bookmarks, history, PDF export, and download actions are exposed; browser-level permission changes require `--remote-debugging-port=9222`, and cookie clearing is profile-wide.
+Current limits: capture is point-in-time, and the watcher is bounded polling, not a CDP event stream; `browser_workflow` is a manual one-shot runner, not a scheduler/recorder/replay; there is no runtime profiler/tracing or network interception/routing/mocking; service worker/storage quotas/caches and automatic extension installation/updates are not exposed. Saved tab groups and profiler/interception/install-auto-update features are not exposed. Permissions, device metrics/network conditions, cookies, windows, bookmarks, history, PDF export, download actions, and isolated Chrome launch are exposed; browser-level permission changes require `--remote-debugging-port=9222`, and cookie clearing is profile-wide.
 
 ## MCP tools
 
@@ -257,6 +257,7 @@ Current limits: capture is point-in-time, and the watcher is bounded polling, no
 | `browser_downloads_cancel` | Cancel an active download by id; completed downloads cannot be cancelled. |
 | `browser_downloads_show` | Show a download in the operating system file manager. |
 | `browser_downloads_clear` | Clear all download history (destructive; requires `all: true`). |
+| `browser_launch` | Start, report, or stop an isolated MCP-managed Chrome instance (headless by default, optional extension pairing, no `--no-sandbox`). |
 
 ## Capture an evidence bundle
 

@@ -19,7 +19,7 @@ function fakeBroker(status = { connected: false, attachedTabs: [] }) {
   };
 }
 
-test('Hermes exposes 77 browser-control tools covering OpenCode’s core workflows', () => {
+test('Hermes exposes 78 browser-control tools covering OpenCode’s core workflows', () => {
   const tools = createBrowserTools(fakeBroker());
   assert.deepEqual([...tools.keys()], [
     'browser_status', 'browser_setup', 'browser_rotate_token', 'browser_pair', 'browser_tabs', 'browser_select_tab', 'browser_activate_tab',
@@ -38,6 +38,7 @@ test('Hermes exposes 77 browser-control tools covering OpenCode’s core workflo
     'browser_bookmarks_list', 'browser_bookmarks_create', 'browser_bookmarks_remove',
     'browser_history_list', 'browser_history_delete',
     'browser_pdf', 'browser_downloads_cancel', 'browser_downloads_show', 'browser_downloads_clear',
+    'browser_launch',
   ]);
 });
 
@@ -49,7 +50,7 @@ test('read-only tools are marked for Hermes approval and actions are writes', ()
   for (const name of ['browser_select_tab', 'browser_activate_tab', 'browser_tabs_open', 'browser_tabs_focus', 'browser_tabs_close', 'browser_tabs_pin', 'browser_tabs_unpin', 'browser_tabs_duplicate', 'browser_tabs_move', 'browser_tabs_close_many', 'browser_tabs_group', 'browser_tabs_ungroup', 'browser_navigate', 'browser_back', 'browser_forward', 'browser_reload', 'browser_stop', 'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_fill_form', 'browser_upload', 'browser_select', 'browser_check', 'browser_type', 'browser_evaluate', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_dialog', 'browser_clear_requests', 'browser_capture_case', 'browser_batch', 'browser_watch_start', 'browser_watch_stop', 'browser_workflow', 'browser_set_permission', 'browser_clear_permissions', 'browser_emulate', 'browser_clear_emulation', 'browser_network_conditions', 'browser_clear_network_conditions', 'browser_cookies_set', 'browser_cookies_clear',
     'browser_windows_open', 'browser_windows_focus', 'browser_windows_close', 'browser_bookmarks_create', 'browser_bookmarks_remove', 'browser_history_delete',
     'browser_rotate_token',
-    'browser_pdf', 'browser_downloads_cancel', 'browser_downloads_show', 'browser_downloads_clear']) {
+    'browser_pdf', 'browser_downloads_cancel', 'browser_downloads_show', 'browser_downloads_clear', 'browser_launch']) {
     assert.equal(tools.get(name).annotations.readOnlyHint, false);
   }
 });

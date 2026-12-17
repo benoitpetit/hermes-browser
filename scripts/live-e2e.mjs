@@ -1368,6 +1368,24 @@ async function main() {
   assert.notEqual(rotatedPair.token, token, 'browser_pair did not return the rotated token.');
   assert.match(rotatedPair.token, /^[0-9a-f]{64}$/, 'The rotated token has an unexpected format.');
   console.log('PASS browser_pair/browser_rotate_token rotate and return a new token');
+
+  const launchIdle = await callTool('browser_launch', { action: 'status' });
+  assert.equal(launchIdle.running, false, 'browser_launch should start idle.');
+  const launchedHeadless = await callTool('browser_launch', {
+    action: 'start',
+    headless: true,
+    debug_port: 9223,
+    url: 'about:blank',
+    pair: false,
+    timeout_ms: 20000,
+  });
+  assert.equal(launchedHeadless.running, true, 'browser_launch did not start Chrome.');
+  assert.equal(launchedHeadless.paired, false, 'browser_launch pair:false should not pair.');
+  const launchedStatus = await callTool('browser_launch', { action: 'status' });
+  assert.equal(launchedStatus.running, true, 'browser_launch status lost the running instance.');
+  const stoppedLaunch = await callTool('browser_launch', { action: 'stop' });
+  assert.equal(stoppedLaunch.running, false, 'browser_launch stop did not stop Chrome.');
+  console.log('PASS browser_launch starts, reports, and stops an isolated headless Chrome');
 }
 
 try {

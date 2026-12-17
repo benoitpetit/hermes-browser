@@ -67,6 +67,7 @@ export function createBrowserTools(broker, options = {}) {
     loadToken: options.loadToken,
     tokenPath: options.tokenPath,
     tokenConfigured: options.tokenConfigured,
+    launcher: options.launcher ?? null,
   };
   const tokenPath = () => settings.tokenPath ?? resolvePairingTokenPath({ env: settings.env, homeDirectory: settings.homeDirectory });
   const isTokenConfigured = () => settings.tokenConfigured ?? isPairingTokenConfigured({ env: settings.env, homeDirectory: settings.homeDirectory });
@@ -784,6 +785,35 @@ export function createBrowserTools(broker, options = {}) {
     annotations: destructiveAction,
     inputSchema: z.object({ all: z.literal(true) }),
     handler: async ({ all }) => broker.request('browser.downloads_clear', { all }),
+  });
+
+  tools.set('browser_launch', {
+    description: 'Starts, reports, or stops a browser Chrome instance managed by the MCP server (headless by default, isolated profile, controlled extension pairing, no --no-sandbox).',
+    annotations: browserAction,
+    inputSchema: z.object({
+      action: z.enum(['start', 'status', 'stop']).default('status'),
+      profile: z.string().min(1).max(2000).optional().describe('Optional existing profile directory; omit for a temporary isolated profile.'),
+      headless: z.boolean().default(true),
+      url: z.string().min(1).max(4000).default('about:blank'),
+      debug_port: z.number().int().min(1).max(65535).optional().describe('Chrome DevTools port (default 9222).'),
+      timeout_ms: z.number().int().min(100).max(60000).default(20000),
+      pair: z.boolean().default(true).describe('Pair the extension to the local bridge after Chrome starts.'),
+    }),
+    handler: async (args) => {
+      if (!settings.launcher) throw new Error('Browser launcher is unavailable in this server context.');
+      if (args.action === 'start') {
+        return settings.launcher.start({
+          profile: args.profile,
+          headless: args.headless,
+          url: args.url,
+          debugPort: args.debug_port,
+          timeoutMs: args.timeout_ms,
+          pair: args.pair,
+        });
+      }
+      if (args.action === 'stop') return settings.launcher.stop();
+      return settings.launcher.status();
+    },
   });
 
   return tools;

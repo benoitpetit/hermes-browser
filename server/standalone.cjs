@@ -3261,8 +3261,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path7) {
-      let input2 = path7;
+    function removeDotSegments(path9) {
+      let input2 = path9;
       const output2 = [];
       let nextSlash = -1;
       let len = 0;
@@ -3336,11 +3336,11 @@ var require_utils = __commonJS({
       }
       return output2.join("");
     }
-    function removeDotSegmentsRelative(path7) {
-      if (path7 === "" || path7[0] === "/") {
-        return removeDotSegments(path7);
+    function removeDotSegmentsRelative(path9) {
+      if (path9 === "" || path9[0] === "/") {
+        return removeDotSegments(path9);
       }
-      const segments = path7.split("/");
+      const segments = path9.split("/");
       const last = segments.length - 1;
       const output2 = [];
       let trailingDirectory = false;
@@ -3703,8 +3703,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path7 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path7 && path7 !== "/" ? path7 : void 0;
+        const path9 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path9 && path9 !== "/" ? path9 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -11041,7 +11041,7 @@ var require_websocket_server = __commonJS({
 });
 
 // server/server.mjs
-var import_node_path6 = __toESM(require("node:path"), 1);
+var import_node_path8 = __toESM(require("node:path"), 1);
 var import_node_http = require("node:http");
 
 // node_modules/zod/v3/helpers/util.js
@@ -11418,8 +11418,8 @@ function getErrorMap() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path7, errorMaps, issueData } = params;
-  const fullPath = [...path7, ...issueData.path || []];
+  const { data, path: path9, errorMaps, issueData } = params;
+  const fullPath = [...path9, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -11534,11 +11534,11 @@ var errorUtil;
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path7, key) {
+  constructor(parent, value, path9, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path7;
+    this._path = path9;
     this._key = key;
   }
   get path() {
@@ -15493,10 +15493,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path7) {
-  if (!path7)
+function getElementAtPath(obj, path9) {
+  if (!path9)
     return obj;
-  return path7.reduce((acc, key) => acc?.[key], obj);
+  return path9.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -15836,11 +15836,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path7, issues) {
+function prefixIssues(path9, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path7);
+    iss.path.unshift(path9);
     return iss;
   });
 }
@@ -16302,16 +16302,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path7 = []) => {
+  const processError = (error63, path9 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path7, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path9, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path9, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path9, ...issue2.path]);
       } else {
-        const fullpath = [...path7, ...issue2.path];
+        const fullpath = [...path9, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -16350,17 +16350,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path7 = []) => {
+  const processError = (error63, path9 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path7, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path9, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path9, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path9, ...issue2.path]);
       } else {
-        const fullpath = [...path7, ...issue2.path];
+        const fullpath = [...path9, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -16399,8 +16399,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path7 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path7) {
+  const path9 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path9) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -31951,11 +31951,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path7) {
-  if (path7.length === 0) {
+function getDotPath(path9) {
+  if (path9.length === 0) {
     return "object root";
   }
-  return path7.reduce((acc, seg, index) => {
+  return path9.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -34182,13 +34182,13 @@ function resolveRef(ref2, ctx) {
   if (!ref2.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path7 = ref2.slice(1).split("/").filter(Boolean);
-  if (path7.length === 0) {
+  const path9 = ref2.slice(1).split("/").filter(Boolean);
+  if (path9.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path7[0] === defsKey) {
-    const key = path7[1] === void 0 ? void 0 : decodeJSONPointerSegment(path7[1]);
+  if (path9[0] === defsKey) {
+    const key = path9[1] === void 0 ? void 0 : decodeJSONPointerSegment(path9[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref2}`);
     }
@@ -40452,6 +40452,7 @@ var import_sender = __toESM(require_sender(), 1);
 var import_subprotocol = __toESM(require_subprotocol(), 1);
 var import_websocket = __toESM(require_websocket(), 1);
 var import_websocket_server = __toESM(require_websocket_server(), 1);
+var wrapper_default = import_websocket.default;
 
 // src/bridge-broker.mjs
 var import_node_crypto = require("node:crypto");
@@ -41736,7 +41737,7 @@ function createWatcherManager({ broker, now = () => Date.now(), outputRoot = pro
 // src/workflow.mjs
 function createWorkflowRunner({
   runStep,
-  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  sleep: sleep3 = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 } = {}) {
   if (typeof runStep !== "function") throw new TypeError("A runStep function is required.");
   function failure2(completed, total, stoppedAt, results, error62) {
@@ -41768,7 +41769,7 @@ function createWorkflowRunner({
         } catch (error62) {
           if (attempt < retries) {
             attempt += 1;
-            if (delayMs > 0) await sleep(delayMs);
+            if (delayMs > 0) await sleep3(delayMs);
             continue;
           }
           const message = error62?.message ?? String(error62);
@@ -41777,7 +41778,7 @@ function createWorkflowRunner({
           break;
         }
       }
-      if (delayMs > 0 && index < steps.length - 1) await sleep(delayMs);
+      if (delayMs > 0 && index < steps.length - 1) await sleep3(delayMs);
     }
     return { ok: true, completed, total: steps.length, results };
   }
@@ -41832,7 +41833,8 @@ function createBrowserTools(broker, options = {}) {
     detectExtension: options.detectExtension,
     loadToken: options.loadToken,
     tokenPath: options.tokenPath,
-    tokenConfigured: options.tokenConfigured
+    tokenConfigured: options.tokenConfigured,
+    launcher: options.launcher ?? null
   };
   const tokenPath = () => settings.tokenPath ?? resolvePairingTokenPath({ env: settings.env, homeDirectory: settings.homeDirectory });
   const isTokenConfigured = () => settings.tokenConfigured ?? isPairingTokenConfigured({ env: settings.env, homeDirectory: settings.homeDirectory });
@@ -42496,11 +42498,11 @@ function createBrowserTools(broker, options = {}) {
       if (!response?.base64) throw new Error("browser.pdf returned no PDF data.");
       const fs = await import("node:fs/promises");
       const os = await import("node:os");
-      const path7 = await import("node:path");
+      const path9 = await import("node:path");
       const { randomUUID: randomUUID2 } = await import("node:crypto");
       const dir = args.output_dir ?? os.tmpdir();
       await fs.mkdir(dir, { recursive: true });
-      const file2 = path7.join(dir, `hermes-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}-${randomUUID2().slice(0, 8)}.pdf`);
+      const file2 = path9.join(dir, `hermes-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}-${randomUUID2().slice(0, 8)}.pdf`);
       const buffer = Buffer.from(response.base64, "base64");
       await fs.writeFile(file2, buffer);
       return { path: file2, bytes: buffer.byteLength, tab_id: response.tab_id ?? args.tab_id };
@@ -42524,8 +42526,348 @@ function createBrowserTools(broker, options = {}) {
     inputSchema: external_exports.object({ all: external_exports.literal(true) }),
     handler: async ({ all }) => broker.request("browser.downloads_clear", { all })
   });
+  tools.set("browser_launch", {
+    description: "Starts, reports, or stops a browser Chrome instance managed by the MCP server (headless by default, isolated profile, controlled extension pairing, no --no-sandbox).",
+    annotations: browserAction,
+    inputSchema: external_exports.object({
+      action: external_exports.enum(["start", "status", "stop"]).default("status"),
+      profile: external_exports.string().min(1).max(2e3).optional().describe("Optional existing profile directory; omit for a temporary isolated profile."),
+      headless: external_exports.boolean().default(true),
+      url: external_exports.string().min(1).max(4e3).default("about:blank"),
+      debug_port: external_exports.number().int().min(1).max(65535).optional().describe("Chrome DevTools port (default 9222)."),
+      timeout_ms: external_exports.number().int().min(100).max(6e4).default(2e4),
+      pair: external_exports.boolean().default(true).describe("Pair the extension to the local bridge after Chrome starts.")
+    }),
+    handler: async (args) => {
+      if (!settings.launcher) throw new Error("Browser launcher is unavailable in this server context.");
+      if (args.action === "start") {
+        return settings.launcher.start({
+          profile: args.profile,
+          headless: args.headless,
+          url: args.url,
+          debugPort: args.debug_port,
+          timeoutMs: args.timeout_ms,
+          pair: args.pair
+        });
+      }
+      if (args.action === "stop") return settings.launcher.stop();
+      return settings.launcher.status();
+    }
+  });
   return tools;
 }
+
+// src/launcher.mjs
+var import_promises4 = require("node:fs/promises");
+var import_node_os4 = require("node:os");
+var import_node_path7 = __toESM(require("node:path"), 1);
+
+// scripts/chrome-launch.mjs
+var import_node_child_process = require("node:child_process");
+var import_promises3 = require("node:fs/promises");
+var import_node_path6 = __toESM(require("node:path"), 1);
+var import_node_url = require("node:url");
+var import_meta = {};
+var here = process.cwd();
+try {
+  if (typeof import_meta !== "undefined" && typeof import_meta.url === "string") {
+    here = import_node_path6.default.dirname((0, import_node_url.fileURLToPath)(import_meta.url));
+  }
+} catch {
+}
+var DEFAULT_EXTENSION = import_node_path6.default.resolve(here, "../extension");
+var DEFAULT_EXTENSION_ID2 = "fljmlgmegdhccacggimenpjgpghifmoh";
+var DEFAULT_DEBUG_PORT = 9222;
+var DEFAULT_TIMEOUT_MS = 2e4;
+var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+function buildChromeArgs({ profile, extension: extension2, debugPort, headless, url: url2 }) {
+  return [
+    `--user-data-dir=${profile}`,
+    `--load-extension=${extension2}`,
+    `--remote-debugging-port=${debugPort}`,
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-dev-shm-usage",
+    ...headless ? ["--headless=new"] : [],
+    url2
+  ];
+}
+async function createOptionsTarget(debugPort, extensionId2) {
+  const deadline = Date.now() + 2e4;
+  let lastError = "unknown";
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:${debugPort}/json/new?chrome-extension://${extensionId2}/options.html`,
+        { method: "PUT" }
+      );
+      if (response.ok) {
+        const target = await response.json();
+        if (target?.webSocketDebuggerUrl) return target;
+        lastError = "target without webSocketDebuggerUrl";
+      } else {
+        lastError = `HTTP ${response.status}`;
+      }
+    } catch (error62) {
+      lastError = error62.message;
+    }
+    await sleep(250);
+  }
+  throw new Error(`Unable to open the extension options page (${lastError}).`);
+}
+async function pairExtension({
+  debugPort,
+  extensionId: extensionId2 = DEFAULT_EXTENSION_ID2,
+  token,
+  timeoutMs = 3e4
+}) {
+  if (!/^[a-f0-9]{64}$/.test(token)) {
+    throw new Error("Pairing token must be 64 lowercase hexadecimal characters.");
+  }
+  const target = await createOptionsTarget(debugPort, extensionId2);
+  const cdp = new wrapper_default(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    cdp.once("open", resolve);
+    cdp.once("error", reject);
+  });
+  let nextId = 0;
+  const pending = /* @__PURE__ */ new Map();
+  cdp.on("message", (raw) => {
+    const message = JSON.parse(raw.toString());
+    if (!message.id || !pending.has(message.id)) return;
+    const { resolve, reject } = pending.get(message.id);
+    pending.delete(message.id);
+    if (message.error) reject(new Error(message.error.message));
+    else resolve(message.result);
+  });
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = ++nextId;
+    pending.set(id, { resolve, reject });
+    cdp.send(JSON.stringify({ id, method, params }));
+  });
+  const evaluate = async (expression, attempts = 20) => {
+    let lastError = "unknown";
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      try {
+        const result = await send("Runtime.evaluate", {
+          expression,
+          awaitPromise: true,
+          returnByValue: true
+        });
+        if (result?.exceptionDetails) {
+          lastError = result.exceptionDetails.text ?? "CDP evaluation failed";
+          continue;
+        }
+        return result?.result?.value;
+      } catch (error62) {
+        lastError = error62.message;
+      }
+      await sleep(250);
+    }
+    throw new Error(`Could not evaluate in the options page: ${lastError}`);
+  };
+  const readOptionsState = () => evaluate(`(() => ({
+    status: document.getElementById('status')?.textContent ?? '',
+    bridge: document.getElementById('bridge-status')?.textContent ?? '',
+    reconnectDisabled: document.getElementById('reconnect')?.disabled ?? null,
+  }))()`);
+  const submitPairing = () => evaluate(`(() => {
+    const input = document.getElementById('token');
+    const form = document.getElementById('pairing-form');
+    if (!input || !form) return 'not-ready';
+    input.value = ${JSON.stringify(token)};
+    form.requestSubmit();
+    return true;
+  })()`);
+  const closeTarget = async () => {
+    try {
+      await send("Target.closeTarget", { targetId: target.id });
+    } catch {
+    }
+  };
+  const deadline = Date.now() + timeoutMs;
+  let lastState = null;
+  while (Date.now() < deadline) {
+    lastState = await readOptionsState().catch(() => lastState);
+    if (lastState?.bridge && /connected/i.test(lastState.bridge)) {
+      await closeTarget();
+      cdp.close();
+      return lastState;
+    }
+    await submitPairing().catch(() => {
+    });
+    await sleep(500);
+    lastState = await readOptionsState().catch(() => lastState);
+    if (lastState?.reconnectDisabled === false) {
+      await evaluate(`document.getElementById('reconnect').click()`).catch(() => {
+      });
+      await sleep(1e3);
+      lastState = await readOptionsState().catch(() => lastState);
+    }
+  }
+  await closeTarget();
+  cdp.close();
+  throw new Error(`Extension pairing did not become connected within ${timeoutMs}ms. Options state: ${JSON.stringify(lastState)}.`);
+}
+async function launchChrome({
+  chromePath = process.env.CHROME_PATH ?? "chromium",
+  profile,
+  extension: extension2 = DEFAULT_EXTENSION,
+  debugPort = DEFAULT_DEBUG_PORT,
+  headless = false,
+  url: url2 = "about:blank",
+  env = process.env,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  onLog = () => {
+  }
+} = {}) {
+  if (!profile) throw new Error("profile is required");
+  await (0, import_promises3.mkdir)(profile, { recursive: true });
+  const child = (0, import_node_child_process.spawn)(chromePath, buildChromeArgs({ profile, extension: extension2, debugPort, headless, url: url2 }), {
+    cwd: import_node_path6.default.dirname(profile),
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: true
+  });
+  let log = "";
+  const appendLog = (chunk) => {
+    log += chunk;
+    onLog(chunk);
+  };
+  child.stdout.setEncoding("utf8");
+  child.stdout.on("data", appendLog);
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", appendLog);
+  const waitForDevTools = async () => {
+    const deadline = Date.now() + timeoutMs;
+    let lastError = "unknown";
+    while (Date.now() < deadline) {
+      if (child.exitCode !== null) {
+        throw new Error(`Chrome exited before DevTools was ready (${child.exitCode}).
+${log.slice(-4e3)}`);
+      }
+      try {
+        const response = await fetch(`http://127.0.0.1:${debugPort}/json/version`);
+        if (response.ok) return;
+        lastError = `HTTP ${response.status}`;
+      } catch (error62) {
+        lastError = error62.message;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    throw new Error(`Chrome DevTools did not start (${lastError}).
+${log.slice(-4e3)}`);
+  };
+  const stop = async () => {
+    if (child.exitCode !== null) return;
+    try {
+      process.kill(-child.pid, "SIGTERM");
+    } catch {
+      try {
+        child.kill("SIGTERM");
+      } catch {
+      }
+    }
+  };
+  return { child, getLog: () => log, waitForDevTools, stop };
+}
+
+// src/launcher.mjs
+var sleep2 = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+var BrowserLauncher = class {
+  constructor({
+    extensionDir,
+    extensionId: extensionId2,
+    token,
+    chromePath = process.env.CHROME_PATH ?? "chromium",
+    defaultDebugPort = 9222
+  }) {
+    this.extensionDir = extensionDir;
+    this.extensionId = extensionId2;
+    this.token = token;
+    this.chromePath = chromePath;
+    this.defaultDebugPort = defaultDebugPort;
+    this.current = null;
+  }
+  status() {
+    if (!this.current) return { running: false };
+    return {
+      running: true,
+      pid: this.current.launched.child.pid,
+      profile: this.current.profile,
+      debug_port: this.current.debugPort,
+      url: this.current.url,
+      headless: this.current.headless,
+      paired: this.current.paired
+    };
+  }
+  async start({
+    profile,
+    headless = true,
+    url: url2 = "about:blank",
+    debugPort,
+    timeoutMs = 2e4,
+    pair = true
+  } = {}) {
+    if (this.current) throw new Error("A launched Chrome instance is already running. Stop it first.");
+    if (pair && !this.token) throw new Error("Pairing token is not configured.");
+    const port2 = debugPort ?? this.defaultDebugPort;
+    const temp = !profile;
+    const profileDir = profile ?? await (0, import_promises4.mkdtemp)(import_node_path7.default.join((0, import_node_os4.tmpdir)(), "hermes-browser-launch-"));
+    let launched;
+    try {
+      launched = await launchChrome({
+        chromePath: this.chromePath,
+        profile: profileDir,
+        extension: this.extensionDir,
+        debugPort: port2,
+        headless,
+        url: url2,
+        timeoutMs
+      });
+      await launched.waitForDevTools();
+      let paired = false;
+      if (pair) {
+        await pairExtension({
+          debugPort: port2,
+          extensionId: this.extensionId,
+          token: this.token,
+          timeoutMs: Math.max(timeoutMs, 3e4)
+        });
+        paired = true;
+      }
+      this.current = { launched, profile: profileDir, temp, debugPort: port2, url: url2, headless, paired };
+      return this.status();
+    } catch (error62) {
+      if (launched) {
+        await launched.stop();
+        await this.#waitForExit(launched.child);
+      }
+      if (temp) await (0, import_promises4.rm)(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {
+      });
+      throw error62;
+    }
+  }
+  async stop() {
+    if (!this.current) return { running: false, stopped: false };
+    const current = this.current;
+    this.current = null;
+    await current.launched.stop();
+    await this.#waitForExit(current.launched.child);
+    if (current.temp) {
+      await (0, import_promises4.rm)(current.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {
+      });
+    }
+    return { running: false, stopped: true };
+  }
+  async #waitForExit(child, timeoutMs = 5e3) {
+    if (child.exitCode !== null) return;
+    await Promise.race([
+      new Promise((resolve) => child.once("exit", resolve)),
+      sleep2(timeoutMs)
+    ]);
+  }
+};
 
 // server/server.mjs
 var extensionId = process.env.HERMES_BROWSER_EXTENSION_ID ?? "fljmlgmegdhccacggimenpjgpghifmoh";
@@ -42538,6 +42880,11 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("HERMES
 async function start() {
   const broker = new BridgeBroker();
   const pairingToken = loadOrCreatePairingToken();
+  const launcher = new BrowserLauncher({
+    extensionDir: import_node_path8.default.resolve(process.cwd(), "extension"),
+    extensionId,
+    token: pairingToken
+  });
   const httpServer = (0, import_node_http.createServer)((request, response) => {
     if (request.url?.split("?")[0] === "/healthz") {
       response.writeHead(200, {
@@ -42590,7 +42937,8 @@ async function start() {
   for (const [name, tool] of createBrowserTools(broker, {
     extensionId,
     port,
-    extensionDir: import_node_path6.default.resolve(process.cwd(), "extension")
+    extensionDir: import_node_path8.default.resolve(process.cwd(), "extension"),
+    launcher
   })) {
     mcp.registerTool(name, { description: tool.description, inputSchema: tool.inputSchema, annotations: tool.annotations }, async (args) => {
       try {
@@ -42619,7 +42967,9 @@ async function start() {
     await Promise.all([
       mcp.close().catch(() => {
       }),
-      new Promise((resolve) => bridge.close(() => resolve()))
+      new Promise((resolve) => bridge.close(() => resolve())),
+      launcher.stop().catch(() => {
+      })
     ]);
     await new Promise((resolve) => {
       httpServer.close(() => resolve());

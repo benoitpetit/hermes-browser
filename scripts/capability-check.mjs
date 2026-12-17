@@ -21,6 +21,7 @@ const expectedTools = [
   'browser_bookmarks_list', 'browser_bookmarks_create', 'browser_bookmarks_remove',
   'browser_history_list', 'browser_history_delete',
   'browser_pdf', 'browser_downloads_cancel', 'browser_downloads_show', 'browser_downloads_clear',
+  'browser_launch',
 ];
 
 const hardFailures = [];
@@ -52,7 +53,7 @@ const tools = createBrowserTools(broker, {
   detectExtension: () => ({ detected: false, profiles: [], rootsScanned: 0, note: 'not checked' }),
 });
 
-check('tool registry exposes the expected 77 tools', tools.size === expectedTools.length, `found ${tools.size}`);
+check('tool registry exposes the expected 78 tools', tools.size === expectedTools.length, `found ${tools.size}`);
 check('tool names are exact and ordered', JSON.stringify([...tools.keys()]) === JSON.stringify(expectedTools));
 
 for (const name of expectedTools) {
@@ -78,7 +79,7 @@ check('README documents every tool', expectedTools.every((name) => readme.includ
 const docsFiles = ['docs/README.md', 'docs/installation.md', 'docs/setup-and-pairing.md', 'docs/usage.md', 'docs/capture-and-rea.md', 'docs/security-and-privacy.md', 'docs/troubleshooting.md'];
 const docs = await Promise.all(docsFiles.map((file) => read(file)));
 check('user docs exist and cover install, setup/token recovery, usage, capture, security, and troubleshooting', docsFiles.every((_, index) => docs[index].length > 0) && docs.join('\n').includes('--rotate-token') && docs.join('\n').includes('browser_rotate_token') && docs.join('\n').includes('token recovery') && docs.join('\n').includes('does not provide npm scripts'));
-check('README reflects 77 tools and the non-npm/Hermes setup flow', /77 .*tools/.test(readme) && readme.includes('browser_rotate_token') && /--rotate-token/.test(readme) && /no npm scripts|no npm required/i.test(readme) && !/44 browser MCP tools/.test(readme) && !/pins\/uns/.test(readme));
+check('README reflects 78 tools and the non-npm/Hermes setup flow', /78 .*tools/.test(readme) && readme.includes('browser_rotate_token') && /--rotate-token/.test(readme) && /no npm scripts|no npm required/i.test(readme) && !/44 browser MCP tools/.test(readme) && !/pins\/uns/.test(readme));
 check('package exposes the setup bin and checks the setup command modules', ['scripts/setup-launch.mjs', 'scripts/setup-bridge.mjs'].includes(packageJson.bin?.['hermes-browser-setup']) && /src\/setup-command\.mjs/.test(packageJson.scripts?.check ?? '') && /src\/setup-wizard\.mjs/.test(packageJson.scripts?.check ?? '') && /scripts\/setup-launch\.mjs/.test(packageJson.scripts?.check ?? ''));
 
 const tabTools = expectedTools.filter((name) => name.startsWith('browser_tabs_'));
@@ -135,7 +136,7 @@ const missingAutomation = [
 if (missingAutomation.length) warn('known gaps', missingAutomation.join('; '));
 
 const headlessStatus = headlessWired
-  ? 'Headless launch is wired for the live e2e and real-site capture; the headless launcher CLI is wired through scripts/launch-chrome.mjs and the live e2e uses it. There is no generic browser_launch MCP tool yet.'
+  ? 'Headless launch is wired for the live e2e and real-site capture; the browser_launch MCP tool, scripts/launch-chrome.mjs, and the live e2e use the shared launcher module.'
   : 'Headless launch is not fully wired.';
 check('headless status is accurate', headlessStatus.startsWith('Headless launch is wired'));
 check('headless launcher CLI is wired', launcherSource.includes('launchChrome') && launcherModule.includes('buildChromeArgs') && liveE2e.includes('chrome-launch.mjs'));
@@ -228,7 +229,7 @@ if (json) {
   console.log('  Capture + REA: index/runner/report are integrated; capture is point-in-time, bounded, redacted by default, with opt-in bodies/source maps.');
   console.log('');
   console.log('Integration gaps / next steps');
-  console.log('  Missing high-value capabilities: generic browser_launch MCP tool, recorder/scheduler, runtime profiling, network interception/mocking, service worker/storage quotas/caches, automatic extension installation/updates.');
+  console.log('  Missing high-value capabilities: recorder/scheduler, runtime profiling, network interception/mocking, service worker/storage quotas/caches, automatic extension installation/updates.');
   console.log('');
   console.log('Security');
   console.log(`  Permissions used: ${['debugger', 'downloads', 'tabs', 'tabGroups', 'storage', 'alarms', 'bookmarks', 'history'].filter((permission) => background.includes(`chrome.${permission}.`)).join(', ')}.`);

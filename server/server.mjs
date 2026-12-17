@@ -10,6 +10,7 @@ import {
   selectBridgeProtocol,
 } from '../src/bridge-auth.mjs';
 import { createBrowserTools } from '../src/browser-tools.mjs';
+import { BrowserLauncher } from '../src/launcher.mjs';
 
 const extensionId = process.env.HERMES_BROWSER_EXTENSION_ID ?? 'fljmlgmegdhccacggimenpjgpghifmoh';
 const port = Number(process.env.HERMES_BROWSER_PORT ?? 8766);
@@ -22,6 +23,11 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('HERMES
 async function start() {
 const broker = new BridgeBroker();
 const pairingToken = loadOrCreatePairingToken();
+const launcher = new BrowserLauncher({
+  extensionDir: path.resolve(process.cwd(), 'extension'),
+  extensionId,
+  token: pairingToken,
+});
 const httpServer = createServer((request, response) => {
   if (request.url?.split('?')[0] === '/healthz') {
     response.writeHead(200, {
@@ -75,6 +81,7 @@ for (const [name, tool] of createBrowserTools(broker, {
   extensionId,
   port,
   extensionDir: path.resolve(process.cwd(), 'extension'),
+  launcher,
 })) {
   mcp.registerTool(name, { description: tool.description, inputSchema: tool.inputSchema, annotations: tool.annotations }, async (args) => {
     try {
@@ -109,6 +116,7 @@ async function close() {
   await Promise.all([
     mcp.close().catch(() => {}),
     new Promise((resolve) => bridge.close(() => resolve())),
+    launcher.stop().catch(() => {}),
   ]);
   await new Promise((resolve) => {
     httpServer.close(() => resolve());

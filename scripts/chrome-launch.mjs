@@ -4,7 +4,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
+let here = process.cwd();
+try {
+  if (typeof import.meta !== 'undefined' && typeof import.meta.url === 'string') {
+    here = path.dirname(fileURLToPath(import.meta.url));
+  }
+} catch {
+  // Bundled CJS callers do not have import.meta.url; they pass an explicit extension directory.
+}
 export const DEFAULT_EXTENSION = path.resolve(here, '../extension');
 export const DEFAULT_EXTENSION_ID = 'fljmlgmegdhccacggimenpjgpghifmoh';
 export const DEFAULT_DEBUG_PORT = 9222;

@@ -80,7 +80,7 @@ The plugin controls an existing Chrome instance; it does not install or launch C
 google-chrome --headless=new --load-extension=/path/to/hermes-browser/extension
 ```
 
-Then use the same MCP tools. `node scripts/capture-real-site.mjs --headless --url <url> --out <dir>` captures a real site headlessly. There is no generic `browser_launch` tool. Do not use `--no-sandbox`; if a leftover Chrome process was started with it, kill that process and relaunch normally. Headless window focus may be a no-op; verify actions with readbacks.
+Then use the same MCP tools. `browser_launch` can start, report, or stop an isolated headless Chrome; `node scripts/capture-real-site.mjs --headless --url <url> --out <dir>` captures a real site headlessly. Do not use `--no-sandbox`; if a leftover Chrome process was started with it, kill that process and relaunch normally. Headless window focus may be a no-op; verify actions with readbacks.
 
 ## Verify the installation
 
