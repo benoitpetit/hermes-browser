@@ -130,7 +130,8 @@ writeFileSync(path.join(siteDir, 'frame-cross.html'), `<!doctype html>
 </html>
 `);
 
-writeFileSync(path.join(siteDir, 'app.js'), "window.appMarker = 'external-bundle';\n");
+writeFileSync(path.join(siteDir, 'app.js'), "window.appMarker = 'external-bundle';\n//# sourceMappingURL=/app.js.map\n");
+writeFileSync(path.join(siteDir, 'app.js.map'), '{"version":3,"sources":["app.js"],"sourcesContent":["window.appMarker = \'external-bundle\';\\n"],"names":[]}\n');
 
 writeFileSync(path.join(siteDir, 'comprehensive.html'), `<!doctype html>
 <html lang="fr">
@@ -1049,6 +1050,7 @@ async function main() {
     include_bodies: true,
     include_request_body: true,
     include_response_body: true,
+    include_source_maps: true,
     maxBodies: 20,
   });
   assert.equal(capture.status, 'complete', `browser_capture_case did not complete: ${JSON.stringify(capture).slice(0, 4000)}`);
@@ -1082,6 +1084,9 @@ async function main() {
   const externalContent = await readFile(path.join(captureDir, externalScript.file), 'utf8');
   assert.match(externalContent, /external-bundle/, 'Capture did not retain the external script body.');
   assert.match(String(externalScript.file ?? ''), /^scripts\/external-[a-f0-9]{16}\.js$/, 'Capture used an unexpected external script filename.');
+  assert.ok(externalScript.sourceMapFile?.startsWith('scripts/sourcemaps/'), 'Capture did not retain the external source map.');
+  const captureSourceMap = JSON.parse(await readFile(path.join(captureDir, externalScript.sourceMapFile), 'utf8'));
+  assert.match(String(captureSourceMap.sourcesContent?.[0] ?? ''), /external-bundle/, 'Capture source map did not retain the expected source.');
 
   const captureConsole = JSON.parse(await readFile(path.join(captureDir, 'console.json'), 'utf8'));
   assert.ok(captureConsole.rows.some((row) => /console log hermes/.test(String(row.text ?? ''))), 'Capture console.json did not retain the console log.');

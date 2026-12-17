@@ -4,6 +4,7 @@ import path from 'node:path';
 import { redactBodyText, redactUrl } from '../extension/helpers.mjs';
 
 const DEFAULT_MAX_BODY = 20000;
+const DEFAULT_MAX_SOURCE_MAP = 200000;
 const MAX_TOTAL_BYTES = 100 * 1024 * 1024;
 
 function boundedInt(value, fallback, minimum, maximum) {
@@ -100,6 +101,14 @@ function redactText(value, mimeType, maxChars) {
   return redactBodyText(value, mimeType, maxChars);
 }
 
+function resolveSourceMap(value, base) {
+  try {
+    return redactUrl(new URL(value, base).href);
+  } catch {
+    return redactUrl(value);
+  }
+}
+
 export async function captureCase({ broker, tabId, outputDir, options = {} }) {
   if (!broker || typeof broker.request !== 'function') throw new TypeError('A broker with request() is required.');
   const includes = {
@@ -114,6 +123,9 @@ export async function captureCase({ broker, tabId, outputDir, options = {} }) {
   const includeBodies = options.includeBodies === true;
   const includeRequestBody = options.includeRequestBody === true;
   const includeResponseBody = options.includeResponseBody === true;
+  const includeSourceMaps = options.includeSourceMaps === true;
+  const maxSourceMaps = boundedInt(options.maxSourceMaps, 20, 0, 100);
+  const maxSourceMapChars = boundedInt(options.maxSourceMapChars, DEFAULT_MAX_SOURCE_MAP, 1000, 1000000);
   const maxBodyChars = boundedInt(options.maxBodyChars, DEFAULT_MAX_BODY, 100, 20000);
   const maxBodies = boundedInt(options.maxBodies, 20, 0, 100);
   const networkLimit = boundedInt(options.networkLimit, 200, 1, 500);
@@ -277,9 +289,14 @@ export async function captureCase({ broker, tabId, outputDir, options = {} }) {
           };
           const text = redactText(script.text ?? '', 'text/javascript', maxDomChars);
           if (typeof script.text === 'string' && script.text.length > text.length) entry.truncated = true;
+          const network = script.src
+            ? networkRows.find((row) => row.url === script.src || redactUrl(row.url) === redactUrl(script.src))
+            : null;
+          const body = includeBodies ? network?.response_body : null;
+          const sourceText = script.src
+            ? (typeof body === 'string' ? body : script.text ?? '')
+            : (script.text ?? '');
           if (script.src) {
-            const network = networkRows.find((row) => row.url === script.src || redactUrl(row.url) === redactUrl(script.src));
-            const body = includeBodies ? network?.response_body : null;
             if (typeof body === 'string') {
               const digest = createHash('sha256').update(body).digest('hex').slice(0, 16);
               const relative = `scripts/external-${digest}.js`;
@@ -294,10 +311,45 @@ export async function captureCase({ broker, tabId, outputDir, options = {} }) {
             await write(relative, text);
             entry.file = relative;
           }
-          const sourceMap = /sourceMappingURL=([^\s'"]+)/.exec(text.slice(-4000));
-          if (sourceMap) entry.sourceMap = redactUrl(sourceMap[1]);
+          const sourceMap = /sourceMappingURL=([^\s'"]+)/.exec(sourceText.slice(-4000));
+          if (sourceMap) entry.sourceMap = resolveSourceMap(sourceMap[1], script.src || script.baseUrl || 'about:blank');
+          else if (script.sourceMap) entry.sourceMap = resolveSourceMap(script.sourceMap, script.src || script.baseUrl || 'about:blank');
           manifest.scripts.push(entry);
           scriptCount += 1;
+        }
+        if (includeSourceMaps) {
+          const pending = manifest.scripts.filter((entry) => entry.sourceMap && !entry.sourceMapFile);
+          let fetched = 0;
+          for (const entry of pending) {
+            if (fetched >= maxSourceMaps) {
+              warnings.push(`Source map fetch stopped at ${maxSourceMaps} maps.`);
+              break;
+            }
+            if (!/^https?:/i.test(entry.sourceMap)) {
+              entry.sourceMapError = 'Only HTTP(S) source maps are supported.';
+              warnings.push(`Source map ${entry.sourceMap} is not HTTP(S) and was not fetched.`);
+              continue;
+            }
+            try {
+              const result = await broker.request('browser.evaluate', {
+                tab_id: targetTabId,
+                script: `fetch(${JSON.stringify(entry.sourceMap)}, { cache: 'no-store' }).then((response) => response.ok ? response.text() : Promise.reject(new Error('HTTP ' + response.status))).catch((error) => Promise.reject(new Error(String(error))))`,
+              });
+              const content = typeof result?.result === 'string' ? result.result : '';
+              if (!content) throw new Error('Source map response was empty.');
+              if (content.length > maxSourceMapChars) throw new Error(`Source map exceeds ${maxSourceMapChars} characters.`);
+              JSON.parse(content);
+              const digest = createHash('sha256').update(content).digest('hex').slice(0, 16);
+              const relative = `scripts/sourcemaps/${digest}.map`;
+              await write(relative, content);
+              entry.sourceMapFile = relative;
+              entry.sourceMapBytes = Buffer.byteLength(content);
+              fetched += 1;
+            } catch (error) {
+              entry.sourceMapError = error instanceof Error ? error.message : String(error);
+              warnings.push(`Source map ${entry.sourceMap} was not fetched: ${entry.sourceMapError}`);
+            }
+          }
         }
         sections.scripts = manifest;
         await writeJsonFile('scripts/manifest.json', manifest);
@@ -337,6 +389,9 @@ export async function captureCase({ broker, tabId, outputDir, options = {} }) {
         includeBodies,
         includeRequestBody,
         includeResponseBody,
+        includeSourceMaps,
+        maxSourceMaps,
+        maxSourceMapChars,
         maxBodyChars,
         maxBodies,
         networkLimit,
@@ -354,10 +409,11 @@ export async function captureCase({ broker, tabId, outputDir, options = {} }) {
         'Point-in-time capture of retained browser data; network and console logs are bounded and may be incomplete.',
         'Screenshots are not redacted and may contain visible sensitive data; treat the bundle as sensitive.',
         'External script bodies are included only when body capture is enabled and the response is retained.',
+        'Source maps are opt-in, may contain original source, and are not redacted; fetch failures remain warnings.',
       ],
       redaction: {
         policy: 'standard',
-        note: 'URLs, headers, network metadata, console text, DOM text, and script text are redacted where supported; screenshots are not redacted.',
+        note: 'URLs, headers, network metadata, console text, DOM text, and script text are redacted where supported; source maps and screenshots are not redacted.',
       },
     };
     await writeJsonFile('manifest.json', manifest);
@@ -372,6 +428,7 @@ export async function captureCase({ broker, tabId, outputDir, options = {} }) {
         console: sections.console?.length ?? 0,
         frames: sections.frames?.length ?? 0,
         scripts: scriptCount,
+        sourceMaps: (sections.scripts?.scripts ?? []).filter((entry) => entry.sourceMapFile).length,
         files: files.length,
       },
       warnings,

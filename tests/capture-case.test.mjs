@@ -41,6 +41,12 @@ function fakeBroker({ failConsole = false } = {}) {
             ]),
           };
         }
+        if (String(params.script).includes('fetch(')) {
+          return {
+            tab_id: params.tab_id,
+            result: '{"version":3,"sources":["app.js"],"sourcesContent":["window.appMarker = \'external-bundle\';\\n"],"names":[]}',
+          };
+        }
         return { tab_id: params.tab_id, result: null };
       }
       if (method === 'browser.network.list') {
@@ -82,7 +88,7 @@ function fakeBroker({ failConsole = false } = {}) {
           mimeType: params.request_id === 'req-1' ? 'application/json' : 'text/javascript',
           requestHeaders: {},
           responseHeaders: {},
-          response_body: params.request_id === 'req-1' ? '{"password":"supersecret","ok":true}' : 'window.appMarker="password=supersecret";',
+          response_body: params.request_id === 'req-1' ? '{"password":"supersecret","ok":true}' : 'window.appMarker="password=supersecret";//# sourceMappingURL=https://cdn.example/app.js.map',
           request_body: params.request_id === 'req-1' ? '{"password":"supersecret"}' : undefined,
           response_body_truncated: false,
           request_body_truncated: false,
@@ -108,7 +114,16 @@ test('captureCase writes a redacted manifest, HAR, DOM, scripts, and screenshots
     const result = await captureCase({
       broker,
       outputDir: output,
-      options: { includeBodies: true, includeRequestBody: true, includeResponseBody: true, maxBodies: 10, maxDomChars: 10000 },
+      options: {
+        includeBodies: true,
+        includeRequestBody: true,
+        includeResponseBody: true,
+        includeSourceMaps: true,
+        maxSourceMaps: 10,
+        maxSourceMapChars: 10000,
+        maxBodies: 10,
+        maxDomChars: 10000,
+      },
     });
     assert.equal(result.status, 'complete');
     assert.equal(result.counts.network, 2);
@@ -138,6 +153,12 @@ test('captureCase writes a redacted manifest, HAR, DOM, scripts, and screenshots
     assert.ok(scriptFiles.some((file) => file.endsWith('.js')));
     const scriptContent = await readFile(path.join(output, 'scripts', scriptFiles.find((file) => file.startsWith('external-'))), 'utf8');
     assert.ok(!scriptContent.includes('supersecret'));
+    const externalScript = scriptsManifest.scripts.find((script) => String(script.file ?? '').startsWith('scripts/external-'));
+    assert.ok(externalScript, 'Capture scripts manifest missed the external script.');
+    assert.equal(result.counts.sourceMaps, 1);
+    assert.ok(externalScript.sourceMapFile?.startsWith('scripts/sourcemaps/'), 'Capture did not retain the source map.');
+    const sourceMap = JSON.parse(await readFile(path.join(output, externalScript.sourceMapFile), 'utf8'));
+    assert.match(String(sourceMap.sourcesContent?.[0] ?? ''), /external-bundle/, 'Capture source map did not retain the expected source.');
 
     const screenshot = await readFile(path.join(output, 'screenshots/full-page.png'), 'utf8');
     assert.equal(screenshot, 'iVBORw0KGgo=');

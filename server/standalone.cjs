@@ -40898,6 +40898,7 @@ var import_node_crypto3 = require("node:crypto");
 var import_promises = require("node:fs/promises");
 var import_node_path3 = __toESM(require("node:path"), 1);
 var DEFAULT_MAX_BODY = 2e4;
+var DEFAULT_MAX_SOURCE_MAP = 2e5;
 var MAX_TOTAL_BYTES = 100 * 1024 * 1024;
 function boundedInt(value, fallback, minimum, maximum) {
   const parsed = Number(value);
@@ -40984,6 +40985,13 @@ function buildHar(rows) {
 function redactText(value, mimeType, maxChars) {
   return redactBodyText(value, mimeType, maxChars);
 }
+function resolveSourceMap(value, base2) {
+  try {
+    return redactUrl2(new URL(value, base2).href);
+  } catch {
+    return redactUrl2(value);
+  }
+}
 async function captureCase({ broker, tabId: tabId2, outputDir, options = {} }) {
   if (!broker || typeof broker.request !== "function") throw new TypeError("A broker with request() is required.");
   const includes = {
@@ -40998,6 +41006,9 @@ async function captureCase({ broker, tabId: tabId2, outputDir, options = {} }) {
   const includeBodies = options.includeBodies === true;
   const includeRequestBody = options.includeRequestBody === true;
   const includeResponseBody = options.includeResponseBody === true;
+  const includeSourceMaps = options.includeSourceMaps === true;
+  const maxSourceMaps = boundedInt(options.maxSourceMaps, 20, 0, 100);
+  const maxSourceMapChars = boundedInt(options.maxSourceMapChars, DEFAULT_MAX_SOURCE_MAP, 1e3, 1e6);
   const maxBodyChars = boundedInt(options.maxBodyChars, DEFAULT_MAX_BODY, 100, 2e4);
   const maxBodies = boundedInt(options.maxBodies, 20, 0, 100);
   const networkLimit = boundedInt(options.networkLimit, 200, 1, 500);
@@ -41149,9 +41160,10 @@ async function captureCase({ broker, tabId: tabId2, outputDir, options = {} }) {
           };
           const text = redactText(script.text ?? "", "text/javascript", maxDomChars);
           if (typeof script.text === "string" && script.text.length > text.length) entry.truncated = true;
+          const network = script.src ? networkRows.find((row) => row.url === script.src || redactUrl2(row.url) === redactUrl2(script.src)) : null;
+          const body = includeBodies ? network?.response_body : null;
+          const sourceText = script.src ? typeof body === "string" ? body : script.text ?? "" : script.text ?? "";
           if (script.src) {
-            const network = networkRows.find((row) => row.url === script.src || redactUrl2(row.url) === redactUrl2(script.src));
-            const body = includeBodies ? network?.response_body : null;
             if (typeof body === "string") {
               const digest = (0, import_node_crypto3.createHash)("sha256").update(body).digest("hex").slice(0, 16);
               const relative = `scripts/external-${digest}.js`;
@@ -41166,10 +41178,45 @@ async function captureCase({ broker, tabId: tabId2, outputDir, options = {} }) {
             await write(relative, text);
             entry.file = relative;
           }
-          const sourceMap = /sourceMappingURL=([^\s'"]+)/.exec(text.slice(-4e3));
-          if (sourceMap) entry.sourceMap = redactUrl2(sourceMap[1]);
+          const sourceMap = /sourceMappingURL=([^\s'"]+)/.exec(sourceText.slice(-4e3));
+          if (sourceMap) entry.sourceMap = resolveSourceMap(sourceMap[1], script.src || script.baseUrl || "about:blank");
+          else if (script.sourceMap) entry.sourceMap = resolveSourceMap(script.sourceMap, script.src || script.baseUrl || "about:blank");
           manifest2.scripts.push(entry);
           scriptCount += 1;
+        }
+        if (includeSourceMaps) {
+          const pending = manifest2.scripts.filter((entry) => entry.sourceMap && !entry.sourceMapFile);
+          let fetched = 0;
+          for (const entry of pending) {
+            if (fetched >= maxSourceMaps) {
+              warnings.push(`Source map fetch stopped at ${maxSourceMaps} maps.`);
+              break;
+            }
+            if (!/^https?:/i.test(entry.sourceMap)) {
+              entry.sourceMapError = "Only HTTP(S) source maps are supported.";
+              warnings.push(`Source map ${entry.sourceMap} is not HTTP(S) and was not fetched.`);
+              continue;
+            }
+            try {
+              const result = await broker.request("browser.evaluate", {
+                tab_id: targetTabId,
+                script: `fetch(${JSON.stringify(entry.sourceMap)}, { cache: 'no-store' }).then((response) => response.ok ? response.text() : Promise.reject(new Error('HTTP ' + response.status))).catch((error) => Promise.reject(new Error(String(error))))`
+              });
+              const content = typeof result?.result === "string" ? result.result : "";
+              if (!content) throw new Error("Source map response was empty.");
+              if (content.length > maxSourceMapChars) throw new Error(`Source map exceeds ${maxSourceMapChars} characters.`);
+              JSON.parse(content);
+              const digest = (0, import_node_crypto3.createHash)("sha256").update(content).digest("hex").slice(0, 16);
+              const relative = `scripts/sourcemaps/${digest}.map`;
+              await write(relative, content);
+              entry.sourceMapFile = relative;
+              entry.sourceMapBytes = Buffer.byteLength(content);
+              fetched += 1;
+            } catch (error62) {
+              entry.sourceMapError = error62 instanceof Error ? error62.message : String(error62);
+              warnings.push(`Source map ${entry.sourceMap} was not fetched: ${entry.sourceMapError}`);
+            }
+          }
         }
         sections.scripts = manifest2;
         await writeJsonFile("scripts/manifest.json", manifest2);
@@ -41207,6 +41254,9 @@ async function captureCase({ broker, tabId: tabId2, outputDir, options = {} }) {
         includeBodies,
         includeRequestBody,
         includeResponseBody,
+        includeSourceMaps,
+        maxSourceMaps,
+        maxSourceMapChars,
         maxBodyChars,
         maxBodies,
         networkLimit,
@@ -41223,11 +41273,12 @@ async function captureCase({ broker, tabId: tabId2, outputDir, options = {} }) {
       limitations: [
         "Point-in-time capture of retained browser data; network and console logs are bounded and may be incomplete.",
         "Screenshots are not redacted and may contain visible sensitive data; treat the bundle as sensitive.",
-        "External script bodies are included only when body capture is enabled and the response is retained."
+        "External script bodies are included only when body capture is enabled and the response is retained.",
+        "Source maps are opt-in, may contain original source, and are not redacted; fetch failures remain warnings."
       ],
       redaction: {
         policy: "standard",
-        note: "URLs, headers, network metadata, console text, DOM text, and script text are redacted where supported; screenshots are not redacted."
+        note: "URLs, headers, network metadata, console text, DOM text, and script text are redacted where supported; source maps and screenshots are not redacted."
       }
     };
     await writeJsonFile("manifest.json", manifest);
@@ -41242,6 +41293,7 @@ async function captureCase({ broker, tabId: tabId2, outputDir, options = {} }) {
         console: sections.console?.length ?? 0,
         frames: sections.frames?.length ?? 0,
         scripts: scriptCount,
+        sourceMaps: (sections.scripts?.scripts ?? []).filter((entry) => entry.sourceMapFile).length,
         files: files.length
       },
       warnings,
@@ -41584,6 +41636,9 @@ function createBrowserTools(broker, options = {}) {
         include_bodies: external_exports.boolean().optional().default(false),
         include_request_body: external_exports.boolean().optional().default(false),
         include_response_body: external_exports.boolean().optional().default(false),
+        include_source_maps: external_exports.boolean().optional().default(false),
+        max_source_maps: external_exports.number().int().min(0).max(100).optional().default(20),
+        max_source_map_chars: external_exports.number().int().min(1e3).max(1e6).optional().default(2e5),
         network_limit: external_exports.number().int().min(1).max(500).optional().default(200),
         console_limit: external_exports.number().int().min(1).max(500).optional().default(200),
         max_body_chars: external_exports.number().int().min(100).max(2e4).optional().default(2e4),
@@ -41606,6 +41661,9 @@ function createBrowserTools(broker, options = {}) {
           includeBodies: args.include_bodies,
           includeRequestBody: args.include_request_body,
           includeResponseBody: args.include_response_body,
+          includeSourceMaps: args.include_source_maps,
+          maxSourceMaps: args.max_source_maps,
+          maxSourceMapChars: args.max_source_map_chars,
           maxBodyChars: args.max_body_chars,
           maxBodies: args.max_bodies,
           networkLimit: args.network_limit,

@@ -133,13 +133,13 @@ Typing into password, one-time-code, and financial-data fields is disabled by de
 | `browser_network_get` | Inspect a request and optionally its redacted body preview. |
 | `browser_clear_requests` | Clear in-memory network history for a tab. |
 | `browser_console` | Read bounded console messages and uncaught errors. |
-| `browser_capture_case` | Capture a bounded, redacted evidence bundle (network/console/DOM/frames/scripts/screenshots) into a new directory; bodies opt-in. |
+| `browser_capture_case` | Capture a bounded, redacted evidence bundle (network/console/DOM/frames/scripts/screenshots) into a new directory; bodies/source maps opt-in. |
 | `browser_downloads` | Read download metadata without local file contents. |
 | `browser_batch` | Run up to 20 ordered page actions on one tab. |
 
 ### Capture an evidence bundle
 
-`browser_capture_case` writes a new directory containing `manifest.json`, `network.json`, `network.har`, `console.json`, `dom/`, `scripts/`, and `screenshots/`. Metadata is redacted by default; set `include_bodies` (with `include_request_body` and/or `include_response_body`) to retain bounded request/response bodies. It does not overwrite an existing directory.
+`browser_capture_case` writes a new directory containing `manifest.json`, `network.json`, `network.har`, `console.json`, `dom/`, `scripts/`, and `screenshots/`. Metadata is redacted by default; set `include_bodies` (with `include_request_body` and/or `include_response_body`) to retain bounded request/response bodies. Set `include_source_maps` to fetch the referenced source maps into `scripts/sourcemaps/`; source maps can contain original source and are not redacted. It does not overwrite an existing directory.
 
 The bundle is a point-in-time snapshot of retained browser data, not a replayable HAR or a full page archive. Screenshots are not redacted and may contain visible sensitive data, so treat the directory as sensitive.
 
