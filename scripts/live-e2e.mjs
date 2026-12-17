@@ -815,7 +815,6 @@ async function main() {
       throw error;
     }
     const value = await evalValue(`document.getElementById('${id}').value`);
-    console.log(`FILL_OK ${id}: ${JSON.stringify(value)}`);
     assert.equal(value, text, `The ${id} field did not retain its value.`);
   };
 
@@ -858,17 +857,6 @@ async function main() {
   assert.equal(await evalValue("getComputedStyle(document.getElementById('hover-menu')).display"), 'block');
   const hoverRefs = await refreshRefs();
   await callTool('browser_scroll_to', { ref: hoverRefs.ref('hover-item') });
-  console.log('HOVER_PROBE', JSON.stringify(await evalJson(`(() => {
-    const item = document.getElementById('hover-item');
-    const r = item.getBoundingClientRect();
-    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    return {
-      rect: { x: r.x, y: r.y, w: r.width, h: r.height },
-      display: getComputedStyle(document.getElementById('hover-menu')).display,
-      top: top ? { id: top.id, tag: top.tagName, className: top.className } : null,
-      scrollY: window.scrollY,
-    };
-  })()`)));
   await callTool('browser_click', { ref: hoverRefs.ref('hover-item') });
   assert.equal(await evalValue("document.getElementById('click-result').textContent"), 'hover-item');
   console.log('PASS browser_hover revealed the menu and the item click worked');
@@ -876,23 +864,11 @@ async function main() {
   const dragRefs = await refreshRefs();
   const dragBoxRef = dragRefs.ref('drag-box');
   const dropZoneRef = dragRefs.ref('drop-zone');
-  console.log('DRAG_REFS', JSON.stringify(dragRefs.elements.filter((element) => element.ref === dragBoxRef || element.ref === dropZoneRef).map((element) => ({ ref: element.ref, label: element.label, id: element.id, attributes: element.attributes }))));
   await callTool('browser_scroll_to', { ref: dragBoxRef });
   await callTool('browser_drag', {
     from_ref: dragBoxRef,
     to_ref: dropZoneRef,
   });
-  const dragAfter = await evalJson(`(() => {
-    const box = document.getElementById('drag-box').getBoundingClientRect();
-    const zone = document.getElementById('drop-zone').getBoundingClientRect();
-    return {
-      box: { x: box.x, y: box.y, w: box.width, h: box.height },
-      zone: { x: zone.x, y: zone.y, w: zone.width, h: zone.height },
-      scrollY: window.scrollY,
-      result: document.getElementById('drag-result').textContent,
-    };
-  })()`);
-  console.log('DRAG_AFTER', JSON.stringify(dragAfter));
   assert.equal(await evalValue("document.getElementById('drag-result').textContent"), 'dropped');
   console.log('PASS browser_drag dropped onto the target');
 
@@ -946,7 +922,6 @@ async function main() {
   assert.equal(confirmDialog.open, true, 'The confirm dialog was not reported as open.');
   assert.equal(confirmDialog.type, 'confirm');
   await callTool('browser_dialog', { action: 'dismiss' });
-  console.log('CONFIRM_RESULT', await evalValue("document.getElementById('dialog-result').textContent"));
   assert.equal(await evalValue("document.getElementById('dialog-result').textContent"), 'cancelled');
   await callTool('browser_scroll_to', { ref: dialogRefs.ref('prompt-btn') });
   await callTool('browser_click', { ref: dialogRefs.ref('prompt-btn') });
@@ -955,27 +930,34 @@ async function main() {
   assert.equal(promptDialog.open, true, 'The prompt dialog was not reported as open.');
   assert.equal(promptDialog.type, 'prompt');
   await callTool('browser_dialog', { action: 'accept', prompt_text: 'hermes prompt' });
-  console.log('PROMPT_RESULT', await evalValue("document.getElementById('dialog-result').textContent"));
   assert.equal(await evalValue("document.getElementById('dialog-result').textContent"), 'prompt:hermes prompt');
   console.log('PASS browser_dialog handled alert/confirm/prompt with get/accept/dismiss/prompt_text');
 
   await callTool('browser_navigate', { url: `http://127.0.0.1:${sitePort}/comprehensive.html` });
   await callTool('browser_wait', { condition: 'delay', delay_ms: 100 });
   const runtimeRefs = await refreshRefs();
+  await callTool('browser_scroll_to', { ref: runtimeRefs.ref('download-link') });
   await callTool('browser_click', { ref: runtimeRefs.ref('download-link') });
   await callTool('browser_wait', { condition: 'delay', delay_ms: 800 });
   const downloads = await callTool('browser_downloads', { limit: 20 });
-  const downloadEntry = downloads?.find((entry) => String(entry.filename ?? '').endsWith('download.txt'));
+  const downloadEntry = downloads?.find((entry) => String(entry.filename ?? '').endsWith('download.txt') || String(entry.url ?? '').endsWith('/download.txt'));
   assert.ok(downloadEntry, `browser_downloads did not expose the test download: ${JSON.stringify(downloads).slice(0, 2000)}`);
   assert.ok(downloadEntry.state === 'complete' || downloadEntry.state === 'in_progress', `Unexpected download state: ${downloadEntry.state}`);
-  assert.ok(typeof downloadEntry.bytesReceived === 'number', 'The download entry does not expose byte counts.');
+  const downloadBytes = downloadEntry.total_bytes ?? downloadEntry.received_bytes ?? downloadEntry.bytesReceived;
+  assert.ok(typeof downloadBytes === 'number', 'The download entry does not expose byte counts.');
   console.log('PASS browser_downloads listed the /download.txt download');
 
+  await callTool('browser_scroll_to', { ref: runtimeRefs.ref('post-btn') });
+  await callTool('browser_click', { ref: runtimeRefs.ref('post-btn') });
+  await callTool('browser_wait', { condition: 'text', text: 'echo:', timeout_ms: 3000 });
   const networkList = await callTool('browser_network_list', { url_contains: '/api/echo', limit: 20 });
   const echoRequest = networkList?.find((request) => String(request.url ?? '').includes('/api/echo'));
   assert.ok(echoRequest, `browser_network_list did not expose the POST /api/echo request: ${JSON.stringify(networkList).slice(0, 2000)}`);
   const networkGet = await callTool('browser_network_get', { request_id: echoRequest.requestId ?? echoRequest.id, include_body: true, max_body_chars: 2000 });
   assert.ok(networkGet?.response_body ?? networkGet?.responseBody, 'browser_network_get did not return the response body.');
+  await callTool('browser_scroll_to', { ref: runtimeRefs.ref('console-btn') });
+  await callTool('browser_click', { ref: runtimeRefs.ref('console-btn') });
+  await callTool('browser_wait', { condition: 'text', text: 'logged', timeout_ms: 3000 });
   const consoleMessages = await callTool('browser_console', { level: 'debug', limit: 100 });
   assert.ok(Array.isArray(consoleMessages), 'browser_console did not return an array.');
   const logLine = consoleMessages.find((message) => /console log hermes/.test(String(message.text ?? message.args?.[0]?.value ?? message.message ?? '')));
@@ -983,23 +965,23 @@ async function main() {
   console.log('PASS browser_network_list/browser_network_get and browser_console read live request and console data');
 
   const frames = await callTool('browser_frames', {});
-  const frameIds = Array.isArray(frames?.frames) ? frames.frames.map((frame) => frame.id) : [];
-  assert.ok(frameIds.includes('frame-same') || frameIds.some((id) => String(id).includes('frame-same')), `browser_frames did not list the same-origin frame: ${JSON.stringify(frames).slice(0, 2000)}`);
-  assert.ok(frameIds.some((id) => String(id).includes('frame-cross')), `browser_frames did not list the cross-origin frame: ${JSON.stringify(frames).slice(0, 2000)}`);
-  const frameSnapshot = await callTool('browser_snapshot', { frame_id: frameIds.find((id) => String(id).includes('frame-cross')) });
+  const frameRows = Array.isArray(frames) ? frames : Array.isArray(frames?.frames) ? frames.frames : [];
+  const sameFrame = frameRows.find((frame) => frame.name === 'frame-same' || String(frame.url ?? '').endsWith('/frame.html'));
+  const crossFrame = frameRows.find((frame) => frame.name === 'frame-cross' || String(frame.url ?? '').endsWith('/frame-cross.html'));
+  assert.ok(sameFrame, `browser_frames did not list the same-origin frame: ${JSON.stringify(frames).slice(0, 2000)}`);
+  assert.ok(crossFrame, `browser_frames did not list the cross-origin frame: ${JSON.stringify(frames).slice(0, 2000)}`);
+  const frameSnapshot = await callTool('browser_snapshot', { frame_id: crossFrame.id });
   assert.ok((frameSnapshot.elements ?? []).some((element) => element.attributes?.id === 'frame-name' || element.label === 'Cross name'), 'browser_snapshot cannot address the cross-origin frame.');
   console.log('PASS browser_frames listed same-origin and cross-origin frames and browser_snapshot addressed the cross frame');
 
-  const screenshot = await callTool('browser_screenshot', { ref: runtimeRefs.ref('click-btn'), full_page: false });
+  const screenshotRefs = await refreshRefs();
+  const screenshot = await callTool('browser_screenshot', { ref: screenshotRefs.ref('click-btn'), full_page: false });
   assert.ok(screenshot, 'browser_screenshot returned no content.');
   assert.ok(typeof screenshot.data === 'string' || typeof screenshot.data !== 'undefined' || Array.isArray(screenshot.content), 'browser_screenshot returned an unexpected payload shape.');
   console.log('PASS browser_screenshot returned a viewport screenshot');
 
-  const { tabId: dialogTabId } = await callTool('browser_status', {}) ?? {};
-  void dialogTabId;
   await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/comprehensive.html` });
   const tabsForGroup = await callTool('browser_tabs', {});
-  console.log('TABS_AFTER', JSON.stringify(tabsForGroup.map((tab, index) => ({ index, id: tab.id }))));
   assert.ok(tabsForGroup.length >= 3, 'browser_tabs_open did not add the expected tabs.');
 
   await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/frame.html` });
@@ -1013,19 +995,25 @@ async function main() {
   const groupedId = grouped.groupId ?? grouped.group_id;
   const afterGroup = await callTool('browser_tabs', {});
   const groupedTab = afterGroup.find((tab) => tab.id === tabsBeforeGroup[0].id);
-  assert.equal(String(groupedTab.groupId), String(groupedId), 'The first tab is not in the created group.');
+  assert.ok(groupedTab, `browser_tabs did not report the grouped tab: ${JSON.stringify(afterGroup).slice(0, 2000)}`);
+  assert.equal(String(groupedTab.group_id), String(groupedId), 'The first tab is not in the created group.');
   const ungrouped = await callTool('browser_tabs_ungroup', { tab_ids: [tabsBeforeGroup[0].id] });
   assert.equal(ungrouped?.ungrouped ?? grouped?.ungrouped ?? true, true, 'browser_tabs_ungroup returned an unexpected result.');
   const afterUngroup = await callTool('browser_tabs', {});
-  assert.equal(afterUngroup.find((tab) => tab.id === tabsBeforeGroup[0].id)?.groupId, null, 'The tab is still grouped after ungroup.');
+  assert.equal(afterUngroup.find((tab) => tab.id === tabsBeforeGroup[0].id)?.group_id, null, 'The tab is still grouped after ungroup.');
   console.log('PASS browser_tabs_group/browser_tabs_ungroup grouped and ungrouped live tabs');
 
+  const statusBeforeBatch = await callTool('browser_status', {});
+  const comprehensiveTab = (statusBeforeBatch.attachedTabs ?? []).find((tab) => String(tab.url ?? '').includes('/comprehensive.html'));
+  assert.ok(comprehensiveTab, `No comprehensive tab available for the batch: ${JSON.stringify(statusBeforeBatch).slice(0, 2000)}`);
+  await callTool('browser_select_tab', { tab_id: comprehensiveTab.id });
+  const batchRefs = await refreshRefs();
   const batch = await callTool('browser_batch', {
     steps: [
-      { action: 'click', ref: runtimeRefs.ref('click-btn') },
-      { action: 'fill', ref: runtimeRefs.ref('form-name'), text: 'batch' },
-      { action: 'scroll_to', ref: runtimeRefs.ref('drag-box') },
-      { action: 'hover', ref: runtimeRefs.ref('hover-target') },
+      { action: 'click', ref: batchRefs.ref('click-btn') },
+      { action: 'fill', ref: batchRefs.ref('form-name'), text: 'batch' },
+      { action: 'scroll_to', ref: batchRefs.ref('drag-box') },
+      { action: 'hover', ref: batchRefs.ref('hover-target') },
       { action: 'press', key: 'Enter' },
     ],
   });
@@ -1055,5 +1043,13 @@ try {
   await new Promise((resolve) => { siteServer.close(() => resolve()); });
   await new Promise((resolve) => { crossServer.close(() => resolve()); });
   await sleep(300);
-  rmSync(temp, { recursive: true, force: true });
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    try {
+      rmSync(temp, { recursive: true, force: true });
+      break;
+    } catch (error) {
+      if (error.code !== 'ENOTEMPTY') throw error;
+      await sleep(100);
+    }
+  }
 }
