@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import { readFile, mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
@@ -19,10 +19,10 @@ function fakeBroker(status = { connected: false, attachedTabs: [] }) {
   };
 }
 
-test('Hermes exposes 76 browser-control tools covering OpenCode’s core workflows', () => {
+test('Hermes exposes 77 browser-control tools covering OpenCode’s core workflows', () => {
   const tools = createBrowserTools(fakeBroker());
   assert.deepEqual([...tools.keys()], [
-    'browser_status', 'browser_setup', 'browser_pair', 'browser_tabs', 'browser_select_tab', 'browser_activate_tab',
+    'browser_status', 'browser_setup', 'browser_rotate_token', 'browser_pair', 'browser_tabs', 'browser_select_tab', 'browser_activate_tab',
     'browser_tabs_open', 'browser_tabs_focus', 'browser_tabs_close', 'browser_tabs_pin', 'browser_tabs_unpin',
     'browser_tabs_duplicate', 'browser_tabs_move', 'browser_tabs_close_many', 'browser_tabs_group', 'browser_tabs_ungroup',
     'browser_snapshot', 'browser_navigate', 'browser_back', 'browser_forward', 'browser_reload', 'browser_stop',
@@ -48,6 +48,7 @@ test('read-only tools are marked for Hermes approval and actions are writes', ()
   }
   for (const name of ['browser_select_tab', 'browser_activate_tab', 'browser_tabs_open', 'browser_tabs_focus', 'browser_tabs_close', 'browser_tabs_pin', 'browser_tabs_unpin', 'browser_tabs_duplicate', 'browser_tabs_move', 'browser_tabs_close_many', 'browser_tabs_group', 'browser_tabs_ungroup', 'browser_navigate', 'browser_back', 'browser_forward', 'browser_reload', 'browser_stop', 'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_fill_form', 'browser_upload', 'browser_select', 'browser_check', 'browser_type', 'browser_evaluate', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_dialog', 'browser_clear_requests', 'browser_capture_case', 'browser_batch', 'browser_watch_start', 'browser_watch_stop', 'browser_workflow', 'browser_set_permission', 'browser_clear_permissions', 'browser_emulate', 'browser_clear_emulation', 'browser_network_conditions', 'browser_clear_network_conditions', 'browser_cookies_set', 'browser_cookies_clear',
     'browser_windows_open', 'browser_windows_focus', 'browser_windows_close', 'browser_bookmarks_create', 'browser_bookmarks_remove', 'browser_history_delete',
+    'browser_rotate_token',
     'browser_pdf', 'browser_downloads_cancel', 'browser_downloads_show', 'browser_downloads_clear']) {
     assert.equal(tools.get(name).annotations.readOnlyHint, false);
   }
@@ -67,6 +68,8 @@ test('browser_setup reports extension/bridge state and next steps', async () => 
   assert.equal(result.bridge.attachedTabs, 1);
   assert.equal(result.extension.detected, true);
   assert.match(result.nextSteps.join(' '), /connected/i);
+  assert.equal(typeof result.tokenPath, 'string');
+  assert.match(result.pairing.recovery, /rotate/i);
   assert.equal(tools.get('browser_setup').annotations.readOnlyHint, true);
 });
 
@@ -86,6 +89,26 @@ test('browser_pair returns the local token without putting it in browser_setup',
   const setup = await tools.get('browser_setup').handler();
   assert.equal(setup.pairing.tokenConfigured, true);
   assert.ok(!('token' in setup));
+});
+
+test('browser_rotate_token replaces the token without returning it', async (t) => {
+  const home = await mkdtemp(path.join(tmpdir(), 'hermes-browser-rotate-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const env = { ...process.env };
+  delete env.HERMES_BROWSER_TOKEN;
+  env.HERMES_BROWSER_TOKEN_FILE = path.join(home, 'bridge-token');
+  const tools = createBrowserTools(fakeBroker(), { homeDirectory: home, env, tokenConfigured: false });
+  const first = await tools.get('browser_pair').handler();
+  assert.match(first.token, /^[0-9a-f]{64}$/);
+  const rotated = await tools.get('browser_rotate_token').handler();
+  assert.equal(rotated.rotated, true);
+  assert.equal('token' in rotated, false);
+  assert.equal(rotated.tokenPath, first.tokenPath);
+  const second = await tools.get('browser_pair').handler();
+  assert.notEqual(second.token, first.token);
+  assert.equal(second.tokenPath, first.tokenPath);
+  assert.equal((await stat(second.tokenPath)).mode & 0o077, 0);
+  assert.equal(tools.get('browser_rotate_token').annotations.destructiveHint, true);
 });
 
 test('browser_status describes bridge connectivity and attached tabs, not the full inventory', async () => {

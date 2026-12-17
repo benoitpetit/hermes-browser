@@ -7,6 +7,7 @@ import {
   loadOrCreatePairingToken,
   isPairingTokenConfigured,
   resolvePairingTokenPath,
+  rotatePairingToken,
 } from './bridge-auth.mjs';
 import {
   buildSetupStatus,
@@ -85,16 +86,42 @@ export function createBrowserTools(broker, options = {}) {
       description: 'Checks whether the Chrome extension is registered in a browser profile and connected to the local bridge, and returns setup next steps. Read-only.',
       annotations: readOnly,
       inputSchema: {},
-      handler: async () => buildSetupStatus({
-        broker,
-        extensionId: settings.extensionId,
-        extensionDir: settings.extensionDir,
-        tokenConfigured: isTokenConfigured(),
-        homeDirectory: settings.homeDirectory,
-        roots: settings.roots,
-        port: settings.port,
-        detectExtension,
-      }),
+      handler: async () => {
+        const status = await buildSetupStatus({
+          broker,
+          extensionId: settings.extensionId,
+          extensionDir: settings.extensionDir,
+          tokenConfigured: isTokenConfigured(),
+          homeDirectory: settings.homeDirectory,
+          roots: settings.roots,
+          port: settings.port,
+          detectExtension,
+        });
+        return {
+          ...status,
+          tokenPath: tokenPath(),
+          pairing: {
+            ...status.pairing,
+            tokenPath: tokenPath(),
+            recovery: 'If the token is missing, call browser_pair to create it. If it is invalid or the token store is not private, call browser_rotate_token (destructive), restart Hermes/MCP, then call browser_pair.',
+          },
+        };
+      },
+    }],
+    ['browser_rotate_token', {
+      description: 'Rotates the local pairing token, invalidating the old pairing. It does not return the token; restart Hermes/MCP and call browser_pair to retrieve the new token. Destructive.',
+      annotations: { ...browserAction, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+      inputSchema: {},
+      handler: async () => {
+        const result = rotatePairingToken({ env: settings.env, homeDirectory: settings.homeDirectory });
+        return {
+          rotated: true,
+          tokenPath: result.tokenPath,
+          directoryCreated: result.directoryCreated,
+          directoryPermissionsNormalized: result.directoryPermissionsNormalized,
+          instructions: 'The old token is invalid. Restart the Hermes MCP server/Hermes, then call browser_pair to retrieve the new token and paste it into Extension options.',
+        };
+      },
     }],
     ['browser_pair', {
       description: 'Returns the local bridge pairing token, creating and storing it if missing, so Hermes can guide the user to paste it into Extension options. The token is a secret; do not share it.',

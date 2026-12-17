@@ -6,7 +6,7 @@ import { createBrowserTools } from '../src/browser-tools.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const expectedTools = [
-  'browser_status', 'browser_setup', 'browser_pair', 'browser_tabs', 'browser_select_tab', 'browser_activate_tab',
+  'browser_status', 'browser_setup', 'browser_rotate_token', 'browser_pair', 'browser_tabs', 'browser_select_tab', 'browser_activate_tab',
   'browser_tabs_open', 'browser_tabs_focus', 'browser_tabs_close', 'browser_tabs_pin', 'browser_tabs_unpin',
   'browser_tabs_duplicate', 'browser_tabs_move', 'browser_tabs_close_many', 'browser_tabs_group', 'browser_tabs_ungroup',
   'browser_snapshot', 'browser_navigate', 'browser_back', 'browser_forward', 'browser_reload', 'browser_stop',
@@ -52,7 +52,7 @@ const tools = createBrowserTools(broker, {
   detectExtension: () => ({ detected: false, profiles: [], rootsScanned: 0, note: 'not checked' }),
 });
 
-check('tool registry exposes the expected 76 tools', tools.size === expectedTools.length, `found ${tools.size}`);
+check('tool registry exposes the expected 77 tools', tools.size === expectedTools.length, `found ${tools.size}`);
 check('tool names are exact and ordered', JSON.stringify([...tools.keys()]) === JSON.stringify(expectedTools));
 
 for (const name of expectedTools) {
@@ -74,6 +74,12 @@ const e2eNames = expectedTools.filter((name) => liveE2e.includes(`callTool('${na
 const schemaTest = await read('tests/browser-tools.test.mjs');
 check('tool registration test covers every tool', expectedTools.every((name) => schemaTest.includes(`'${name}'`)));
 check('README documents every tool', expectedTools.every((name) => readme.includes(`\`${name}\``)));
+
+const docsFiles = ['docs/README.md', 'docs/installation.md', 'docs/setup-and-pairing.md', 'docs/usage.md', 'docs/capture-and-rea.md', 'docs/security-and-privacy.md', 'docs/troubleshooting.md'];
+const docs = await Promise.all(docsFiles.map((file) => read(file)));
+check('user docs exist and cover install, setup/token recovery, usage, capture, security, and troubleshooting', docsFiles.every((_, index) => docs[index].length > 0) && docs.join('\n').includes('--rotate-token') && docs.join('\n').includes('browser_rotate_token') && docs.join('\n').includes('token recovery') && docs.join('\n').includes('does not provide npm scripts'));
+check('README reflects 77 tools and the non-npm/Hermes setup flow', /77 .*tools/.test(readme) && readme.includes('browser_rotate_token') && /--rotate-token/.test(readme) && /no npm scripts|no npm required/i.test(readme) && !/44 browser MCP tools/.test(readme) && !/pins\/uns/.test(readme));
+check('package exposes the setup bin and checks the setup command module', packageJson.bin?.['hermes-browser-setup'] === 'scripts/setup-bridge.mjs' && /src\/setup-command\.mjs/.test(packageJson.scripts?.check ?? ''));
 
 const tabTools = expectedTools.filter((name) => name.startsWith('browser_tabs_'));
 check('tab management tools are registered', tabTools.length >= 10, tabTools.join(', '));
@@ -136,7 +142,10 @@ if (e2eUncovered.length) warn('not exercised by live e2e', e2eUncovered.join(', 
 
 const pairSource = await read('scripts/pair-bridge.mjs');
 const setupSource = await read('scripts/setup-bridge.mjs');
-check('pairing CLIs hide the token by default and support --show-token', /--show-token/.test(pairSource) && /--show-token/.test(setupSource) && !/process\.stdout\.write\(`\$\{loadOrCreatePairingToken\}/.test(pairSource));
+const setupCommandSource = await read('src/setup-command.mjs');
+const setupSurface = `${setupSource}\n${setupCommandSource}`;
+check('setup CLI self-locates, supports rotation, and does not require npm for the setup logic', /import\.meta\.url/.test(setupSource) && /pluginRoot/.test(setupSource) && /--rotate-token/.test(setupSurface) && /runSetup|setup-command/.test(setupSurface) && !/process\.cwd\(\), 'extension'/.test(setupSource));
+check('pairing CLIs hide the token by default and support --show-token', /--show-token/.test(pairSource) && /--show-token/.test(setupCommandSource) && !/process\.stdout\.write\(`\$\{loadOrCreatePairingToken\}/.test(pairSource));
 
 const json = process.argv.includes('--json');
 const result = {

@@ -1,0 +1,62 @@
+# Usage
+
+This page covers everyday browser control. The authoritative list of all **77 MCP tools** is the tool table in the main [README](../README.md); use the tool names there when calling Hermes directly.
+
+## Choose and control a tab
+
+1. Ask the agent to call `browser_status` (bridge/attached tabs) and `browser_tabs` (all controllable tabs).
+2. Match the requested tab by title/URL. If several are plausible, ask the user rather than guessing.
+3. Call `browser_select_tab` to select/attach the target without changing the visible tab. Use `browser_activate_tab` only when the user wants it shown/focused.
+4. Read a fresh `browser_snapshot` before using `ref` values; refs are scoped to the latest snapshot and can expire when the page/DOM changes. For embedded frames, use `browser_frames` and pass `frame_id`.
+5. Pass `tab_id` explicitly only when working in another tab; otherwise the selected tab is used.
+
+Actions that send input (`click`, `fill`, `type`, `press`, `scroll`, `hover`, `drag`, `check`) activate the tab when needed and report `activated: true`. Read-only actions can work on a background tab. `browser_fill` verifies the value was retained; `browser_check` uses native clicks and a bounded DOM fallback for checkbox/radio state (radio unchecks are not forced). `browser_fill_form` fills text/select/check controls in order.
+
+Common actions: `browser_navigate`, `browser_back`/`browser_forward`/`browser_reload`/`browser_stop`, `browser_click`, `browser_hover`, `browser_drag`, `browser_fill`, `browser_select`, `browser_check`, `browser_type`, `browser_press`, `browser_scroll`/`browser_scroll_to`, `browser_wait`, `browser_screenshot`, `browser_dialog`, `browser_upload`, `browser_evaluate` (last resort; treat page input/result as untrusted), `browser_find`, `browser_accessibility_snapshot`, and `browser_frames`.
+
+`browser_tabs_open` waits for the new tab to reach its URL before attaching it and rejects privileged pages. `browser_tabs_close_many` takes 1–100 IDs. `browser_tabs_duplicate` attaches the copy. `browser_tabs_move` supports `window_id`/`index` and `-1` appends. `browser_tabs_group` accepts a color; `browser_tabs_ungroup` removes groups.
+
+For short ordered interactions on one tab, `browser_batch` runs up to 20 actions and stops on failure. `browser_workflow` runs up to 50 steps with per-step retries, optional continue-on-error, and delay; it is a manual one-shot runner, not a scheduler/recorder/replay.
+
+## Sensitive fields and permissions
+
+Password, one-time-code, and financial-data fields are disabled by default. The user can enable them per Chrome profile in **Extension options → Allow the agent to fill sensitive fields**. This is a browser-side setting; it does not bypass the MCP client's approval policy.
+
+`browser_set_permission` / `browser_clear_permissions` control browser permissions for an explicit origin through the browser-level CDP endpoint (`--remote-debugging-port=9222`, as the e2e/real-site launchers start). `browser_emulate` / `browser_clear_emulation` override viewport/device scale/mobile-touch/screen metrics; `browser_network_conditions` / `browser_clear_network_conditions` emulate offline/latency/throughput; `browser_cookies_list`/`browser_cookies_set`/`browser_cookies_clear` manage cookies (cookie clearing is profile-wide and requires `all: true`). Browser-level permission changes require the remote-debugging port; otherwise the tool returns a clear CDP-unavailable error.
+
+## Windows, bookmarks, history, PDF, downloads
+
+- Windows: `browser_windows_list` / `open` / `focus` / `close` (close is destructive).
+- Bookmarks: `browser_bookmarks_list` (query or flattened tree with parent IDs) / `create` (bookmark or folder) / `remove` (`recursive` removes a folder and children; destructive).
+- History: `browser_history_list` (text/time range, `maxResults` 1–1000) / `delete` (one URL or a time range; destructive).
+- PDF: `browser_pdf` renders an attached tab with `Page.printToPDF` and writes a local PDF to `output_dir` (default temp), returning path/bytes. It is a file-writing tool; use a sensible output directory.
+- Downloads: `browser_downloads` lists metadata; `browser_downloads_cancel` cancels an active download; `browser_downloads_show` reveals it in the OS file manager; `browser_downloads_clear` clears all download history (`all: true`, destructive). Completed downloads cannot be cancelled.
+
+These tools require the `bookmarks`/`history` permissions and, for PDF/downloads, the existing downloads/debugger capabilities. Window closing, recursive bookmark removal, history deletion, download-history clearing, and PDF writes are state/file changes; confirm with the user when the action is destructive or writes sensitive data.
+
+## Headless / non-visual use
+
+The plugin controls an existing Chrome instance; it does not install or launch Chrome. Start Chrome manually with `--headless=new --load-extension=<extension>` and a paired profile/bridge, then use the same tools. `npm run test:live:headless` runs the live e2e headlessly; `node scripts/capture-real-site.mjs --headless --url <url> --out <dir>` captures a real site headlessly. There is no generic `browser_launch` MCP tool. Headless window focus may be a no-op; verify with readbacks, not just a screenshot. Do not use `--no-sandbox`; if a leftover test Chrome was started with it, kill that test process and relaunch normally.
+
+## Polling watcher and workflow
+
+- `browser_watch_start` takes a tab, interval (250–10000 ms), optional duration (0 = until stop), DOM/network/console flags, optional screenshots, optional `output_dir`, and a max event count. `browser_watch_stop`/`events`/`status` control/read it. With `output_dir`, events append to `watch.jsonl` and screenshots to `screenshots/`; without it, events live in the server process. The watcher polls; it is not a CDP event stream and may miss events between polls.
+- `browser_workflow` runs a bounded one-shot sequence of supported browser tools on one tab, with retries/continue-on-error/delay. It is not a scheduler, recorder, or replay engine, and it does not run in the background.
+
+## Capture and REA
+
+`browser_capture_case` writes a bounded, redacted evidence bundle (manifest, network metadata/HAR, console, DOM, frames, scripts, screenshots) into a new directory. Bodies and source maps are opt-in; source maps can contain original source and are not redacted. The bundle is point-in-time, not a replayable HAR/full archive; screenshots are unredacted and may contain sensitive data.
+
+Then use the REA scripts to index/run/report the evidence:
+
+```bash
+node scripts/capture-rea.mjs <capture-dir> --out rea-index.json
+node scripts/capture-rea-run.mjs <capture-dir> --out-dir <rea-dir> --run
+node scripts/capture-rea-report.mjs <rea-dir> --out report.json
+```
+
+See [Capture and REA](capture-and-rea.md) for artifacts, limits, dry runs, and sensitivity. A real-site capture can be started with `node scripts/capture-real-site.mjs --url <url> --out <dir>` (add `--headless` for non-visual).
+
+## Limits
+
+Capture is point-in-time; the watcher is bounded polling, not a CDP event stream; `browser_workflow` is a manual one-shot runner, not a scheduler/recorder/replay. There is no runtime profiler/tracing or network interception/routing/mocking; service worker/storage quotas/caches and automatic extension installation/updates are not exposed. No generic `browser_launch` tool. Chrome internal/privileged pages, `chrome://` pages, the Web Store, and extension pages cannot be controlled. `file://` requires Chrome's **Allow access to file URLs** grant. These are intentional boundaries, not missing features to bypass.

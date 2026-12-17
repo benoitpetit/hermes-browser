@@ -40644,6 +40644,80 @@ function loadOrCreatePairingToken({ env = process.env, homeDirectory = (0, impor
   createTokenFile(tokenFile);
   return readExistingToken(tokenFile);
 }
+function prepareTokenDirectory(directory) {
+  let directoryStat;
+  try {
+    directoryStat = (0, import_node_fs.lstatSync)(directory);
+  } catch (error62) {
+    if (error62.code !== "ENOENT") throw error62;
+    (0, import_node_fs.mkdirSync)(directory, { recursive: true, mode: 448 });
+    (0, import_node_fs.chmodSync)(directory, 448);
+    return { directoryCreated: true, permissionsNormalized: false };
+  }
+  if (!directoryStat.isDirectory() || directoryStat.isSymbolicLink()) {
+    throw new Error("The bridge token directory must be a real directory.");
+  }
+  let permissionsNormalized = false;
+  if ((directoryStat.mode & 63) !== 0) {
+    try {
+      (0, import_node_fs.chmodSync)(directory, 448);
+      permissionsNormalized = true;
+    } catch {
+      throw new Error("The bridge token directory is not private and could not be set to 0700. Fix its permissions, then rotate the token again.");
+    }
+  }
+  return { directoryCreated: false, permissionsNormalized };
+}
+function assertRegularTokenFile(tokenFile) {
+  let fileStat;
+  try {
+    fileStat = (0, import_node_fs.lstatSync)(tokenFile);
+  } catch (error62) {
+    if (error62.code === "ENOENT") return;
+    throw error62;
+  }
+  if (!fileStat.isFile() || fileStat.isSymbolicLink()) {
+    throw new Error("The bridge token file must be a regular file, not a symlink or directory. Replace it before rotating.");
+  }
+}
+function rotatePairingToken({ env = process.env, homeDirectory = (0, import_node_os.homedir)() } = {}) {
+  if (Object.hasOwn(env, "HERMES_BROWSER_TOKEN")) {
+    throw new Error("Cannot rotate while HERMES_BROWSER_TOKEN is set; unset it or use a token file.");
+  }
+  const tokenFile = resolvePairingTokenPath({ env, homeDirectory });
+  if (!tokenFile) throw new Error("No token file is available for rotation.");
+  const { directoryCreated, permissionsNormalized } = prepareTokenDirectory(import_node_path.default.dirname(tokenFile));
+  assertRegularTokenFile(tokenFile);
+  const temporaryFile = `${tokenFile}.${process.pid}.${(0, import_node_crypto2.randomBytes)(8).toString("hex")}.tmp`;
+  const token = (0, import_node_crypto2.randomBytes)(32).toString("hex");
+  const descriptor = (0, import_node_fs.openSync)(temporaryFile, "wx", 384);
+  try {
+    (0, import_node_fs.writeFileSync)(descriptor, `${token}
+`, "utf8");
+    (0, import_node_fs.fsyncSync)(descriptor);
+  } catch (error62) {
+    (0, import_node_fs.closeSync)(descriptor);
+    (0, import_node_fs.unlinkSync)(temporaryFile);
+    throw error62;
+  }
+  (0, import_node_fs.closeSync)(descriptor);
+  try {
+    (0, import_node_fs.renameSync)(temporaryFile, tokenFile);
+    (0, import_node_fs.chmodSync)(tokenFile, 384);
+  } catch (error62) {
+    try {
+      (0, import_node_fs.unlinkSync)(temporaryFile);
+    } catch {
+    }
+    throw error62;
+  }
+  return {
+    token,
+    tokenPath: tokenFile,
+    directoryCreated,
+    directoryPermissionsNormalized: permissionsNormalized
+  };
+}
 function createTokenFile(tokenFile) {
   const temporaryFile = `${tokenFile}.${process.pid}.${(0, import_node_crypto2.randomBytes)(8).toString("hex")}.tmp`;
   const token = (0, import_node_crypto2.randomBytes)(32).toString("hex");
@@ -41749,16 +41823,42 @@ function createBrowserTools(broker, options = {}) {
       description: "Checks whether the Chrome extension is registered in a browser profile and connected to the local bridge, and returns setup next steps. Read-only.",
       annotations: readOnly,
       inputSchema: {},
-      handler: async () => buildSetupStatus({
-        broker,
-        extensionId: settings.extensionId,
-        extensionDir: settings.extensionDir,
-        tokenConfigured: isTokenConfigured(),
-        homeDirectory: settings.homeDirectory,
-        roots: settings.roots,
-        port: settings.port,
-        detectExtension
-      })
+      handler: async () => {
+        const status = await buildSetupStatus({
+          broker,
+          extensionId: settings.extensionId,
+          extensionDir: settings.extensionDir,
+          tokenConfigured: isTokenConfigured(),
+          homeDirectory: settings.homeDirectory,
+          roots: settings.roots,
+          port: settings.port,
+          detectExtension
+        });
+        return {
+          ...status,
+          tokenPath: tokenPath(),
+          pairing: {
+            ...status.pairing,
+            tokenPath: tokenPath(),
+            recovery: "If the token is missing, call browser_pair to create it. If it is invalid or the token store is not private, call browser_rotate_token (destructive), restart Hermes/MCP, then call browser_pair."
+          }
+        };
+      }
+    }],
+    ["browser_rotate_token", {
+      description: "Rotates the local pairing token, invalidating the old pairing. It does not return the token; restart Hermes/MCP and call browser_pair to retrieve the new token. Destructive.",
+      annotations: { ...browserAction, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+      inputSchema: {},
+      handler: async () => {
+        const result = rotatePairingToken({ env: settings.env, homeDirectory: settings.homeDirectory });
+        return {
+          rotated: true,
+          tokenPath: result.tokenPath,
+          directoryCreated: result.directoryCreated,
+          directoryPermissionsNormalized: result.directoryPermissionsNormalized,
+          instructions: "The old token is invalid. Restart the Hermes MCP server/Hermes, then call browser_pair to retrieve the new token and paste it into Extension options."
+        };
+      }
     }],
     ["browser_pair", {
       description: "Returns the local bridge pairing token, creating and storing it if missing, so Hermes can guide the user to paste it into Extension options. The token is a secret; do not share it.",
