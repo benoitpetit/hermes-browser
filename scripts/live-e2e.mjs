@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -1091,6 +1091,17 @@ async function main() {
   const captureConsole = JSON.parse(await readFile(path.join(captureDir, 'console.json'), 'utf8'));
   assert.ok(captureConsole.rows.some((row) => /console log hermes/.test(String(row.text ?? ''))), 'Capture console.json did not retain the console log.');
   console.log('PASS browser_capture_case wrote a redacted evidence bundle with HAR, DOM, scripts, and screenshots');
+
+  const reaIndexPath = path.join(temp, 'rea-index.json');
+  execFileSync(process.execPath, [path.join(root, 'scripts/capture-rea.mjs'), captureDir, '--out', reaIndexPath]);
+  const reaIndex = JSON.parse(await readFile(reaIndexPath, 'utf8'));
+  assert.equal(reaIndex.schema, 'hermes-browser-rea-handoff/1');
+  assert.equal(reaIndex.capture.status, 'complete');
+  assert.ok(reaIndex.application.scripts.some((script) => script.sourceMapFile?.startsWith('scripts/sourcemaps/')), 'REA index missed the captured source map.');
+  assert.ok(reaIndex.network && reaIndex.network.entries > 0, 'REA index missed the network HAR.');
+  assert.equal(reaIndex.rea.analyzeJavaScriptApplication, 'scripts');
+  assert.equal(reaIndex.rea.inspectWebNetworkCapture, 'network.har');
+  console.log('PASS capture REA handoff indexes scripts, source maps, and network data');
 }
 
 try {
