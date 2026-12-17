@@ -7,7 +7,7 @@ Start with the current state: `browser_setup` (read-only) and `browser_status`/`
 - The bridge uses **127.0.0.1:8766**. A WebSocket `404` on `8765` means another HTTP service answered there; confirm the extension URL, CSP, and `HERMES_BROWSER_PORT` all use 8766. Do not kill an unrelated process that owns 8765.
 - If the extension shows a « ! »/offline badge, start Hermes or the hermes-browser MCP server. After an MCP server restart, the extension may take up to ~30 s (Chrome alarm minimum) to reconnect; poll before declaring failure. The options page shows bridge state and a Reconnect button.
 - If the MCP server cannot bind 8766 (EADDRINUSE), another server/process owns it. Identify the owner before stopping it; a second standalone server can conflict with Hermes' server.
-- After changing server/src files, rebuild (`npm run build`) and restart/redeploy the plugin/MCP client. After changing extension files, reload the unpacked extension in `chrome://extensions`. An old server/extension pair can cause confusing errors.
+- After changing extension files, reload the unpacked extension in `chrome://extensions`. An old server/extension pair can cause confusing errors.
 
 ## Extension not detected / not connected
 
@@ -30,14 +30,14 @@ Start with the current state: `browser_setup` (read-only) and `browser_status`/`
 
 ## Tools missing / setup command not found
 
-- Open a new Hermes session after installing/updating the plugin; check the MCP client/approval settings. `hermes plugins validate . --json` / `hermes plugins doctor . --ci` can validate a checkout.
+- Open a new Hermes session after installing/updating the plugin; check the MCP client/approval settings.
 - A Hermes plugin installation does not provide npm scripts. In Hermes, use `browser_setup`/`browser_pair`/`browser_rotate_token`. From a shell, use the direct Node script (no npm required) or `npm run setup` in a source checkout. The `hermes-browser-setup` bin exists only if the package was installed/npm-linked/global.
 - Find the installed plugin script with `hermes plugins show hermes-browser` or `find ~/.hermes/plugins -maxdepth 3 -name setup-bridge.mjs`; run `node /path/to/scripts/setup-bridge.mjs --help`.
-- If `npm run setup` says the standalone bundle is stale, run `npm run build` (or `npm test`, which builds/checks). Do not commit stale generated bundles.
+- If the plugin or setup looks out of date, update/redeploy the plugin and reload the extension.
 
 ## Token missing/invalid/not private
 
-See [Setup and pairing](setup-and-pairing.md) for the full table. Short version:
+See [Setup and pairing](setup-and-pairing.md) for the full table. Quick summary:
 
 - Missing token: run setup or `browser_pair`; it creates a private token.
 - Invalid token / non-private store: `browser_rotate_token` (Hermes) or `node scripts/setup-bridge.mjs --rotate-token --show-token` (CLI), restart Hermes/MCP, then `browser_pair`/re-pair. Rotation refuses if `HERMES_BROWSER_TOKEN` is set; unset it or use `HERMES_BROWSER_TOKEN_FILE`. Rotation normalizes the token directory to `0700` and replaces the file with `0600` when possible; if the path is a symlink/directory or permissions cannot change, fix that first.
@@ -51,8 +51,8 @@ See [Setup and pairing](setup-and-pairing.md) for the full table. Short version:
 
 ## Headless
 
-Start Chrome manually with `--headless=new --load-extension=<extension>` and a paired profile/bridge; there is no generic launch tool. Window focus may be a no-op; verify with readbacks. Do not use `--no-sandbox`; if a leftover test Chrome was started with it, kill that test process and relaunch normally. Use `npm run test:live:headless` and `capture-real-site --headless` when appropriate.
+Start Chrome manually with `--headless=new --load-extension=<extension>` and a paired profile/bridge; there is no generic launch tool. Window focus may be a no-op; verify with readbacks. Do not use `--no-sandbox`; if a leftover Chrome process was started with it, kill that process and relaunch normally. Use a headless Chrome launch and the same tools; `capture-real-site --headless` is optional for a real-site capture.
 
 ## Updates/reloads
 
-After a plugin update: `hermes plugins update hermes-browser`, open a new Hermes session, reload the unpacked extension, and re-run setup/status. The installed plugin copy is separate from the source repo; rebuild/redeploy the server after source changes. Keep the extension ID/bridge port/token configuration consistent across profiles.
+After a plugin update: `hermes plugins update hermes-browser`, open a new Hermes session, reload the unpacked extension, and re-run setup/status. The installed plugin copy is separate from the source repo. Keep the extension ID/bridge port/token configuration consistent across profiles.

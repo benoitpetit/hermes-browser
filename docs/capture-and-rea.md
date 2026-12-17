@@ -1,6 +1,6 @@
 # Capture and REA
 
-`browser_capture_case` creates a bounded, point-in-time evidence bundle for reverse-engineering/debugging. It is not a replayable HAR or a full page archive. Screenshots are unredacted and may contain visible sensitive data; treat the output directory as sensitive.
+`browser_capture_case` creates a bounded, point-in-time evidence bundle for inspecting a page and collecting evidence. It is not a replayable HAR or a full page archive. Screenshots are unredacted and may contain visible sensitive data; treat the output directory as sensitive.
 
 ## Capture bundle
 
@@ -40,7 +40,7 @@ The index (`hermes-browser-rea-handoff/1`) records status, counters, scripts wit
 
 ## REA handoff: run and report
 
-Dry run (prints the plan, writes nothing):
+Dry run (prints the steps, writes nothing):
 
 ```bash
 node scripts/capture-rea-run.mjs <capture-dir> --out-dir <rea-dir>
@@ -70,12 +70,12 @@ node scripts/capture-real-site.mjs --url https://example.com --out /tmp/evidence
 node scripts/capture-real-site.mjs --headless --url https://example.com --out /tmp/evidence
 ```
 
-This starts a temporary Chrome profile/extension, captures a bundle, runs the REA pass/report, and prints the run directory. It requires external network access and is not part of `npm test` because the target is external/non-reproducible. Sites requiring login, uploads, downloads, or unusual certificates may need manual setup and are not fully covered by the automated path.
+This starts a temporary Chrome profile/extension, captures a bundle, runs the REA pass/report, and prints the run directory. It requires external network access and is optional. Sites requiring login, uploads, downloads, or unusual certificates may need manual setup and are not fully covered by the automated path.
 
 ## Limits and safety
 
 - Capture is point-in-time; the watcher is bounded polling, not a CDP event stream.
 - Bodies/source maps are opt-in; source maps are not redacted because they can contain original source.
 - HAR is evidence, not a replayable archive; network data may be sensitive.
-- Keep bundles/REA evidence local; do not commit them. The repo's GitHub documentation is end-user only and does not include captures/specs/plans.
+- Keep bundles/REA evidence local; do not commit them.
 - If a capture is partial, fix the specific section/limits and recapture rather than claiming the bundle is complete.
