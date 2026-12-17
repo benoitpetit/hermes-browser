@@ -30,8 +30,6 @@ This documentation is end-user only. It does not contain design notes, specifica
 - Manages windows, bookmarks/folders, and browsing history; exports local PDFs; and lists/cancels/shows/clears downloads.
 - Controls browser permissions, device emulation, network conditions, and cookies through browser-level CDP where supported.
 
-The images below are conceptual illustrations, not real screenshots.
-
 ![Browser control: tabs, navigation, interactions, accessibility and screenshots](assets/readme/browser-control.webp)
 
 The extension grants broad host access to ordinary web pages so actions are not limited to the currently active tab or localhost. Chrome internal pages and other privileged browser surfaces remain inaccessible by design. `file://` access also requires enabling Chrome's **Allow access to file URLs** setting for this extension.
@@ -157,8 +155,6 @@ The plugin controls an existing Chrome instance; it does not install or launch C
 Tab organization includes pin/unpin, duplicate, move (window/index, `-1` appends), close-many, and colored tab groups. Saved tab groups are not exposed yet.
 
 ![Inspection and workflows: network and console, bounded polling, one-shot workflows and evidence capture](assets/readme/inspection-workflows.webp)
-
-*Conceptual illustration, not a real screenshot.*
 
 ### Polling watcher
 
