@@ -14,6 +14,7 @@ import {
 } from './setup-status.mjs';
 import { captureCase } from './capture-case.mjs';
 import { createWatcherManager } from './watch.mjs';
+import { createWorkflowRunner } from './workflow.mjs';
 
 const tabId = z.number().int().positive().optional().describe('ID of an open Chrome tab. Omit only when a tab is selected.');
 const base = { tab_id: tabId };
@@ -72,7 +73,7 @@ export function createBrowserTools(broker, options = {}) {
   const detectExtension = (args) => settings.detectExtension?.(args)
     ?? detectLocalExtensionInstall({ ...args, roots: settings.roots, homeDirectory: settings.homeDirectory });
 
-  return new Map([
+  const tools = new Map([
     ['browser_status', {
       description: 'Reports bridge connectivity and tabs currently attached to the extension. Use browser_tabs to list all open tabs.',
       annotations: readOnly,
@@ -468,4 +469,34 @@ export function createBrowserTools(broker, options = {}) {
       handler: async ({ watcher_id }) => watchers.status(watcher_id),
     }],
   ]);
+
+  const workflow = createWorkflowRunner({
+    runStep: async ({ tab_id, action, params }) => {
+      const tool = tools.get(action);
+      if (!tool) throw new Error(`Unknown workflow action: ${action}`);
+      return tool.handler({ tab_id, ...params });
+    },
+  });
+  tools.set('browser_workflow', {
+    description: 'Runs a bounded sequential workflow on one tab. Steps call supported browser tools with their own params; continue_on_error keeps going and returns per-step results; retries retry a failed step. This is a manual one-shot runner, not a scheduler, recorder, or replay engine.',
+    annotations: destructiveAction,
+    inputSchema: {
+      tab_id: z.number().int().positive(),
+      steps: z.array(z.object({
+        action: z.string().min(1).max(80),
+        params: z.record(z.any()).optional(),
+        retries: z.number().int().min(0).max(3).optional(),
+      })).min(1).max(50),
+      continue_on_error: z.boolean().optional().default(false),
+      delay_ms: z.number().int().min(0).max(10000).optional().default(0),
+    },
+    handler: async ({ tab_id, steps, continue_on_error = false, delay_ms = 0 }) => workflow.run({
+      tab_id,
+      steps: steps.map((step) => ({ action: step.action, params: step.params ?? {}, retries: step.retries ?? 0 })),
+      continueOnError: continue_on_error,
+      delayMs: delay_ms,
+    }),
+  });
+
+  return tools;
 }

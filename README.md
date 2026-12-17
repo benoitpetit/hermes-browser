@@ -92,7 +92,11 @@ Tab organization now includes pin/unpin, duplicate, move (window/index, `-1` app
 
 `browser_watch_start` takes a tab, interval, optional duration, DOM/network/console flags, optional screenshots, optional `output_dir`, and a max event count. `browser_watch_stop`, `browser_watch_events`, and `browser_watch_status` control/read the watcher. With `output_dir`, events append to `watch.jsonl` and screenshots to `screenshots/`; without it, events live only in the running server process. The watcher polls; it is not a CDP event stream and does not detect every frame or WebSocket message. Page text/network metadata/screenshot paths may be sensitive; keep output local and treat it like any other capture.
 
-Current limits: capture is point-in-time, and the watcher is bounded polling, not a CDP event stream; there is no scheduled workflow/action recorder/replay, runtime profiler/tracing, or network interception/routing/mocking; browser-level permissions, cookies/storage, device emulation, and automatic extension installation/updates are not exposed.
+#### Workflow
+
+`browser_workflow` runs up to 50 steps on one tab. Each step names a supported browser tool and its `params`; steps can set `retries` (0–3), and the run can set `continue_on_error` and a delay between steps. The result reports `ok`, `completed`, `total`, per-step results, and the stopping index/error when it stops. It is a manual, one-shot runner: not a scheduler, recorder, or replay engine, and it does not run in the background.
+
+Current limits: capture is point-in-time, and the watcher is bounded polling, not a CDP event stream; `browser_workflow` is a manual one-shot runner, not a scheduler/recorder/replay; there is no runtime profiler/tracing or network interception/routing/mocking; browser-level permissions, cookies/storage, device emulation, and automatic extension installation/updates are not exposed.
 
 ## MCP tools
 
@@ -151,6 +155,7 @@ Current limits: capture is point-in-time, and the watcher is bounded polling, no
 | `browser_watch_stop` | Stop a watcher and return its final summary. |
 | `browser_watch_events` | Read recent watcher events, including DOM changes, network metadata, console entries, and screenshot paths. |
 | `browser_watch_status` | Read watcher state, counters, elapsed time, and errors. |
+| `browser_workflow` | Run a bounded one-shot sequence of supported browser tools on one tab, with per-step retries, optional continue-on-error, and delay. |
 
 ### Capture an evidence bundle
 

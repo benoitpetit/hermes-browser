@@ -41585,6 +41585,57 @@ function createWatcherManager({ broker, now = () => Date.now(), outputRoot = pro
   return { start: start2, stop, events, status, list: () => [...watchers.values()].map(summary) };
 }
 
+// src/workflow.mjs
+function createWorkflowRunner({
+  runStep,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+} = {}) {
+  if (typeof runStep !== "function") throw new TypeError("A runStep function is required.");
+  function failure2(completed, total, stoppedAt, results, error62) {
+    return { ok: false, completed, total, stoppedAt, results, error: error62?.message ?? String(error62) };
+  }
+  async function run({ tab_id, steps, continueOnError = false, delayMs = 0 } = {}) {
+    if (!Number.isInteger(tab_id) || tab_id < 1) throw new Error("browser_workflow requires a positive tab_id.");
+    if (!Array.isArray(steps) || steps.length === 0 || steps.length > 50) throw new Error("steps must contain between 1 and 50 entries.");
+    if (!Number.isInteger(delayMs) || delayMs < 0 || delayMs > 1e4) throw new Error("delay_ms must be between 0 and 10000.");
+    const results = [];
+    let completed = 0;
+    for (let index = 0; index < steps.length; index += 1) {
+      const step = steps[index] ?? {};
+      const action = String(step.action ?? "").slice(0, 80);
+      const retries = Number.isInteger(step.retries) ? Math.min(3, Math.max(0, step.retries)) : 0;
+      if (!action) {
+        const message = "Workflow step requires an action.";
+        results.push({ index, action: "", ok: false, error: message });
+        if (!continueOnError) return failure2(completed, steps.length, index, results, new Error(message));
+        continue;
+      }
+      let attempt = 0;
+      while (true) {
+        try {
+          const result = await runStep({ tab_id, action, params: step.params ?? {} });
+          results.push({ index, action, ok: true, result });
+          completed += 1;
+          break;
+        } catch (error62) {
+          if (attempt < retries) {
+            attempt += 1;
+            if (delayMs > 0) await sleep(delayMs);
+            continue;
+          }
+          const message = error62?.message ?? String(error62);
+          results.push({ index, action, ok: false, error: message });
+          if (!continueOnError) return failure2(completed, steps.length, index, results, new Error(message));
+          break;
+        }
+      }
+      if (delayMs > 0 && index < steps.length - 1) await sleep(delayMs);
+    }
+    return { ok: true, completed, total: steps.length, results };
+  }
+  return { run };
+}
+
 // src/browser-tools.mjs
 var tabId = external_exports.number().int().positive().optional().describe("ID of an open Chrome tab. Omit only when a tab is selected.");
 var base = { tab_id: tabId };
@@ -41640,7 +41691,7 @@ function createBrowserTools(broker, options = {}) {
   const loadToken = () => settings.loadToken?.() ?? loadOrCreatePairingToken({ env: settings.env, homeDirectory: settings.homeDirectory });
   const watchers = createWatcherManager({ broker });
   const detectExtension = (args) => settings.detectExtension?.(args) ?? detectLocalExtensionInstall({ ...args, roots: settings.roots, homeDirectory: settings.homeDirectory });
-  return /* @__PURE__ */ new Map([
+  const tools = /* @__PURE__ */ new Map([
     ["browser_status", {
       description: "Reports bridge connectivity and tabs currently attached to the extension. Use browser_tabs to list all open tabs.",
       annotations: readOnly,
@@ -42036,6 +42087,34 @@ function createBrowserTools(broker, options = {}) {
       handler: async ({ watcher_id }) => watchers.status(watcher_id)
     }]
   ]);
+  const workflow = createWorkflowRunner({
+    runStep: async ({ tab_id, action, params }) => {
+      const tool = tools.get(action);
+      if (!tool) throw new Error(`Unknown workflow action: ${action}`);
+      return tool.handler({ tab_id, ...params });
+    }
+  });
+  tools.set("browser_workflow", {
+    description: "Runs a bounded sequential workflow on one tab. Steps call supported browser tools with their own params; continue_on_error keeps going and returns per-step results; retries retry a failed step. This is a manual one-shot runner, not a scheduler, recorder, or replay engine.",
+    annotations: destructiveAction,
+    inputSchema: {
+      tab_id: external_exports.number().int().positive(),
+      steps: external_exports.array(external_exports.object({
+        action: external_exports.string().min(1).max(80),
+        params: external_exports.record(external_exports.any()).optional(),
+        retries: external_exports.number().int().min(0).max(3).optional()
+      })).min(1).max(50),
+      continue_on_error: external_exports.boolean().optional().default(false),
+      delay_ms: external_exports.number().int().min(0).max(1e4).optional().default(0)
+    },
+    handler: async ({ tab_id, steps, continue_on_error = false, delay_ms = 0 }) => workflow.run({
+      tab_id,
+      steps: steps.map((step) => ({ action: step.action, params: step.params ?? {}, retries: step.retries ?? 0 })),
+      continueOnError: continue_on_error,
+      delayMs: delay_ms
+    })
+  });
+  return tools;
 }
 
 // server/server.mjs

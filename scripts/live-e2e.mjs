@@ -1058,6 +1058,23 @@ async function main() {
   assert.ok(logLine, `browser_console did not expose the console log: ${JSON.stringify(consoleMessages).slice(0, 2000)}`);
   console.log('PASS browser_network_list/browser_network_get and browser_console read live request and console data');
 
+  const workflowStatus = await callTool('browser_status', {});
+  const workflowTabId = workflowStatus.attachedTabs?.find((tab) => tab.selected)?.id ?? workflowStatus.selectedTabId;
+  assert.ok(workflowTabId, `No selected tab for the workflow: ${JSON.stringify(workflowStatus)}`);
+  const workflow = await callTool('browser_workflow', {
+    tab_id: workflowTabId,
+    steps: [
+      { action: 'browser_click', params: { ref: runtimeRefs.ref('console-btn') } },
+      { action: 'browser_wait', params: { condition: 'text', text: 'logged', timeout_ms: 3000 } },
+      { action: 'browser_screenshot', params: { full_page: false } },
+    ],
+  });
+  assert.equal(workflow.ok, true, `browser_workflow stopped early: ${JSON.stringify(workflow).slice(0, 3000)}`);
+  assert.equal(workflow.completed, 3);
+  assert.equal(workflow.results.length, 3);
+  assert.ok(workflow.results[2].result, 'browser_workflow screenshot step returned no result.');
+  console.log('PASS browser_workflow executed click/wait/screenshot');
+
   const frames = await callTool('browser_frames', {});
   const frameRows = Array.isArray(frames) ? frames : Array.isArray(frames?.frames) ? frames.frames : [];
   const sameFrame = frameRows.find((frame) => frame.name === 'frame-same' || String(frame.url ?? '').endsWith('/frame.html'));

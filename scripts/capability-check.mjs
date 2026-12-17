@@ -14,7 +14,7 @@ const expectedTools = [
   'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_fill_form', 'browser_upload', 'browser_select', 'browser_check',
   'browser_type', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_screenshot', 'browser_dialog',
   'browser_requests', 'browser_network_list', 'browser_network_get', 'browser_clear_requests', 'browser_console', 'browser_capture_case', 'browser_downloads', 'browser_batch',
-  'browser_watch_start', 'browser_watch_stop', 'browser_watch_events', 'browser_watch_status',
+  'browser_watch_start', 'browser_watch_stop', 'browser_watch_events', 'browser_watch_status', 'browser_workflow',
 ];
 
 const hardFailures = [];
@@ -46,7 +46,7 @@ const tools = createBrowserTools(broker, {
   detectExtension: () => ({ detected: false, profiles: [], rootsScanned: 0, note: 'not checked' }),
 });
 
-check('tool registry exposes the expected 53 tools', tools.size === expectedTools.length, `found ${tools.size}`);
+check('tool registry exposes the expected 54 tools', tools.size === expectedTools.length, `found ${tools.size}`);
 check('tool names are exact and ordered', JSON.stringify([...tools.keys()]) === JSON.stringify(expectedTools));
 
 for (const name of expectedTools) {
@@ -103,10 +103,11 @@ if (unusedPermissions.length) {
 check('extension has broad host access and debugger permission', manifest.permissions?.includes('debugger') && manifest.host_permissions?.includes('<all_urls>'));
 
 const exposedAutomation = expectedTools.filter((name) => /batch|workflow|schedule|replay|record|profiler|trace|intercept|route|mock|watch/i.test(name));
-check('bounded batch and polling watcher are exposed; no workflow/replay/profiler/interception tool', exposedAutomation.length === 5 && exposedAutomation.every((name) => ['browser_batch', 'browser_watch_start', 'browser_watch_stop', 'browser_watch_events', 'browser_watch_status'].includes(name)));
+check('bounded batch, polling watcher, and sequential workflow are exposed; no scheduler/recorder/replay/profiler/interception tool', exposedAutomation.length === 6 && exposedAutomation.every((name) => ['browser_batch', 'browser_watch_start', 'browser_watch_stop', 'browser_watch_events', 'browser_watch_status', 'browser_workflow'].includes(name)));
 check('watcher is polling, not a CDP event stream', toolsSource.includes('browser_watch_start') && toolsSource.includes('polling') && toolsSource.includes('CDP event stream'));
 check('batch is bounded to 20 ordered steps on one tab', toolsSource.includes("z.array(batchStep).min(1).max(20)") && toolsSource.includes("one tab"));
-check('no scheduled workflow/replay/profiler/interception tool', !expectedTools.some((name) => /workflow|schedule|replay|record|profiler|trace|intercept|route|mock/i.test(name)));
+check('workflow is a manual one-shot runner, not a scheduler/recorder/replay', toolsSource.includes('browser_workflow') && toolsSource.includes('not a scheduler, recorder, or replay engine'));
+check('no scheduler/recorder/replay/profiler/interception tool', !expectedTools.some((name) => /schedule|replay|record|profiler|trace|intercept|route|mock/i.test(name)));
 
 const missingAutomation = [
   'Continuous CDP event-stream capture',
@@ -158,7 +159,8 @@ const result = {
   automation: {
     batch: 'browser_batch (20 ordered steps, one tab)',
     watcher: true,
-    workflow: false,
+    workflow: true,
+    scheduler: false,
     replay: false,
     profiler: false,
     interception: false,
@@ -188,11 +190,12 @@ if (json) {
   console.log('Automation / watcher / REA');
   console.log('  browser_batch: up to 20 ordered actions on one tab; stops on failure.');
   console.log('  browser_watch_start/stop/events/status: bounded polling watcher for DOM/network/console/screenshots; not an event stream.');
-  console.log('  No scheduled workflow, action replay, profiler, or network interception is exposed.');
+  console.log('  browser_workflow: bounded one-shot sequential runner (up to 50 steps, retries/continue_on_error); not a scheduler, recorder, or replay engine.');
+  console.log('  No scheduler, action recorder/replay, profiler, or network interception is exposed.');
   console.log('  Capture + REA: index/runner/report are integrated; capture is point-in-time, bounded, redacted by default, with opt-in bodies/source maps.');
   console.log('');
   console.log('Integration gaps / next steps');
-  console.log('  Missing high-value capabilities: generic headless launch tool, workflow/recorder/scheduler, runtime profiling, network interception/mocking, browser permissions/storage/device emulation, window/bookmark/history management, automatic extension installation/updates.');
+  console.log('  Missing high-value capabilities: generic headless launch tool, recorder/scheduler, runtime profiling, network interception/mocking, browser permissions/storage/device emulation, window/bookmark/history management, automatic extension installation/updates.');
   console.log('');
   console.log('Security');
   console.log(`  Permissions used: ${['debugger', 'downloads', 'tabs', 'tabGroups', 'storage', 'alarms'].filter((permission) => background.includes(`chrome.${permission}.`)).join(', ')}.`);

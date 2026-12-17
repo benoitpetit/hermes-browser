@@ -4,6 +4,7 @@ import { readFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
+import { createWorkflowRunner } from '../src/workflow.mjs';
 
 import { createBrowserTools } from '../src/browser-tools.mjs';
 
@@ -18,7 +19,7 @@ function fakeBroker(status = { connected: false, attachedTabs: [] }) {
   };
 }
 
-test('Hermes exposes 53 browser-control tools covering OpenCode’s core workflows', () => {
+test('Hermes exposes 54 browser-control tools covering OpenCode’s core workflows', () => {
   const tools = createBrowserTools(fakeBroker());
   assert.deepEqual([...tools.keys()], [
     'browser_status', 'browser_setup', 'browser_pair', 'browser_tabs', 'browser_select_tab', 'browser_activate_tab',
@@ -30,6 +31,7 @@ test('Hermes exposes 53 browser-control tools covering OpenCode’s core workflo
     'browser_type', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_screenshot', 'browser_dialog',
     'browser_requests', 'browser_network_list', 'browser_network_get', 'browser_clear_requests', 'browser_console', 'browser_capture_case', 'browser_downloads', 'browser_batch',
     'browser_watch_start', 'browser_watch_stop', 'browser_watch_events', 'browser_watch_status',
+    'browser_workflow',
   ]);
 });
 
@@ -38,7 +40,7 @@ test('read-only tools are marked for Hermes approval and actions are writes', ()
   for (const name of ['browser_status', 'browser_tabs', 'browser_snapshot', 'browser_frames', 'browser_find', 'browser_accessibility_snapshot', 'browser_screenshot', 'browser_requests', 'browser_network_list', 'browser_console', 'browser_downloads', 'browser_watch_events', 'browser_watch_status']) {
     assert.equal(tools.get(name).annotations.readOnlyHint, true);
   }
-  for (const name of ['browser_select_tab', 'browser_activate_tab', 'browser_tabs_open', 'browser_tabs_focus', 'browser_tabs_close', 'browser_tabs_pin', 'browser_tabs_unpin', 'browser_tabs_duplicate', 'browser_tabs_move', 'browser_tabs_close_many', 'browser_tabs_group', 'browser_tabs_ungroup', 'browser_navigate', 'browser_back', 'browser_forward', 'browser_reload', 'browser_stop', 'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_fill_form', 'browser_upload', 'browser_select', 'browser_check', 'browser_type', 'browser_evaluate', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_dialog', 'browser_clear_requests', 'browser_capture_case', 'browser_batch', 'browser_watch_start', 'browser_watch_stop']) {
+  for (const name of ['browser_select_tab', 'browser_activate_tab', 'browser_tabs_open', 'browser_tabs_focus', 'browser_tabs_close', 'browser_tabs_pin', 'browser_tabs_unpin', 'browser_tabs_duplicate', 'browser_tabs_move', 'browser_tabs_close_many', 'browser_tabs_group', 'browser_tabs_ungroup', 'browser_navigate', 'browser_back', 'browser_forward', 'browser_reload', 'browser_stop', 'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_fill_form', 'browser_upload', 'browser_select', 'browser_check', 'browser_type', 'browser_evaluate', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_dialog', 'browser_clear_requests', 'browser_capture_case', 'browser_batch', 'browser_watch_start', 'browser_watch_stop', 'browser_workflow']) {
     assert.equal(tools.get(name).annotations.readOnlyHint, false);
   }
 });
@@ -193,6 +195,41 @@ test('polling watcher emits DOM/network/console events and writes JSONL', async 
   assert.match(log, /"kind":"dom"/);
   assert.match(log, /"kind":"network"/);
   assert.match(log, /"kind":"console"/);
+});
+
+test('workflow runner stops, continues, and retries steps', async () => {
+  let attempts = 0;
+  const runner = createWorkflowRunner({
+    runStep: async ({ action, params }) => {
+      if (action === 'flaky') {
+        attempts += 1;
+        if (attempts < 2) throw new Error('transient');
+        return 'ok';
+      }
+      if (action === 'fail') throw new Error('boom');
+      return `${action}:${params.value ?? ''}`;
+    },
+  });
+
+  const stopped = await runner.run({ tab_id: 3, steps: [{ action: 'a', params: { value: 1 } }, { action: 'fail' }] });
+  assert.equal(stopped.ok, false);
+  assert.equal(stopped.completed, 1);
+  assert.equal(stopped.stoppedAt, 1);
+  assert.match(stopped.error, /boom/);
+
+  const continued = await runner.run({
+    tab_id: 3,
+    steps: [{ action: 'flaky', retries: 2 }, { action: 'b', params: { value: 2 } }],
+    continueOnError: true,
+  });
+  assert.equal(continued.ok, true);
+  assert.equal(continued.completed, 2);
+  assert.equal(continued.results[0].result, 'ok');
+
+  const invalid = await runner.run({ tab_id: 3, steps: [{ action: '' }], continueOnError: true });
+  assert.equal(invalid.ok, true);
+  assert.equal(invalid.completed, 0);
+  assert.equal(invalid.results[0].ok, false);
 });
 
 test('navigation tool rejects privileged schemes and forwards normalized web URLs', async () => {
