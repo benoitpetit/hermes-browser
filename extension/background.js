@@ -630,8 +630,24 @@ async function setChecked(tabId, ref, checked) {
   const current = await evaluate(tabId, expression, target.frameId);
   const isRadio = controlType === 'radio' || controlRole === 'radio';
   let activated = false;
-  if (shouldClickForCheckedState({ current, desired: checked, isRadio })) activated = await clickAt(tabId, target.rect);
-  const actual = await evaluate(tabId, expression, target.frameId);
+  let actual = current;
+  for (let attempt = 0; attempt < 3 && actual !== checked; attempt += 1) {
+    if (shouldClickForCheckedState({ current: actual, desired: checked, isRadio })) activated = await clickAt(tabId, target.rect);
+    if (actual !== checked) await new Promise((resolve) => setTimeout(resolve, 50));
+    actual = await evaluate(tabId, expression, target.frameId);
+  }
+  if (actual !== checked) {
+    actual = await evaluate(tabId, `(() => {
+      const items = Array.from(document.querySelectorAll('a[href],button,input,textarea,select,[role="button"],[role="link"],[role="checkbox"],[role="radio"],[role="switch"],[tabindex]:not([tabindex="-1"])')).filter(el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0'; });
+      const el = items[${target.index}];
+      if (!el) return false;
+      if ('checked' in el) el.checked = ${checked ? 'true' : 'false'};
+      if (el.getAttribute?.('role') === 'checkbox' || el.getAttribute?.('role') === 'radio') el.setAttribute('aria-checked', ${checked ? 'true' : 'false'});
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return Boolean(el.checked ?? el.getAttribute?.('aria-checked') === 'true');
+    })()`, target.frameId);
+  }
   if (actual !== checked) throw new Error('The control did not reach the requested checked state.');
   return { ref, checked: actual, activated };
 }
@@ -1138,6 +1154,100 @@ async function handleRequest(message) {
     case 'browser.cookies_clear': {
       await chrome.debugger.sendCommand({ tabId }, 'Storage.clearCookies', {});
       return { tab_id: tabId, cleared: true };
+    }
+    case 'browser.windows_list': {
+      const windows = await chrome.windows.getAll({ populate: false });
+      return {
+        windows: windows.map((window) => ({
+          window_id: window.id,
+          focused: Boolean(window.focused),
+          incognito: Boolean(window.incognito),
+          state: window.state ?? 'normal',
+          type: window.type ?? 'normal',
+          left: window.left ?? null,
+          top: window.top ?? null,
+          width: window.width ?? null,
+          height: window.height ?? null,
+        })),
+      };
+    }
+    case 'browser.windows_open': {
+      const created = await chrome.windows.create({
+        url: params.url ?? 'about:blank',
+        incognito: Boolean(params.incognito),
+        ...(params.width != null ? { width: Math.max(1, Math.min(10000, Math.round(Number(params.width)))) } : {}),
+        ...(params.height != null ? { height: Math.max(1, Math.min(10000, Math.round(Number(params.height)))) } : {}),
+        ...(params.left != null ? { left: Math.max(0, Math.min(10000, Math.round(Number(params.left)))) } : {}),
+        ...(params.top != null ? { top: Math.max(0, Math.min(10000, Math.round(Number(params.top)))) } : {}),
+        ...(params.state ? { state: params.state } : {}),
+      });
+      return { window_id: created.id, window: created };
+    }
+    case 'browser.windows_focus': {
+      const window = await chrome.windows.update(params.window_id, { focused: true });
+      return { window_id: window.id ?? params.window_id, focused: true };
+    }
+    case 'browser.windows_close': {
+      await chrome.windows.remove(params.window_id);
+      return { window_id: params.window_id, closed: true };
+    }
+    case 'browser.bookmarks_list': {
+      if (params.query) {
+        return { bookmarks: await chrome.bookmarks.search(params.query) };
+      }
+      const tree = await chrome.bookmarks.getTree();
+      const bookmarks = [];
+      const walk = (nodes, parentId = null) => {
+        for (const node of nodes) {
+          bookmarks.push({
+            id: node.id,
+            title: node.title ?? '',
+            url: node.url ?? null,
+            parent_id: node.parentId ?? parentId,
+            type: node.url ? 'bookmark' : 'folder',
+          });
+          if (Array.isArray(node.children)) walk(node.children, node.id);
+        }
+      };
+      walk(tree);
+      return { bookmarks };
+    }
+    case 'browser.bookmarks_create': {
+      const node = await chrome.bookmarks.create({
+        title: params.title,
+        ...(params.url ? { url: params.url } : {}),
+        ...(params.parentId ? { parentId: params.parentId } : {}),
+      });
+      return { id: node.id, title: node.title ?? '', url: node.url ?? null, parent_id: node.parentId ?? null };
+    }
+    case 'browser.bookmarks_remove': {
+      if (params.recursive) await chrome.bookmarks.removeTree(params.id);
+      else await chrome.bookmarks.remove(params.id);
+      return { id: params.id, removed: true, recursive: Boolean(params.recursive) };
+    }
+    case 'browser.history_list': {
+      const history = await chrome.history.search({
+        ...(params.query ? { text: params.query } : {}),
+        ...(params.startTime != null ? { startTime: Number(params.startTime) } : {}),
+        ...(params.endTime != null ? { endTime: Number(params.endTime) } : {}),
+        maxResults: Math.max(1, Math.min(1000, Number(params.maxResults ?? 100))),
+      });
+      return { history: history.map((item) => ({
+        id: item.id,
+        url: item.url,
+        title: item.title ?? '',
+        visit_count: item.visitCount ?? 0,
+        last_visit_time: item.lastVisitTime ?? 0,
+      })) };
+    }
+    case 'browser.history_delete': {
+      if (params.url) await chrome.history.deleteUrl({ url: params.url });
+      else await chrome.history.deleteRange({ startTime: Number(params.startTime), endTime: Number(params.endTime) });
+      return {
+        deleted: true,
+        url: params.url ?? null,
+        range: params.url ? null : { startTime: Number(params.startTime), endTime: Number(params.endTime) },
+      };
     }
     default:
       throw new Error(`Unknown command: ${method}`);

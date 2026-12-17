@@ -17,6 +17,9 @@ const expectedTools = [
   'browser_watch_start', 'browser_watch_stop', 'browser_watch_events', 'browser_watch_status', 'browser_workflow',
   'browser_set_permission', 'browser_clear_permissions', 'browser_emulate', 'browser_clear_emulation',
   'browser_network_conditions', 'browser_clear_network_conditions', 'browser_cookies_list', 'browser_cookies_set', 'browser_cookies_clear',
+  'browser_windows_list', 'browser_windows_open', 'browser_windows_focus', 'browser_windows_close',
+  'browser_bookmarks_list', 'browser_bookmarks_create', 'browser_bookmarks_remove',
+  'browser_history_list', 'browser_history_delete',
 ];
 
 const hardFailures = [];
@@ -48,7 +51,7 @@ const tools = createBrowserTools(broker, {
   detectExtension: () => ({ detected: false, profiles: [], rootsScanned: 0, note: 'not checked' }),
 });
 
-check('tool registry exposes the expected 63 tools', tools.size === expectedTools.length, `found ${tools.size}`);
+check('tool registry exposes the expected 72 tools', tools.size === expectedTools.length, `found ${tools.size}`);
 check('tool names are exact and ordered', JSON.stringify([...tools.keys()]) === JSON.stringify(expectedTools));
 
 for (const name of expectedTools) {
@@ -95,10 +98,10 @@ check('HAR entries include required size fields', captureSource.includes('header
 check('capture supports opt-in source maps and bounded bodies', ['include_source_maps', 'max_source_maps', 'include_bodies', 'max_bodies', 'max_dom_chars'].every((flag) => toolsSource.includes(flag)));
 check('REA index/runner/report scripts are wired to npm', ['capture-rea', 'capture-rea-run', 'capture-rea-report'].every((script) => packageJson.scripts?.[script]));
 
-const usedPermissions = ['debugger', 'downloads', 'tabs', 'tabGroups', 'storage', 'alarms'].filter((permission) => background.includes(`chrome.${permission}.`));
+const usedPermissions = ['debugger', 'downloads', 'tabs', 'tabGroups', 'storage', 'alarms', 'bookmarks', 'history'].filter((permission) => background.includes(`chrome.${permission}.`));
 const unusedPermissions = [...new Set(manifest.permissions ?? [])].filter((permission) => !usedPermissions.includes(permission));
 check('manifest declares only used permissions', unusedPermissions.length === 0, unusedPermissions.join(', '));
-check('debugger, downloads, tabs, tab groups, storage, and alarms are used', usedPermissions.length === 6);
+check('debugger, downloads, tabs, tab groups, storage, alarms, bookmarks, and history are used', usedPermissions.length === 8);
 if (unusedPermissions.length) {
   warn('unused browser permissions', `These manifest permissions are not exercised by the current background code: ${unusedPermissions.join(', ')}. Prune them if they are not planned, or document the future capability.`);
 }
@@ -200,10 +203,10 @@ if (json) {
   console.log('  Capture + REA: index/runner/report are integrated; capture is point-in-time, bounded, redacted by default, with opt-in bodies/source maps.');
   console.log('');
   console.log('Integration gaps / next steps');
-  console.log('  Missing high-value capabilities: generic headless launch tool, recorder/scheduler, runtime profiling, network interception/mocking, service worker/storage quotas/caches, window/bookmark/history management, automatic extension installation/updates.');
+  console.log('  Missing high-value capabilities: generic headless launch tool, recorder/scheduler, runtime profiling, network interception/mocking, service worker/storage quotas/caches, automatic extension installation/updates.');
   console.log('');
   console.log('Security');
-  console.log(`  Permissions used: ${['debugger', 'downloads', 'tabs', 'tabGroups', 'storage', 'alarms'].filter((permission) => background.includes(`chrome.${permission}.`)).join(', ')}.`);
+  console.log(`  Permissions used: ${['debugger', 'downloads', 'tabs', 'tabGroups', 'storage', 'alarms', 'bookmarks', 'history'].filter((permission) => background.includes(`chrome.${permission}.`)).join(', ')}.`);
   if (unusedPermissions.length) console.log(`  Unused/possible: ${unusedPermissions.join(', ')}.`);
   console.log('  Pairing tokens are hidden by default; --show-token is explicit and terminal output should stay private.');
   console.log('');

@@ -100,7 +100,11 @@ Tab organization now includes pin/unpin, duplicate, move (window/index, `-1` app
 
 `browser_set_permission` / `browser_clear_permissions` control browser permissions for an explicit origin using the browser-level CDP endpoint (`--remote-debugging-port=9222`, as the e2e/real-site launchers start); `browser_emulate` / `browser_clear_emulation` override viewport, device scale, mobile/touch, and screen metrics; `browser_network_conditions` / `browser_clear_network_conditions` emulate offline/latency/throughput; and `browser_cookies_list` / `browser_cookies_set` / `browser_cookies_clear` manage cookies. Cookie values and permission changes are sensitive; `browser_cookies_clear` requires `all: true` and clears the profile. Browser-level permission calls require the remote-debugging port; without it the tool returns a clear CDP-unavailable error instead of pretending it succeeded.
 
-Current limits: capture is point-in-time, and the watcher is bounded polling, not a CDP event stream; `browser_workflow` is a manual one-shot runner, not a scheduler/recorder/replay; there is no runtime profiler/tracing or network interception/routing/mocking; service worker/storage quotas/caches, window management/bookmarks/history, and automatic extension installation/updates are not exposed. Permissions, device metrics/network conditions, and cookies are exposed; browser-level permission changes require `--remote-debugging-port=9222`, and cookie clearing is profile-wide.
+#### Windows, bookmarks, history
+
+`browser_windows_list` / `browser_windows_open` / `browser_windows_focus` / `browser_windows_close` manage Chrome windows; `browser_bookmarks_list` / `browser_bookmarks_create` / `browser_bookmarks_remove` manage bookmarks and folders; and `browser_history_list` / `browser_history_delete` read and delete history. Bookmarks and history require the `bookmarks` and `history` permissions; window closing and history deletion are destructive. The bookmark tree is flattened with parent IDs, and history results are capped by `maxResults`.
+
+Current limits: capture is point-in-time, and the watcher is bounded polling, not a CDP event stream; `browser_workflow` is a manual one-shot runner, not a scheduler/recorder/replay; there is no runtime profiler/tracing or network interception/routing/mocking; service worker/storage quotas/caches and automatic extension installation/updates are not exposed. Permissions, device metrics/network conditions, cookies, windows, bookmarks, and history are exposed; browser-level permission changes require `--remote-debugging-port=9222`, and cookie clearing is profile-wide.
 
 ## MCP tools
 
@@ -169,6 +173,15 @@ Current limits: capture is point-in-time, and the watcher is bounded polling, no
 | `browser_cookies_list` | List cookies for the tab, optionally filtered by domain/path/name; values are sensitive. |
 | `browser_cookies_set` | Set one cookie for the tab origin. |
 | `browser_cookies_clear` | Clear all cookies in the profile (destructive; requires `all: true`). |
+| `browser_windows_list` | List Chrome windows with focus, incognito, state, and geometry. |
+| `browser_windows_open` | Open a new Chrome window with optional URL, size, position, incognito, or state. |
+| `browser_windows_focus` | Focus an existing Chrome window. |
+| `browser_windows_close` | Close a window and its tabs (destructive). |
+| `browser_bookmarks_list` | List bookmarks or the flattened bookmark tree, optionally filtered by query. |
+| `browser_bookmarks_create` | Create a bookmark or folder, optionally under a parent folder. |
+| `browser_bookmarks_remove` | Remove a bookmark or folder; `recursive` removes a folder and children (destructive). |
+| `browser_history_list` | List browsing history, optionally filtered by text/time range and bounded by `max_results`. |
+| `browser_history_delete` | Delete visits for one URL or a time range (destructive). |
 
 ### Capture an evidence bundle
 

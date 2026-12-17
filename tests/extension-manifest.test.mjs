@@ -8,7 +8,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const manifest = JSON.parse(await readFile(path.join(root, 'extension/manifest.json'), 'utf8'));
 
 test('extension grants the Chrome capabilities needed for agent-driven tab and page control', () => {
-  for (const permission of ['tabs', 'tabGroups', 'downloads', 'debugger', 'storage', 'alarms']) {
+  for (const permission of ['tabs', 'tabGroups', 'downloads', 'debugger', 'storage', 'alarms', 'bookmarks', 'history']) {
     assert.ok(manifest.permissions.includes(permission), `missing Chrome permission: ${permission}`);
   }
   for (const permission of ['activeTab', 'scripting', 'webNavigation', 'webRequest']) {

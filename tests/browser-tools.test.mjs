@@ -19,7 +19,7 @@ function fakeBroker(status = { connected: false, attachedTabs: [] }) {
   };
 }
 
-test('Hermes exposes 63 browser-control tools covering OpenCode’s core workflows', () => {
+test('Hermes exposes 72 browser-control tools covering OpenCode’s core workflows', () => {
   const tools = createBrowserTools(fakeBroker());
   assert.deepEqual([...tools.keys()], [
     'browser_status', 'browser_setup', 'browser_pair', 'browser_tabs', 'browser_select_tab', 'browser_activate_tab',
@@ -34,15 +34,19 @@ test('Hermes exposes 63 browser-control tools covering OpenCode’s core workflo
     'browser_workflow',
     'browser_set_permission', 'browser_clear_permissions', 'browser_emulate', 'browser_clear_emulation',
     'browser_network_conditions', 'browser_clear_network_conditions', 'browser_cookies_list', 'browser_cookies_set', 'browser_cookies_clear',
+    'browser_windows_list', 'browser_windows_open', 'browser_windows_focus', 'browser_windows_close',
+    'browser_bookmarks_list', 'browser_bookmarks_create', 'browser_bookmarks_remove',
+    'browser_history_list', 'browser_history_delete',
   ]);
 });
 
 test('read-only tools are marked for Hermes approval and actions are writes', () => {
   const tools = createBrowserTools(fakeBroker());
-  for (const name of ['browser_status', 'browser_tabs', 'browser_snapshot', 'browser_frames', 'browser_find', 'browser_accessibility_snapshot', 'browser_screenshot', 'browser_requests', 'browser_network_list', 'browser_console', 'browser_downloads', 'browser_watch_events', 'browser_watch_status', 'browser_cookies_list']) {
+  for (const name of ['browser_status', 'browser_tabs', 'browser_snapshot', 'browser_frames', 'browser_find', 'browser_accessibility_snapshot', 'browser_screenshot', 'browser_requests', 'browser_network_list', 'browser_console', 'browser_downloads', 'browser_watch_events', 'browser_watch_status', 'browser_cookies_list', 'browser_windows_list', 'browser_bookmarks_list', 'browser_history_list']) {
     assert.equal(tools.get(name).annotations.readOnlyHint, true);
   }
-  for (const name of ['browser_select_tab', 'browser_activate_tab', 'browser_tabs_open', 'browser_tabs_focus', 'browser_tabs_close', 'browser_tabs_pin', 'browser_tabs_unpin', 'browser_tabs_duplicate', 'browser_tabs_move', 'browser_tabs_close_many', 'browser_tabs_group', 'browser_tabs_ungroup', 'browser_navigate', 'browser_back', 'browser_forward', 'browser_reload', 'browser_stop', 'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_fill_form', 'browser_upload', 'browser_select', 'browser_check', 'browser_type', 'browser_evaluate', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_dialog', 'browser_clear_requests', 'browser_capture_case', 'browser_batch', 'browser_watch_start', 'browser_watch_stop', 'browser_workflow', 'browser_set_permission', 'browser_clear_permissions', 'browser_emulate', 'browser_clear_emulation', 'browser_network_conditions', 'browser_clear_network_conditions', 'browser_cookies_set', 'browser_cookies_clear']) {
+  for (const name of ['browser_select_tab', 'browser_activate_tab', 'browser_tabs_open', 'browser_tabs_focus', 'browser_tabs_close', 'browser_tabs_pin', 'browser_tabs_unpin', 'browser_tabs_duplicate', 'browser_tabs_move', 'browser_tabs_close_many', 'browser_tabs_group', 'browser_tabs_ungroup', 'browser_navigate', 'browser_back', 'browser_forward', 'browser_reload', 'browser_stop', 'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_fill_form', 'browser_upload', 'browser_select', 'browser_check', 'browser_type', 'browser_evaluate', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_dialog', 'browser_clear_requests', 'browser_capture_case', 'browser_batch', 'browser_watch_start', 'browser_watch_stop', 'browser_workflow', 'browser_set_permission', 'browser_clear_permissions', 'browser_emulate', 'browser_clear_emulation', 'browser_network_conditions', 'browser_clear_network_conditions', 'browser_cookies_set', 'browser_cookies_clear',
+    'browser_windows_open', 'browser_windows_focus', 'browser_windows_close', 'browser_bookmarks_create', 'browser_bookmarks_remove', 'browser_history_delete']) {
     assert.equal(tools.get(name).annotations.readOnlyHint, false);
   }
 });
@@ -249,6 +253,10 @@ test('device, permission, network, and cookie tools enforce their bounds', () =>
   assert.equal(accepts(tools.get('browser_cookies_set'), { tab_id: 1, cookie: { name: 'test', value: 'x' } }), true);
   assert.equal(accepts(tools.get('browser_cookies_clear'), { tab_id: 1, all: false }), false);
   assert.equal(accepts(tools.get('browser_network_conditions'), { tab_id: 1, offline: true, latency_ms: 1000 }), true);
+  assert.equal(accepts(tools.get('browser_windows_open'), { url: 'https://example.com', width: 900 }), true);
+  assert.equal(accepts(tools.get('browser_bookmarks_create'), { title: 'Example' }), true);
+  assert.equal(accepts(tools.get('browser_history_delete'), { url: 'https://example.com' }), true);
+  assert.equal(accepts(tools.get('browser_history_delete'), {}), false);
 });
 
 test('navigation tool rejects privileged schemes and forwards normalized web URLs', async () => {

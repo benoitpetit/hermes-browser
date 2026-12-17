@@ -617,5 +617,94 @@ export function createBrowserTools(broker, options = {}) {
     handler: async (args) => broker.request('browser.cookies_clear', args),
   });
 
+  tools.set('browser_windows_list', {
+    description: 'Lists Chrome windows with focus, incognito, state, and geometry. Read-only; it does not enumerate tabs.',
+    annotations: readOnly,
+    inputSchema: z.object({}),
+    handler: async () => broker.request('browser.windows_list', {}),
+  });
+
+  tools.set('browser_windows_open', {
+    description: 'Opens a new Chrome window, optionally with a URL, size, position, incognito mode, or state. This creates browser state.',
+    annotations: browserAction,
+    inputSchema: z.object({
+      url: z.string().url().optional(),
+      incognito: z.boolean().optional(),
+      width: z.number().int().min(1).max(10000).optional(),
+      height: z.number().int().min(1).max(10000).optional(),
+      left: z.number().int().min(0).max(10000).optional(),
+      top: z.number().int().min(0).max(10000).optional(),
+      state: z.enum(['normal', 'minimized', 'maximized', 'fullscreen']).optional(),
+    }),
+    handler: async (args) => broker.request('browser.windows_open', args),
+  });
+
+  tools.set('browser_windows_focus', {
+    description: 'Focuses an existing Chrome window.',
+    annotations: browserAction,
+    inputSchema: z.object({ window_id: z.number().int().positive() }),
+    handler: async ({ window_id }) => broker.request('browser.windows_focus', { window_id }),
+  });
+
+  tools.set('browser_windows_close', {
+    description: 'Closes an existing Chrome window and its tabs. This is destructive; confirm with the user before calling it.',
+    annotations: destructiveAction,
+    inputSchema: z.object({ window_id: z.number().int().positive() }),
+    handler: async ({ window_id }) => broker.request('browser.windows_close', { window_id }),
+  });
+
+  tools.set('browser_bookmarks_list', {
+    description: 'Lists bookmarks. With a query, returns matching bookmarks; without one, returns the full bookmark tree flattened with folder IDs. Bookmark data may include private pages.',
+    annotations: readOnly,
+    inputSchema: z.object({ query: z.string().max(500).optional() }),
+    handler: async ({ query }) => broker.request('browser.bookmarks_list', { query }),
+  });
+
+  tools.set('browser_bookmarks_create', {
+    description: 'Creates a bookmark or folder. Omit url for a folder; optionally parentId places it in a folder. This changes bookmark state.',
+    annotations: browserAction,
+    inputSchema: z.object({
+      title: z.string().min(1).max(500),
+      url: z.string().url().optional(),
+      parentId: z.string().max(255).optional(),
+    }),
+    handler: async (args) => broker.request('browser.bookmarks_create', args),
+  });
+
+  tools.set('browser_bookmarks_remove', {
+    description: 'Removes a bookmark or folder. Set recursive to remove a folder and its children. This is destructive; confirm with the user before calling it.',
+    annotations: destructiveAction,
+    inputSchema: z.object({
+      id: z.string().min(1).max(255),
+      recursive: z.boolean().optional().default(false),
+    }),
+    handler: async ({ id, recursive }) => broker.request('browser.bookmarks_remove', { id, recursive }),
+  });
+
+  tools.set('browser_history_list', {
+    description: 'Lists browsing history, optionally filtered by text and a time range. History can include sensitive pages; bound the result with maxResults.',
+    annotations: readOnly,
+    inputSchema: z.object({
+      query: z.string().max(500).optional(),
+      startTime: z.number().int().optional(),
+      endTime: z.number().int().optional(),
+      maxResults: z.number().int().min(1).max(1000).optional().default(100),
+    }),
+    handler: async (args) => broker.request('browser.history_list', args),
+  });
+
+  tools.set('browser_history_delete', {
+    description: 'Deletes all visits for one URL, or a time range. This is destructive; confirm with the user before calling it.',
+    annotations: destructiveAction,
+    inputSchema: z.object({
+      url: z.string().url().optional(),
+      startTime: z.number().int().optional(),
+      endTime: z.number().int().optional(),
+    }).refine((value) => value.url !== undefined || (value.startTime !== undefined && value.endTime !== undefined), {
+      message: 'Provide url or both startTime and endTime.',
+    }),
+    handler: async (args) => broker.request('browser.history_delete', args),
+  });
+
   return tools;
 }

@@ -1164,6 +1164,29 @@ async function main() {
   assert.equal(afterClose.some((tab) => tab.id === duplicated.new_tab_id), false, 'browser_tabs_close_many left the duplicated tab open.');
   console.log('PASS browser_tabs_pin/unpin/duplicate/move/close_many and colored groups organized live tabs');
 
+  const newWindow = await callTool('browser_windows_open', { url: `http://127.0.0.1:${sitePort}/page2.html`, width: 900, height: 600 });
+  assert.ok(newWindow.window_id, 'browser_windows_open did not return a window id.');
+  const windows = await callTool('browser_windows_list');
+  assert.ok(windows.windows.some((item) => String(item.window_id) === String(newWindow.window_id)), 'browser_windows_list did not include the new window.');
+  const focusedWindow = await callTool('browser_windows_focus', { window_id: newWindow.window_id });
+  assert.equal(focusedWindow.focused, true, 'browser_windows_focus did not focus the new window.');
+  const bookmark = await callTool('browser_bookmarks_create', { title: 'Hermes e2e bookmark', url: `http://127.0.0.1:${sitePort}/page2.html` });
+  assert.ok(bookmark.id, 'browser_bookmarks_create did not return an id.');
+  const bookmarks = await callTool('browser_bookmarks_list', { query: 'Hermes e2e bookmark' });
+  assert.ok(bookmarks.bookmarks.some((item) => String(item.id) === String(bookmark.id)), 'browser_bookmarks_list did not return the created bookmark.');
+  await callTool('browser_bookmarks_remove', { id: bookmark.id });
+  const bookmarksAfter = await callTool('browser_bookmarks_list', { query: 'Hermes e2e bookmark' });
+  assert.equal(bookmarksAfter.bookmarks.length, 0, 'browser_bookmarks_remove left the bookmark behind.');
+  const history = await callTool('browser_history_list', { query: 'page2.html', maxResults: 20 });
+  assert.ok(history.history.some((item) => String(item.url ?? '').includes('/page2.html')), 'browser_history_list did not include the page2 visit.');
+  await callTool('browser_history_delete', { url: `http://127.0.0.1:${sitePort}/page2.html` });
+  const historyAfter = await callTool('browser_history_list', { query: 'page2.html', maxResults: 20 });
+  assert.equal(historyAfter.history.some((item) => String(item.url ?? '').includes('/page2.html')), false, 'browser_history_delete left the page2 visit.');
+  await callTool('browser_windows_close', { window_id: newWindow.window_id });
+  const windowsAfter = await callTool('browser_windows_list');
+  assert.equal(windowsAfter.windows.some((item) => String(item.window_id) === String(newWindow.window_id)), false, 'browser_windows_close left the window open.');
+  console.log('PASS windows, bookmarks, and history tools work live');
+
   const statusBeforeBatch = await callTool('browser_status', {});
   const comprehensiveBatchTab = (statusBeforeBatch.attachedTabs ?? []).find((tab) => String(tab.url ?? '').includes('/comprehensive.html'));
   assert.ok(comprehensiveBatchTab, `No comprehensive tab available for the batch: ${JSON.stringify(statusBeforeBatch).slice(0, 2000)}`);

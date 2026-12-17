@@ -42268,6 +42268,86 @@ function createBrowserTools(broker, options = {}) {
     inputSchema: { ...base, all: external_exports.literal(true) },
     handler: async (args) => broker.request("browser.cookies_clear", args)
   });
+  tools.set("browser_windows_list", {
+    description: "Lists Chrome windows with focus, incognito, state, and geometry. Read-only; it does not enumerate tabs.",
+    annotations: readOnly,
+    inputSchema: external_exports.object({}),
+    handler: async () => broker.request("browser.windows_list", {})
+  });
+  tools.set("browser_windows_open", {
+    description: "Opens a new Chrome window, optionally with a URL, size, position, incognito mode, or state. This creates browser state.",
+    annotations: browserAction,
+    inputSchema: external_exports.object({
+      url: external_exports.string().url().optional(),
+      incognito: external_exports.boolean().optional(),
+      width: external_exports.number().int().min(1).max(1e4).optional(),
+      height: external_exports.number().int().min(1).max(1e4).optional(),
+      left: external_exports.number().int().min(0).max(1e4).optional(),
+      top: external_exports.number().int().min(0).max(1e4).optional(),
+      state: external_exports.enum(["normal", "minimized", "maximized", "fullscreen"]).optional()
+    }),
+    handler: async (args) => broker.request("browser.windows_open", args)
+  });
+  tools.set("browser_windows_focus", {
+    description: "Focuses an existing Chrome window.",
+    annotations: browserAction,
+    inputSchema: external_exports.object({ window_id: external_exports.number().int().positive() }),
+    handler: async ({ window_id }) => broker.request("browser.windows_focus", { window_id })
+  });
+  tools.set("browser_windows_close", {
+    description: "Closes an existing Chrome window and its tabs. This is destructive; confirm with the user before calling it.",
+    annotations: destructiveAction,
+    inputSchema: external_exports.object({ window_id: external_exports.number().int().positive() }),
+    handler: async ({ window_id }) => broker.request("browser.windows_close", { window_id })
+  });
+  tools.set("browser_bookmarks_list", {
+    description: "Lists bookmarks. With a query, returns matching bookmarks; without one, returns the full bookmark tree flattened with folder IDs. Bookmark data may include private pages.",
+    annotations: readOnly,
+    inputSchema: external_exports.object({ query: external_exports.string().max(500).optional() }),
+    handler: async ({ query }) => broker.request("browser.bookmarks_list", { query })
+  });
+  tools.set("browser_bookmarks_create", {
+    description: "Creates a bookmark or folder. Omit url for a folder; optionally parentId places it in a folder. This changes bookmark state.",
+    annotations: browserAction,
+    inputSchema: external_exports.object({
+      title: external_exports.string().min(1).max(500),
+      url: external_exports.string().url().optional(),
+      parentId: external_exports.string().max(255).optional()
+    }),
+    handler: async (args) => broker.request("browser.bookmarks_create", args)
+  });
+  tools.set("browser_bookmarks_remove", {
+    description: "Removes a bookmark or folder. Set recursive to remove a folder and its children. This is destructive; confirm with the user before calling it.",
+    annotations: destructiveAction,
+    inputSchema: external_exports.object({
+      id: external_exports.string().min(1).max(255),
+      recursive: external_exports.boolean().optional().default(false)
+    }),
+    handler: async ({ id, recursive: recursive2 }) => broker.request("browser.bookmarks_remove", { id, recursive: recursive2 })
+  });
+  tools.set("browser_history_list", {
+    description: "Lists browsing history, optionally filtered by text and a time range. History can include sensitive pages; bound the result with maxResults.",
+    annotations: readOnly,
+    inputSchema: external_exports.object({
+      query: external_exports.string().max(500).optional(),
+      startTime: external_exports.number().int().optional(),
+      endTime: external_exports.number().int().optional(),
+      maxResults: external_exports.number().int().min(1).max(1e3).optional().default(100)
+    }),
+    handler: async (args) => broker.request("browser.history_list", args)
+  });
+  tools.set("browser_history_delete", {
+    description: "Deletes all visits for one URL, or a time range. This is destructive; confirm with the user before calling it.",
+    annotations: destructiveAction,
+    inputSchema: external_exports.object({
+      url: external_exports.string().url().optional(),
+      startTime: external_exports.number().int().optional(),
+      endTime: external_exports.number().int().optional()
+    }).refine((value) => value.url !== void 0 || value.startTime !== void 0 && value.endTime !== void 0, {
+      message: "Provide url or both startTime and endTime."
+    }),
+    handler: async (args) => broker.request("browser.history_delete", args)
+  });
   return tools;
 }
 
