@@ -33,6 +33,7 @@ const httpServer = createServer((request, response) => {
       ok: true,
       service: 'hermes-browser',
       connected: broker.status().connected,
+      lastSeenAt: broker.lastSeenAt,
     }));
     return;
   }

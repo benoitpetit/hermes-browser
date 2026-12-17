@@ -18,19 +18,6 @@ const tokenFile = process.env.HERMES_BROWSER_TOKEN_FILE
   ?? path.join(hermesHome, 'hermes-browser', 'bridge-token');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function cleanStaleLiveBridge() {
-  const result = spawnSync('ss', ['-ltnp'], { encoding: 'utf8' });
-  const pids = new Set();
-  for (const line of result.stdout.split('\n')) {
-    if (!line.includes('127.0.0.1:8776')) continue;
-    for (const match of line.matchAll(/pid=(\d+)/g)) pids.add(Number(match[1]));
-  }
-  for (const pid of pids) {
-    try { process.kill(pid, 'SIGTERM'); } catch { /* already gone */ }
-  }
-  if (pids.size) console.log(`Cleaned ${pids.size} stale live-E2E bridge process(es) on 8776.`);
-}
-
 function runStep(name, command, args, env = process.env) {
   console.log(`\n=== ${name} ===`);
   const result = spawnSync(command, args, { cwd: root, encoding: 'utf8', env, maxBuffer: 20 * 1024 * 1024 });
@@ -96,6 +83,16 @@ async function waitForHealth(port, timeoutMs) {
   return null;
 }
 
+async function waitForConnected(port, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const health = await readHealth(port);
+    if (health?.connected === true) return health;
+    await sleep(500);
+  }
+  return null;
+}
+
 async function isolatedMcpDiscovery() {
   console.log('\n=== MCP discovery (isolated port 8786) ===');
   const directory = await createIsolatedHermesHome();
@@ -148,10 +145,6 @@ async function startFixtureServer(title) {
   };
 }
 
-await sleep(500);
-cleanStaleLiveBridge();
-await sleep(1000);
-
 const steps = [
   ['npm test', 'npm', ['test']],
   ['npm run check', 'npm', ['run', 'check']],
@@ -163,10 +156,20 @@ for (const [name, command, args] of steps) runStep(name, command, args);
 
 await isolatedMcpDiscovery();
 
-const hostHealth = await ensureHostBridge();
+let hostHealth = await ensureHostBridge();
 if (!hostHealth) {
   console.error('\nFULL CHECKUP: FAIL — the host Hermes bridge on 8766 is not healthy.');
   process.exit(1);
+}
+
+if (
+  hostHealth.connected !== true
+  && Number.isFinite(hostHealth.lastSeenAt)
+  && Date.now() - hostHealth.lastSeenAt < 120000
+) {
+  console.log('\n=== WAITING FOR ACTIVE EXTENSION RECONNECT (up to 30s) ===');
+  const reconnected = await waitForConnected(8766, 30000);
+  if (reconnected) hostHealth = reconnected;
 }
 
 let tempChrome = null;

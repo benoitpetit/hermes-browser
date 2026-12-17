@@ -15,6 +15,7 @@ export class BridgeBroker extends EventEmitter {
   #pending = new Map();
   #attachedTabs = [];
   #heartbeatTimer = null;
+  #lastSeenAt = null;
 
   constructor({ defaultTimeoutMs = 15_000, heartbeatTimeoutMs = 45_000 } = {}) {
     super();
@@ -31,7 +32,9 @@ export class BridgeBroker extends EventEmitter {
       this.#dropSocket(this.#socket, 'The browser extension disconnected.');
     }
     this.#socket = socket;
+    this.#lastSeenAt = Date.now();
     socket.on('message', (raw) => {
+      this.#lastSeenAt = Date.now();
       this.#armHeartbeat(socket);
       this.#onMessage(raw);
     });
@@ -58,6 +61,10 @@ export class BridgeBroker extends EventEmitter {
       connected: Boolean(this.#socket && this.#socket.readyState !== 3),
       attachedTabs: this.#attachedTabs.map((tab) => ({ ...tab })),
     };
+  }
+
+  get lastSeenAt() {
+    return this.#lastSeenAt;
   }
 
   request(method, params = {}, timeoutMs = this.defaultTimeoutMs) {

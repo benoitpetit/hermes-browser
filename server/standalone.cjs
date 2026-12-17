@@ -40490,6 +40490,7 @@ var BridgeBroker = class extends import_node_events.EventEmitter {
   #pending = /* @__PURE__ */ new Map();
   #attachedTabs = [];
   #heartbeatTimer = null;
+  #lastSeenAt = null;
   constructor({ defaultTimeoutMs = 15e3, heartbeatTimeoutMs = 45e3 } = {}) {
     super();
     this.defaultTimeoutMs = defaultTimeoutMs;
@@ -40504,7 +40505,9 @@ var BridgeBroker = class extends import_node_events.EventEmitter {
       this.#dropSocket(this.#socket, "The browser extension disconnected.");
     }
     this.#socket = socket;
+    this.#lastSeenAt = Date.now();
     socket.on("message", (raw) => {
+      this.#lastSeenAt = Date.now();
       this.#armHeartbeat(socket);
       this.#onMessage(raw);
     });
@@ -40532,6 +40535,9 @@ var BridgeBroker = class extends import_node_events.EventEmitter {
       connected: Boolean(this.#socket && this.#socket.readyState !== 3),
       attachedTabs: this.#attachedTabs.map((tab) => ({ ...tab }))
     };
+  }
+  get lastSeenAt() {
+    return this.#lastSeenAt;
   }
   request(method, params = {}, timeoutMs = this.defaultTimeoutMs) {
     if (!this.#socket || this.#socket.readyState === 3) {
@@ -42542,7 +42548,8 @@ async function start() {
       response.end(JSON.stringify({
         ok: true,
         service: "hermes-browser",
-        connected: broker.status().connected
+        connected: broker.status().connected,
+        lastSeenAt: broker.lastSeenAt
       }));
       return;
     }

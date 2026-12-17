@@ -24,3 +24,8 @@ jobs:
         run: npm test
       - name: Static checks
         run: npm run check && npm run validate:manifest
+      - name: Run live E2E (headless)
+        run: |
+          CHROME_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+          test -n "$CHROME_PATH"
+          CHROME_PATH="$CHROME_PATH" npm run test:live:headless

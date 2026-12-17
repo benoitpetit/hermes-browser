@@ -39,6 +39,14 @@ test('broker fails pending commands when the extension disconnects', async () =>
   await assert.rejects(pending, { code: 'BRIDGE_DISCONNECTED' });
 });
 
+test('broker records lastSeenAt for active extension diagnostics', () => {
+  const broker = new BridgeBroker();
+  assert.equal(broker.lastSeenAt, null);
+  const before = Date.now();
+  broker.connect(new FakeSocket());
+  assert.ok(broker.lastSeenAt >= before);
+});
+
 test('broker drops a silent extension connection so a new one can reconnect', async () => {
   const broker = new BridgeBroker({ heartbeatTimeoutMs: 60 });
   const socket = new FakeSocket();

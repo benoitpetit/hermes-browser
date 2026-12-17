@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
+import { createServer as createNetServer } from 'node:net';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
@@ -15,8 +16,32 @@ const extensionDir = path.join(root, 'extension');
 const serverPath = path.join(root, 'server/standalone.cjs');
 const extensionId = 'fljmlgmegdhccacggimenpjgpghifmoh';
 // Keep the test bridge off the real Hermes port (8766), even when it is IPv6-only
-// or otherwise not visible from a simple IPv4 probe.
-const bridgePort = 8776;
+// or otherwise not visible from a simple IPv4 probe. Prefer 8776 but fall back to
+// a free loopback port so a stale test bridge cannot block the suite.
+const preferredBridgePort = Number(process.env.HERMES_LIVE_E2E_PORT ?? 8776);
+async function listenOnPort(port) {
+  const server = createNetServer();
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', resolve);
+  });
+  const selected = server.address().port;
+  await new Promise((resolve) => server.close(resolve));
+  return selected;
+}
+async function selectBridgePort(preferred) {
+  try {
+    return await listenOnPort(preferred);
+  } catch (error) {
+    if (error.code !== 'EADDRINUSE') throw error;
+    return listenOnPort(0);
+  }
+}
+const bridgePort = await selectBridgePort(
+  Number.isInteger(preferredBridgePort) && preferredBridgePort > 0 && preferredBridgePort < 65536
+    ? preferredBridgePort
+    : 8776,
+);
 const sitePort = 8799;
 const debugPort = 9222;
 const chromePath = process.env.CHROME_PATH ?? 'chromium';

@@ -59,4 +59,4 @@ After a plugin update: `hermes plugins update hermes-browser`, open a new Hermes
 
 ## Live E2E / stale bridge
 
-The isolated live suite uses `127.0.0.1:8776`, while the normal bridge uses 8766. If a standalone server is orphaned after a Hermes session, it can hold 8766 and confuse port/pairing checks; the live suite passed 35/35 after clearing a stale 8766 process. Check `ss -ltnp | grep -E ':8766|:8776'` before a live run and stop only the known hermes-browser standalone, not an unrelated service.
+The isolated live suite prefers `127.0.0.1:8776` and falls back to a free loopback port if 8776 is busy, so a stale test bridge does not block it. The normal bridge still uses 8766. If a standalone server is orphaned after a Hermes session, it can hold 8766 and confuse port/pairing checks; check `ss -ltnp | grep -E ':8766|:8776'` before a live run and stop only the known hermes-browser standalone, not an unrelated service.
