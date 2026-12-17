@@ -79,7 +79,7 @@ const docsFiles = ['docs/README.md', 'docs/installation.md', 'docs/setup-and-pai
 const docs = await Promise.all(docsFiles.map((file) => read(file)));
 check('user docs exist and cover install, setup/token recovery, usage, capture, security, and troubleshooting', docsFiles.every((_, index) => docs[index].length > 0) && docs.join('\n').includes('--rotate-token') && docs.join('\n').includes('browser_rotate_token') && docs.join('\n').includes('token recovery') && docs.join('\n').includes('does not provide npm scripts'));
 check('README reflects 77 tools and the non-npm/Hermes setup flow', /77 .*tools/.test(readme) && readme.includes('browser_rotate_token') && /--rotate-token/.test(readme) && /no npm scripts|no npm required/i.test(readme) && !/44 browser MCP tools/.test(readme) && !/pins\/uns/.test(readme));
-check('package exposes the setup bin and checks the setup command module', packageJson.bin?.['hermes-browser-setup'] === 'scripts/setup-bridge.mjs' && /src\/setup-command\.mjs/.test(packageJson.scripts?.check ?? ''));
+check('package exposes the setup bin and checks the setup command modules', ['scripts/setup-launch.mjs', 'scripts/setup-bridge.mjs'].includes(packageJson.bin?.['hermes-browser-setup']) && /src\/setup-command\.mjs/.test(packageJson.scripts?.check ?? '') && /src\/setup-wizard\.mjs/.test(packageJson.scripts?.check ?? '') && /scripts\/setup-launch\.mjs/.test(packageJson.scripts?.check ?? ''));
 
 const tabTools = expectedTools.filter((name) => name.startsWith('browser_tabs_'));
 check('tab management tools are registered', tabTools.length >= 10, tabTools.join(', '));

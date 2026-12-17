@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -13,7 +13,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const extensionDir = path.join(root, 'extension');
 const serverPath = path.join(root, 'server/standalone.cjs');
 const extensionId = 'fljmlgmegdhccacggimenpjgpghifmoh';
-const bridgePort = 8766;
+// Keep the test bridge off the real Hermes port (8766), even when it is IPv6-only
+// or otherwise not visible from a simple IPv4 probe.
+const bridgePort = 8776;
 const sitePort = 8799;
 const debugPort = 9222;
 const chromePath = process.env.CHROME_PATH ?? 'chromium';
@@ -29,6 +31,21 @@ const serverLogPath = path.join(temp, 'server.log');
 
 mkdirSync(siteDir, { recursive: true });
 mkdirSync(profileDir, { recursive: true });
+const tempExtensionDir = path.join(temp, 'extension');
+cpSync(extensionDir, tempExtensionDir, { recursive: true });
+const textExtensions = new Set(['.json', '.js', '.mjs', '.cjs', '.html', '.css', '.txt', '.md']);
+function replacePortInFiles(directory) {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const file = path.join(directory, entry.name);
+    if (entry.isDirectory()) {
+      replacePortInFiles(file);
+    } else if (textExtensions.has(path.extname(file))) {
+      const text = readFileSync(file, 'utf8');
+      if (text.includes('8766')) writeFileSync(file, text.split('8766').join(String(bridgePort)));
+    }
+  }
+}
+replacePortInFiles(tempExtensionDir);
 
 writeFileSync(path.join(siteDir, 'live.html'), `<!doctype html>
 <html lang="fr">
@@ -431,7 +448,7 @@ async function waitForBridge() {
 
 const chrome = spawn(chromePath, [
   `--user-data-dir=${profileDir}`,
-  `--load-extension=${extensionDir}`,
+  `--load-extension=${tempExtensionDir}`,
   '--remote-debugging-port=9222',
   '--no-first-run',
   '--no-default-browser-check',

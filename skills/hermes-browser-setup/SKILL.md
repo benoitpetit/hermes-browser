@@ -1,3 +1,8 @@
+---
+name: hermes-browser-setup
+description: Set up and pair the Hermes Browser Chrome extension; use the interactive wizard, MCP tools, or direct script.
+---
+
 # Hermes Browser setup and pairing
 
 Use this workflow when installing, pairing, or verifying the local Chrome extension behind the Hermes Browser MCP plugin, or when recovering/rotating the pairing token.
@@ -11,11 +16,11 @@ A Hermes plugin installation does not provide npm scripts such as `npm run setup
 3. If the token is invalid/malformed or the token store is not private, call `mcp_hermes_browser_browser_rotate_token` — destructive; it rotates the token without returning it. Tell the user to restart Hermes/MCP, then call `mcp_hermes_browser_browser_pair` and re-pair.
 4. Verify with `mcp_hermes_browser_browser_setup`/`mcp_hermes_browser_browser_status` and `mcp_hermes_browser_browser_tabs`.
 
-The setup skill is available as `hermes-browser-setup`. The agent should not print a token unless the user needs it for the paste, and must not put it in logs/shared messages/commits.
+The setup skill is available as `hermes-browser-setup`. When the `hermes-browser-setup` bin is available, it runs an interactive wizard: detect Chrome/Chromium (offering installation only after confirmation), check/load the extension, create or reuse the token, display it once for pasting, and open Extension options. Use `--no-install`/`--no-open` to restrict it; it requires a TTY. If the bin is not exposed after a plugin install, use the MCP tools or the direct script. The agent should still not print a token unless the user needs it for the paste, and must not put it in logs/shared messages/commits.
 
 ## CLI fallback (no npm after plugin install)
 
-The setup script is self-locating and can run from any current directory without `npm install`:
+The interactive `hermes-browser-setup` bin (or `node scripts/setup-launch.mjs`) is the guided setup path; `scripts/setup-bridge.mjs` remains the non-interactive/JSON/automation path. The setup script is self-locating and can run from any current directory without `npm install`:
 
 ```bash
 node /path/to/hermes-browser/scripts/setup-bridge.mjs --check
@@ -30,7 +35,7 @@ Find the plugin directory with `hermes plugins show hermes-browser` or:
 find ~/.hermes/plugins -maxdepth 3 -name setup-bridge.mjs
 ```
 
-In a source checkout, `npm run setup` / `npm run pair` are available because npm scripts are installed. After a Hermes plugin install, do not assume they exist. If the package was npm-linked/global and the `hermes-browser-setup` bin is available, it wraps the same script.
+In a source checkout, `npm run setup` / `npm run pair` are available because npm scripts are installed. After a Hermes plugin install, do not assume they exist. If the package was npm-linked/global and the `hermes-browser-setup` bin is available, that bin is the interactive wizard described above; the direct script remains for flags/JSON.
 
 Flags: `--show-token` (explicit secret display), `--rotate-token` (replace/invalidate the old token; restart and re-pair), `--check` (read-only; exits 1 when not ready), `--json` (machine-readable; token only with `--show-token`), `--port`, `--extension-id`, `--help`.
 

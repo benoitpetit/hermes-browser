@@ -1,6 +1,6 @@
 # Setup, pairing, and token recovery
 
-Setup checks the local bridge, generates or reuses the pairing token, and scans standard Chrome/Chromium profiles for the pinned Hermes Browser extension. Pairing is still manual: the user pastes the token into the extension options. The setup command never shares a token unless `--show-token` is passed explicitly.
+Setup checks the local bridge, generates or reuses the pairing token, and scans standard Chrome/Chromium profiles for the pinned Hermes Browser extension. Pairing is still manual: the user pastes the token into the extension options. The non-interactive setup command never shares a token unless `--show-token` is passed explicitly; the interactive `hermes-browser-setup` wizard intentionally displays the token once so the user can paste it.
 
 There are two ways to run the same setup logic:
 
@@ -8,6 +8,17 @@ There are two ways to run the same setup logic:
 - **In a shell/CLI**: `scripts/setup-bridge.mjs` directly, or `npm run setup` in a source checkout. A Hermes plugin installation does not install npm scripts, so use the MCP tools or the direct Node script there.
 
 ## The setup command
+
+### Interactive setup with hermes-browser-setup
+
+If the package exposes the `hermes-browser-setup` bin, run it in an interactive terminal. The wizard:
+
+1. detects Chrome or Chromium and, if neither is installed, proposes installation (it runs an installer only after confirmation; `--no-install` proposes only);
+2. detects the extension in the browser profiles. If it is missing, it opens `chrome://extensions` and asks the user to load the unpacked extension from the plugin/repo `extension/` folder, then re-checks;
+3. creates or reuses the private token, prints it once for pasting, and opens `chrome-extension://<id>/options.html`;
+4. checks the bridge and asks the user to start Hermes/MCP if it is not listening.
+
+Use `--no-install` to propose without running installers and `--no-open` to skip opening Extension options. The wizard requires a TTY; for automation, JSON, or read-only checks use `scripts/setup-bridge.mjs` (or the MCP tools). The bin may not be exposed after a Hermes plugin install; in that case use the MCP tools or the direct script.
 
 ### CLI in a source checkout
 
@@ -54,7 +65,7 @@ Find the installed plugin with `hermes plugins show hermes-browser` or:
 find ~/.hermes/plugins -maxdepth 3 -name setup-bridge.mjs
 ```
 
-If the plugin/npm install exposes the `hermes-browser-setup` bin, that is a wrapper around the same script. The bin is not guaranteed after a Hermes plugin install.
+If the plugin/npm install exposes the `hermes-browser-setup` bin, that is the interactive wizard described above. The bin is not guaranteed after a Hermes plugin install; in that case use the MCP tools or the direct script.
 
 ### In Hermes
 
@@ -101,7 +112,7 @@ Recovery by symptom:
 
 Important: the MCP server/bridge loads the token at startup. Rotating the file does not change a running server's in-memory token. Restart Hermes or the hermes-browser MCP server after rotation (and after changing `HERMES_BROWSER_TOKEN`/`HERMES_BROWSER_TOKEN_FILE`), then pair with the new token. The setup command cannot restart the server for you.
 
-The token is a local secret. Do not share it, commit it, put it in logs/screenshots, or paste it into prompts/tools other than the extension pairing flow. `--show-token` is explicit; normal setup output masks it and prints the private path. JSON output omits the token unless `--show-token` is used. The extension stores its copy in Chrome extension storage; the bridge stores the authoritative local copy.
+The token is a local secret. Do not share it, commit it, put it in logs/screenshots, or paste it into prompts/tools other than the extension pairing flow. `--show-token` is explicit; normal non-interactive setup output masks it and prints the private path. The interactive wizard displays the token once for pasting; JSON output omits it unless `--show-token` is used. The extension stores its copy in Chrome extension storage; the bridge stores the authoritative local copy.
 
 If you change the token file or environment, restart the MCP client/server so it reloads the configuration. Then verify with `browser_setup`/`browser_status`. If the extension is not connected, reload it in `chrome://extensions` and confirm the bridge is listening on `127.0.0.1:8766`.
 

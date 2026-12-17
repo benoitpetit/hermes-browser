@@ -78,7 +78,7 @@ function parseOptions(argv) {
   return options;
 }
 
-function bridgeListening(port) {
+export function bridgeListening(port) {
   return new Promise((resolve) => {
     const socket = net.connect({ host: '127.0.0.1', port });
     const finish = (value) => {

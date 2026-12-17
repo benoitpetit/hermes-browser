@@ -67,7 +67,7 @@ Reload the unpacked extension in `chrome://extensions`, then set up/pair using t
 node /path/to/hermes-browser/scripts/setup-bridge.mjs --check
 ```
 
-Find the installed plugin with `hermes plugins show hermes-browser` or `find ~/.hermes/plugins -maxdepth 3 -name setup-bridge.mjs`. The script self-locates its plugin root and `extension/` directory, so it works from any current directory. If the package was npm-linked/global and the `hermes-browser-setup` bin is available, that bin wraps the same script.
+Find the installed plugin with `hermes plugins show hermes-browser` or `find ~/.hermes/plugins -maxdepth 3 -name setup-bridge.mjs`. The script self-locates its plugin root and `extension/` directory, so it works from any current directory. If the package was npm-linked/global and the `hermes-browser-setup` bin is available, that bin is the interactive setup wizard: it detects Chrome/Chromium, offers installation/loading the extension, creates/reuses the token, and opens Extension options. The direct `setup-bridge.mjs` remains for `--check`, `--json`, `--show-token`, and automation.
 
 ### Option B: source checkout
 
@@ -92,11 +92,11 @@ npm ci
 npm run setup
 ```
 
-`npm run setup` is the same setup command as the direct script; it exists because npm scripts are installed in a checkout. After a normal Hermes plugin install, prefer the MCP tools or the direct Node script; do not assume `npm run setup` exists.
+`npm run setup` runs the same non-interactive setup logic as the direct script; it exists because npm scripts are installed in a checkout. For a guided setup, use the `hermes-browser-setup` bin when available (or `node scripts/setup-launch.mjs` in a checkout). After a normal Hermes plugin install, prefer the MCP tools, the interactive bin, or the direct Node script; do not assume npm scripts exist.
 
 ## Setup, pairing, and token recovery
 
-Setup checks the bridge, generates/reuses the local pairing token, and scans standard Chrome/Chromium profiles for the pinned extension ID. Pairing is manual: paste the token into **Extension options → Details → Extension options → Save pairing**.
+Setup checks the bridge, generates/reuses the local pairing token, and scans standard Chrome/Chromium profiles for the pinned extension ID. The interactive `hermes-browser-setup` wizard automates the browser/extension/token checks and opens Extension options. Pairing is manual: paste the token into **Extension options → Details → Extension options → Save pairing**.
 
 ### In Hermes
 
@@ -126,7 +126,7 @@ node /path/to/hermes-browser/scripts/setup-bridge.mjs --show-token
 node /path/to/hermes-browser/scripts/setup-bridge.mjs --rotate-token --show-token
 ```
 
-Useful flags: `--check` (read-only; exits 1 when not ready), `--json` (machine-readable; token included only with `--show-token`), `--show-token` (explicit secret display), `--rotate-token` (replace/invalidate the old token; restart and re-pair), `--port`, `--extension-id`, and `--help`. The script self-locates; run it from any directory. The default token file is `~/.hermes/hermes-browser/bridge-token` (`0600` in a `0700` directory); `HERMES_BROWSER_TOKEN_FILE` and `HERMES_BROWSER_TOKEN` override it. Rotation refuses when `HERMES_BROWSER_TOKEN` is set; unset it or use a token file.
+The interactive `hermes-browser-setup` bin (when available) runs a guided wizard; it requires a terminal and supports `--no-install`/`--no-open`. For automation, JSON, or read-only checks use the direct script flags: `--check` (exits 1 when not ready), `--json` (token included only with `--show-token`), `--show-token` (explicit secret display), `--rotate-token` (replace/invalidate the old token; restart and re-pair), `--port`, `--extension-id`, and `--help`. The script self-locates; run it from any directory. The default token file is `~/.hermes/hermes-browser/bridge-token` (`0600` in a `0700` directory); `HERMES_BROWSER_TOKEN_FILE` and `HERMES_BROWSER_TOKEN` override it. Rotation refuses when `HERMES_BROWSER_TOKEN` is set; unset it or use a token file.
 
 Rotation requires a restart of Hermes/MCP because the bridge loads the token at startup, then re-pairing with the new token. If a token may have leaked, rotate immediately and review other exposed secrets. See [Setup and pairing](docs/setup-and-pairing.md) for the full recovery table and commands.
 

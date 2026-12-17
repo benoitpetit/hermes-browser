@@ -11,7 +11,7 @@ Start with the current state: `browser_setup` (read-only) and `browser_status`/`
 
 ## Extension not detected / not connected
 
-- Load the unpacked extension from the plugin/repo `extension/` via `chrome://extensions` → **Developer mode** → **Load unpacked**; enable **Allow access to all sites** (and **Allow access to file URLs** only if needed); reload it.
+- Open `chrome://extensions`, use the extension's advanced/loading controls, choose **Load unpacked** from the plugin/repo `extension/` folder, grant it access to all sites (and file URLs only if needed), and reload it.
 - Confirm the extension ID is the pinned `fljmlgmegdhccacggimenpjgpghifmoh`. A different unpacked path/ID will not match the bridge allowlist. Set `HERMES_BROWSER_EXTENSION_ID` consistently if you intentionally use another ID.
 - The extension may be registered but not connected: enable/reload it, confirm the bridge is listening, and re-pair if needed. Standard profile scans may not cover portable/snap/flatpak installs; check those manually.
 - Chrome's first debugger attachment may show a native warning; that is Chrome's permission boundary, not a Hermes failure.
