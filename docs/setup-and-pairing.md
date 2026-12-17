@@ -114,7 +114,7 @@ Important: the MCP server/bridge loads the token at startup. Rotating the file d
 
 The token is a local secret. Do not share it, commit it, put it in logs/screenshots, or paste it into prompts/tools other than the extension pairing flow. `--show-token` is explicit; normal non-interactive setup output masks it and prints the private path. The interactive wizard displays the token once for pasting; JSON output omits it unless `--show-token` is used. The extension stores its copy in Chrome extension storage; the bridge stores the authoritative local copy.
 
-If you change the token file or environment, restart the MCP client/server so it reloads the configuration. Then verify with `browser_setup`/`browser_status`. If the extension is not connected, reload it in `chrome://extensions` and confirm the bridge is listening on `127.0.0.1:8766`.
+If you change the token file, port, or environment, restart the MCP client/server so it reloads the configuration; for a port change also update **Local bridge port** in the extension Options page. Then verify with `browser_setup`/`browser_status`. If the extension is not connected, reload it in `chrome://extensions` and confirm the bridge is listening on the configured `127.0.0.1:<port>` (default 8766).
 
 ## Re-pairing
 

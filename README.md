@@ -53,7 +53,7 @@ The repository includes `server/standalone.cjs`, so starting the MCP server does
 hermes plugins install benoitpetit/hermes-browser --enable
 ```
 
-Open a new Hermes session so the MCP server/tools are discovered. If MCP support is missing (`mcp` absent), install it with `hermes pm install --extra mcp`. The plugin starts its local bridge on `127.0.0.1:8766`.
+Open a new Hermes session so the MCP server/tools are discovered. If MCP support is missing (`mcp` absent), install it with `hermes pm install --extra mcp`. The plugin starts its local bridge on `127.0.0.1:8766` by default; set `HERMES_BROWSER_PORT` for the server and the matching **Local bridge port** in the extension Options page to use another loopback port.
 
 After an update:
 
@@ -142,7 +142,7 @@ Chrome's debugger permission may display a native warning when the extension fir
 - `browser_tabs_open` waits for the new tab to reach its URL before attaching it. If it stays on a privileged page, it returns a clear error instead of attaching the wrong target.
 - Actions that send input (`click`, `fill`, `type`, `press`, `scroll`, `hover`, `drag`, `check`) activate the tab if it is in the foreground and include `activated: true` in the result. Read-only actions work on a background tab. `fill` checks that the value is retained and fails if the page does not accept it. `check` uses native clicks and a bounded DOM fallback for checkbox/radio state; impossible radio unchecks are not forced.
 - After an MCP server restart, the extension may take up to ~30 s (minimum Chrome alarms) to reconnect; `browser_status` can temporarily stay `connected: false`. After changing extension files, reload it from `chrome://extensions`. After an update, restart/redeploy the plugin and reload the extension.
-- If no hermes-browser MCP server is listening on `127.0.0.1:8766`, the extension shows « ! » and a « bridge offline » title with the action and automatic recovery. Start Hermes or the `hermes-browser` tool; the extension reconnects on its own. The Options page shows the bridge state and a Reconnect button; it updates every 5 s. Before opening the WebSocket, the extension queries `http://127.0.0.1:8766/healthz`; if the bridge is stopped, it stays offline and avoids the unnecessary WebSocket error (an attempt may still occur if the bridge drops between the check and the opening).
+- If no hermes-browser MCP server is listening on the configured loopback endpoint (default `127.0.0.1:8766`), the extension shows « ! » and a « bridge offline » title with the action and automatic recovery. Start Hermes or the `hermes-browser` tool; the extension reconnects on its own. The Options page shows the bridge state, the configured port, and a Reconnect button; it updates every 5 s. Before opening the WebSocket, the extension queries `http://127.0.0.1:<port>/healthz`; if the bridge is stopped, it stays offline and avoids the unnecessary WebSocket error (an attempt may still occur if the bridge drops between the check and the opening).
 
 ### Sensitive fields
 
@@ -284,7 +284,7 @@ It prints the run directory (capture, REA evidence, `report.json`), requires ext
 ## Security and privacy
 
 - The extension has broad access to regular web pages (`<all_urls>`) to provide agent-driven control across tabs. File URLs need a separate Chrome user grant.
-- The bridge listens only on `127.0.0.1:8766` and authenticates the fixed extension ID with a local pairing token; an `Origin` header alone is not treated as authentication.
+- The bridge listens only on loopback (`127.0.0.1`, default port 8766, configurable via `HERMES_BROWSER_PORT` and the matching extension port setting) and authenticates the fixed extension ID with a local pairing token; the extension CSP permits only loopback WebSocket/HTTP ports. An `Origin` header alone is not treated as authentication.
 - Pairing tokens are stored in the user's Hermes data directory with restrictive permissions (`0600` file, `0700` directory by default). The extension stores its copy in Chrome's local extension storage. `browser_setup` never returns the token; `browser_pair` returns it for the paste; `browser_rotate_token` rotates without returning it. Rotation requires a restart/re-pair. See [Setup and pairing](docs/setup-and-pairing.md) and [Security and privacy](docs/security-and-privacy.md).
 - Request metadata is kept in memory and bounded. Sensitive URL parameters and headers are redacted. Body previews are opt-in, bounded, and redacted; binary or malformed bodies are omitted. Captured bodies/source maps can contain secrets/source when explicitly opted in.
 - Password, one-time-code, and financial-data fields are protected by default. The extension options page provides a user-controlled opt-in.

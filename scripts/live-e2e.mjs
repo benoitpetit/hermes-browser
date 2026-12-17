@@ -602,8 +602,10 @@ async function submitPairing(cdp, token) {
       cdp,
       `(() => {
         const input = document.getElementById('token');
+        const port = document.getElementById('bridge-port');
         const form = document.getElementById('pairing-form');
         if (!input || !form) return 'not-ready';
+        if (port) port.value = ${JSON.stringify(String(bridgePort))};
         input.value = ${JSON.stringify(token)};
         form.requestSubmit();
         return true;
@@ -1443,7 +1445,7 @@ try {
   await sleep(300);
   for (let attempt = 0; attempt < 20; attempt += 1) {
     try {
-      rmSync(temp, { recursive: true, force: true });
+      if (!process.env.HERMES_LIVE_KEEP) try { rmSync(temp, { recursive: true, force: true }); } catch {}
       break;
     } catch (error) {
       if (error.code !== 'ENOTEMPTY') throw error;

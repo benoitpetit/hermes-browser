@@ -430,11 +430,26 @@ export function sanitizeRequestRecord(record = {}) {
   return record;
 }
 
-export function bridgeOfflineMessage(url = 'ws://127.0.0.1:8766') {
+export const DEFAULT_BRIDGE_PORT = 8766;
+
+export function normalizeBridgePort(value) {
+  const port = Number(value);
+  return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : DEFAULT_BRIDGE_PORT;
+}
+
+export function bridgeWebSocketUrl(port = DEFAULT_BRIDGE_PORT) {
+  return `ws://127.0.0.1:${normalizeBridgePort(port)}`;
+}
+
+export function bridgeHealthUrl(port = DEFAULT_BRIDGE_PORT) {
+  return `http://127.0.0.1:${normalizeBridgePort(port)}/healthz`;
+}
+
+export function bridgeOfflineMessage(url = bridgeWebSocketUrl()) {
   return `Hermes bridge offline at ${url}. Start Hermes or the hermes-browser MCP server; the extension retries automatically.`;
 }
 
-export function bridgeOfflineTitle(url = 'ws://127.0.0.1:8766') {
+export function bridgeOfflineTitle(url = bridgeWebSocketUrl()) {
   return `Hermes bridge offline — start Hermes or the hermes-browser MCP server (${url})`;
 }
 

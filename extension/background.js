@@ -2,6 +2,10 @@ import {
   bridgeOfflineMessage,
   bridgeOfflineTitle,
   bridgeIsHealthy,
+  bridgeWebSocketUrl,
+  bridgeHealthUrl,
+  normalizeBridgePort,
+  DEFAULT_BRIDGE_PORT,
   isSensitiveField,
   isWritableField,
   normalizeBrowserUrl,
@@ -32,7 +36,8 @@ import {
   shouldClickForCheckedState,
 } from './frame-targets.mjs';
 
-const BRIDGE_URL = 'ws://127.0.0.1:8766';
+let bridgePort = DEFAULT_BRIDGE_PORT;
+let BRIDGE_URL = bridgeWebSocketUrl(bridgePort);
 const BRIDGE_ALARM = 'hermes-browser-reconnect';
 const RECONNECT_ALARM = 'hermes-browser-reconnect-once';
 const MAX_CONTROLS = 500;
@@ -127,15 +132,17 @@ async function saveAttachedTabs() {
 
 async function connectBridge() {
   if (connecting || socket?.readyState === WebSocket.OPEN || socket?.readyState === WebSocket.CONNECTING) return;
-  const stored = await chrome.storage.local.get('bridgeToken').catch(() => ({}));
+  const stored = await chrome.storage.local.get(['bridgeToken', 'bridgePort']).catch(() => ({}));
   const bridgeToken = stored.bridgeToken;
   if (typeof bridgeToken !== 'string' || !/^[a-f0-9]{64}$/.test(bridgeToken)) {
     const tabs = await chrome.tabs.query({}).catch(() => []);
     for (const tab of tabs) if (Number.isInteger(tab.id)) void updateBadge(tab.id, false, 'Pair this extension with the Hermes bridge in extension options');
     return;
   }
+  bridgePort = normalizeBridgePort(stored.bridgePort);
+  BRIDGE_URL = bridgeWebSocketUrl(bridgePort);
   connecting = true;
-  if (!(await bridgeIsHealthy())) {
+  if (!(await bridgeIsHealthy({ url: bridgeHealthUrl(bridgePort) }))) {
     connecting = false;
     void setBridgeOnline(false);
     scheduleReconnect();

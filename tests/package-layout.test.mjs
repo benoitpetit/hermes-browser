@@ -37,10 +37,11 @@ test('Hermes portable plugin launches the bundled MCP server with no account cre
   assert.deepEqual(server.env, { HERMES_BROWSER_PORT: '8766' });
 
   const manifest = await readJson('extension/manifest.json');
-  assert.match(manifest.content_security_policy.extension_pages, /ws:\/\/127\.0\.0\.1:8766/);
-  assert.match(manifest.content_security_policy.extension_pages, /http:\/\/127\.0\.0\.1:8766/);
+  assert.match(manifest.content_security_policy.extension_pages, /ws:\/\/127\.0\.0\.1:\*/);
+  assert.match(manifest.content_security_policy.extension_pages, /http:\/\/127\.0\.0\.1:\*/);
   const background = await readFile(path.join(root, 'extension/background.js'), 'utf8');
-  assert.match(background, /const BRIDGE_URL = 'ws:\/\/127\.0\.0\.1:8766'/);
+  assert.match(background, /DEFAULT_BRIDGE_PORT/);
+  assert.match(background, /normalizeBridgePort/);
   assert.match(background, /bridgeIsHealthy\(/);
   const helpers = await readFile(path.join(root, 'extension/helpers.mjs'), 'utf8');
   assert.match(helpers, /BRIDGE_HEALTH_URL/);

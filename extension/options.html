@@ -11,7 +11,7 @@
       h1 { margin: 0 0 8px; font-size: 1.65rem; }
       p { color: #b7bdcc; }
       label { display: block; margin: 24px 0 8px; font-weight: 650; }
-      #token { box-sizing: border-box; width: 100%; padding: 12px; border: 1px solid #414a5d; border-radius: 8px; background: #191e29; color: inherit; font: 13px ui-monospace, monospace; }
+      #token, #bridge-port { box-sizing: border-box; width: 100%; padding: 12px; border: 1px solid #414a5d; border-radius: 8px; background: #191e29; color: inherit; font: 13px ui-monospace, monospace; }
       .sensitive-option { display: flex; align-items: flex-start; gap: 10px; margin-top: 24px; font-weight: 500; }
       .sensitive-option input { width: auto; margin: 4px 0 0; }
       button { margin-top: 12px; padding: 10px 16px; border: 0; border-radius: 8px; background: #73e5b2; color: #07140e; font-weight: 700; cursor: pointer; }
@@ -29,15 +29,17 @@
   <body>
     <main>
       <h1>Pair Hermes Browser</h1>
-      <p>Pair this Chrome extension with the local Hermes Browser bridge. The pairing token stays in this Chrome profile and is only sent to <code>127.0.0.1:8766</code>.</p>
+      <p>Pair this Chrome extension with the local Hermes Browser bridge. The pairing token stays in this Chrome profile and is only sent to <code>127.0.0.1</code> on the configured local bridge port.</p>
       <div class="notice"><strong>Setup:</strong> make sure the Hermes plugin/server is running (the Bridge panel shows connected). Ask Hermes to pair, or run <code>hermes-browser-setup</code> when available (it checks Chrome/Chromium, the extension, and the token, then opens this page) or <code>node /path/to/plugin/scripts/setup-bridge.mjs</code> to generate/print a token. Paste it below and select <strong>Save pairing</strong>. Never share the token.<br>If the extension is not installed: open <code>chrome://extensions</code>, choose <strong>Load unpacked</strong>, and select the Hermes Browser <code>extension/</code> folder; enable <strong>Allow access to all sites</strong>.</div>
       <section class="status-panel" aria-labelledby="bridge-status-title">
         <h2 id="bridge-status-title">Bridge</h2>
         <p id="bridge-status" role="status" aria-live="polite">Checking bridge…</p>
-        <p class="muted">Expected endpoint: <code>ws://127.0.0.1:8766</code></p>
+        <p class="muted">Expected endpoint: <code id="expected-endpoint">ws://127.0.0.1:8766</code></p>
         <button id="reconnect" type="button">Reconnect</button>
       </section>
       <form id="pairing-form">
+        <label for="bridge-port">Local bridge port</label>
+        <input id="bridge-port" name="bridge-port" type="number" min="1" max="65535" step="1" value="8766" required>
         <label for="token">Bridge pairing token</label>
         <input id="token" name="token" type="password" minlength="64" maxlength="64" pattern="[a-f0-9]{64}" autocomplete="off" spellcheck="false" required>
         <button type="submit">Save pairing</button>

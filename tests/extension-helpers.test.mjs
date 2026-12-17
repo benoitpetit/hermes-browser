@@ -5,6 +5,10 @@ import {
   bridgeOfflineMessage,
   bridgeOfflineTitle,
   bridgeIsHealthy,
+  bridgeWebSocketUrl,
+  bridgeHealthUrl,
+  normalizeBridgePort,
+  DEFAULT_BRIDGE_PORT,
   BRIDGE_HEALTH_URL,
   bridgeStatusLabel,
   isSensitiveField,
@@ -415,6 +419,18 @@ test('bridge offline guidance names the endpoint and the recovery action', () =>
   assert.match(message, /127\.0\.0\.1:8766/);
   assert.match(message, /Start Hermes/i);
   assert.match(title, /bridge offline/i);
+});
+
+test('bridge port configuration is validated and loopback-only', () => {
+  assert.equal(DEFAULT_BRIDGE_PORT, 8766);
+  assert.equal(normalizeBridgePort(8776), 8776);
+  assert.equal(normalizeBridgePort('9000'), 9000);
+  assert.equal(normalizeBridgePort(0), 8766);
+  assert.equal(normalizeBridgePort(65536), 8766);
+  assert.equal(normalizeBridgePort('not-a-port'), 8766);
+  assert.equal(bridgeWebSocketUrl(8776), 'ws://127.0.0.1:8776');
+  assert.equal(bridgeHealthUrl(8776), 'http://127.0.0.1:8776/healthz');
+  assert.equal(bridgeWebSocketUrl(), 'ws://127.0.0.1:8766');
 });
 
 test('bridge preflight accepts the health endpoint and treats failures as offline', async () => {

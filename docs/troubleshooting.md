@@ -4,7 +4,7 @@ Start with the current state: `browser_setup` (read-only) and `browser_status`/`
 
 ## Bridge/port
 
-- The bridge uses **127.0.0.1:8766**. A WebSocket `404` on `8765` means another HTTP service answered there; confirm the extension URL, CSP, and `HERMES_BROWSER_PORT` all use 8766. Do not kill an unrelated process that owns 8765.
+- The bridge uses **127.0.0.1:8766** by default. A WebSocket `404` on `8765` means another HTTP service answered there; confirm the extension **Local bridge port**, the extension CSP, and `HERMES_BROWSER_PORT` all use the same loopback port (default 8766). Do not kill an unrelated process that owns 8765.
 - If the extension shows a « ! »/offline badge, start Hermes or the hermes-browser MCP server. After an MCP server restart, the extension may take up to ~30 s (Chrome alarm minimum) to reconnect; poll before declaring failure. The options page shows bridge state and a Reconnect button.
 - If the MCP server cannot bind 8766 (EADDRINUSE), another server/process owns it. Identify the owner before stopping it; a second standalone server can conflict with Hermes' server.
 - After changing extension files, reload the unpacked extension in `chrome://extensions`. An old server/extension pair can cause confusing errors.

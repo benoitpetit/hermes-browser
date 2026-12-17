@@ -11,7 +11,7 @@ Hermes Browser gives an MCP client broad control of an existing Chrome profile. 
 
 ## Bridge and token
 
-- The bridge listens only on `127.0.0.1:8766` and authenticates the fixed extension ID with a local pairing token. An `Origin` header alone is not authentication; the WebSocket must offer the required protocol and token subprotocol.
+- The bridge listens only on loopback (`127.0.0.1`, default port 8766, configurable via `HERMES_BROWSER_PORT` and the matching extension port setting) and authenticates the fixed extension ID with a local pairing token. The extension CSP permits only loopback WebSocket/HTTP ports. An `Origin` header alone is not authentication; the WebSocket must offer the required protocol and token subprotocol.
 - Pairing tokens are stored in the user's Hermes data directory with restrictive permissions (`0600` file, `0700` directory by default). The extension stores its copy in Chrome extension storage. `browser_setup` never returns the token; `browser_pair` returns it for the paste, and `browser_rotate_token` rotates without returning it.
 - Tokens are secrets. Do not share/commit/log them. `--show-token` is explicit; normal setup/JSON output masks the token and prints the private path. Rotation invalidates the old pairing; restart Hermes/MCP and re-pair. See [Setup and pairing](setup-and-pairing.md) for recovery.
 - If a token may have leaked, rotate it immediately, restart the MCP server/Hermes, re-pair the extension, and review any other secret exposed in the same context.
