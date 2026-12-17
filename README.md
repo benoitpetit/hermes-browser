@@ -30,6 +30,10 @@ This documentation is end-user only. It does not contain design notes, specifica
 - Manages windows, bookmarks/folders, and browsing history; exports local PDFs; and lists/cancels/shows/clears downloads.
 - Controls browser permissions, device emulation, network conditions, and cookies through browser-level CDP where supported.
 
+The images below are conceptual illustrations, not real screenshots.
+
+![Browser control: tabs, navigation, interactions, accessibility and screenshots](assets/readme/browser-control.webp)
+
 The extension grants broad host access to ordinary web pages so actions are not limited to the currently active tab or localhost. Chrome internal pages and other privileged browser surfaces remain inaccessible by design. `file://` access also requires enabling Chrome's **Allow access to file URLs** setting for this extension.
 
 The extension toolbar icon is the Hermes logo shipped in `extension/icons/` (16–128 px).
@@ -151,6 +155,10 @@ Typing into password, one-time-code, and financial-data fields is disabled by de
 The plugin controls an existing Chrome instance; it does not install or launch Chrome by itself. A non-visual/headless run is possible by starting Chrome with `--headless=new --load-extension=<extension>` and a paired profile/bridge; the same MCP tools then control the tabs. `npm run test:live:headless` runs the live e2e without a visible window, and `node scripts/capture-real-site.mjs --headless --url <url> --out <dir>` captures a real site headlessly. There is no generic `browser_launch` MCP tool yet, and headless window activation/focus may be a no-op; use `browser_tabs_focus` only when the target window exists. Do not add `--no-sandbox` to satisfy headless mode.
 
 Tab organization includes pin/unpin, duplicate, move (window/index, `-1` appends), close-many, and colored tab groups. Saved tab groups are not exposed yet.
+
+![Inspection and workflows: network and console, bounded polling, one-shot workflows and evidence capture](assets/readme/inspection-workflows.webp)
+
+*Conceptual illustration, not a real screenshot.*
 
 ### Polling watcher
 
