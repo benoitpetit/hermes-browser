@@ -40942,8 +40942,10 @@ function buildHar(rows) {
     const started = Number.isFinite(row.startedAt) ? new Date(row.startedAt).toISOString() : (/* @__PURE__ */ new Date()).toISOString();
     const headers = (headersObject) => Object.entries(headersObject ?? {}).map(([name, value]) => ({ name, value: String(value) }));
     const body = typeof row.response_body === "string" ? row.response_body : void 0;
+    const timings = { send: 0, wait: 0, receive: 0 };
     return {
       startedDateTime: started,
+      time: timings.send + timings.wait + timings.receive,
       request: {
         method: String(row.method ?? "GET"),
         url: redactUrl2(row.url),
@@ -40960,11 +40962,14 @@ function buildHar(rows) {
         httpVersion: "HTTP/1.1",
         headers: headers(row.responseHeaders),
         cookies: [],
+        headersSize: -1,
+        bodySize: -1,
         content: body === void 0 ? { size: 0, mimeType: String(row.mimeType ?? ""), text: "" } : { size: Buffer.byteLength(body), mimeType: String(row.mimeType ?? ""), text: body, encoding: "text" },
         redirectURL: "",
         httpVersionOptional: "HTTP/1.1"
       },
-      timings: { send: 0, wait: 0, receive: 0 },
+      cache: {},
+      timings,
       _hermes: {
         requestId: row.requestId,
         type: row.type,
@@ -40991,6 +40996,68 @@ function resolveSourceMap(value, base2) {
   } catch {
     return redactUrl2(value);
   }
+}
+var MAX_EVALUATE_CHARS = 6e4;
+async function evaluateString(broker, tabId2, script) {
+  const result = await broker.request("browser.evaluate", { tab_id: tabId2, script });
+  return typeof result?.result === "string" ? result.result : "";
+}
+async function evaluateHtml(broker, tabId2) {
+  await evaluateString(broker, tabId2, "window.__hermesCaptureHtml = document.documentElement.outerHTML; true");
+  const total = Number(await evaluateString(broker, tabId2, "window.__hermesCaptureHtml?.length ?? 0"));
+  if (!Number.isFinite(total) || total <= 0) return "";
+  let html = "";
+  for (let offset = 0; offset < total; offset += MAX_EVALUATE_CHARS) {
+    const chunk = await evaluateString(
+      broker,
+      tabId2,
+      `window.__hermesCaptureHtml.slice(${offset}, ${Math.min(offset + MAX_EVALUATE_CHARS, total)})`
+    );
+    if (!chunk) break;
+    html += chunk;
+  }
+  await evaluateString(broker, tabId2, "delete window.__hermesCaptureHtml");
+  return html;
+}
+async function evaluateScriptMetadata(broker, tabId2, index) {
+  const result = await broker.request("browser.evaluate", {
+    tab_id: tabId2,
+    script: `(() => {
+      const script = document.scripts[${index}];
+      if (!script) return null;
+      return JSON.stringify({
+        index: ${index},
+        src: script.src ?? '',
+        textLength: script.text?.length ?? 0,
+        type: script.type || '',
+        async: script.async === true,
+        defer: script.defer === true,
+        crossOrigin: script.crossOrigin === true,
+        integrity: script.integrity ?? '',
+        baseUrl: document.baseURI,
+      });
+    })()`
+  });
+  const text = typeof result?.result === "string" ? result.result : "";
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+async function evaluateScriptText(broker, tabId2, index, length) {
+  let text = "";
+  for (let offset = 0; offset < length; offset += MAX_EVALUATE_CHARS) {
+    const chunk = await evaluateString(
+      broker,
+      tabId2,
+      `document.scripts[${index}]?.text?.slice(${offset}, ${Math.min(offset + MAX_EVALUATE_CHARS, length)}) ?? ''`
+    );
+    if (!chunk) break;
+    text += chunk;
+  }
+  return text;
 }
 async function captureCase({ broker, tabId: tabId2, outputDir, options = {} }) {
   if (!broker || typeof broker.request !== "function") throw new TypeError("A broker with request() is required.");
@@ -41117,11 +41184,7 @@ async function captureCase({ broker, tabId: tabId2, outputDir, options = {} }) {
         });
         sections.dom = snapshot;
         await writeJsonFile("dom/controls.json", snapshot);
-        const htmlResult = await broker.request("browser.evaluate", {
-          tab_id: targetTabId,
-          script: "document.documentElement.outerHTML"
-        });
-        const html = typeof htmlResult?.result === "string" ? htmlResult.result : "";
+        const html = await evaluateHtml(broker, targetTabId);
         await write("dom/document.html", redactText(html, "text/html", maxDomChars));
         await write("dom/text.txt", redactText(snapshot?.text ?? "", "text/plain", maxDomChars));
       } catch (error62) {
@@ -41130,22 +41193,20 @@ async function captureCase({ broker, tabId: tabId2, outputDir, options = {} }) {
     }
     if (includes.scripts) {
       try {
-        const scriptResult = await broker.request("browser.evaluate", {
+        const countResult = await broker.request("browser.evaluate", {
           tab_id: targetTabId,
-          script: `JSON.stringify(Array.from(document.scripts).map((script, index) => ({
-            index,
-            src: script.src ?? '',
-            text: script.textContent ?? '',
-            type: script.type || '',
-            async: script.async === true,
-            defer: script.defer === true,
-            crossOrigin: script.crossOrigin === true,
-            integrity: script.integrity ?? '',
-          })))`
+          script: "document.scripts.length"
         });
-        const scripts = typeof scriptResult?.result === "string" ? JSON.parse(scriptResult.result) : scriptResult?.result ?? [];
-        const manifest2 = { tab_id: targetTabId, count: scripts.length, scripts: [] };
-        for (const script of scripts) {
+        const scriptCountValue = Number(typeof countResult?.result === "string" ? countResult.result : countResult?.result ?? 0);
+        const totalScripts = Number.isFinite(scriptCountValue) ? scriptCountValue : 0;
+        const manifest2 = { tab_id: targetTabId, count: totalScripts, scripts: [] };
+        for (let index = 0; index < totalScripts; index += 1) {
+          const script = await evaluateScriptMetadata(broker, targetTabId, index);
+          if (!script) continue;
+          const network = script.src ? networkRows.find((row) => row.url === script.src || redactUrl2(row.url) === redactUrl2(script.src)) : null;
+          const body = script.src && includeBodies ? network?.response_body : null;
+          const text = script.src ? "" : await evaluateScriptText(broker, targetTabId, index, script.textLength);
+          const sourceText = typeof body === "string" ? body : text;
           const entry = {
             index: script.index,
             src: redactUrl2(script.src),
@@ -41158,32 +41219,29 @@ async function captureCase({ broker, tabId: tabId2, outputDir, options = {} }) {
             file: null,
             truncated: false
           };
-          const text = redactText(script.text ?? "", "text/javascript", maxDomChars);
-          if (typeof script.text === "string" && script.text.length > text.length) entry.truncated = true;
-          const network = script.src ? networkRows.find((row) => row.url === script.src || redactUrl2(row.url) === redactUrl2(script.src)) : null;
-          const body = includeBodies ? network?.response_body : null;
-          const sourceText = script.src ? typeof body === "string" ? body : script.text ?? "" : script.text ?? "";
           if (script.src) {
             if (typeof body === "string") {
               const digest = (0, import_node_crypto3.createHash)("sha256").update(body).digest("hex").slice(0, 16);
               const relative = `scripts/external-${digest}.js`;
               await write(relative, redactText(body, script.type || "text/javascript", maxDomChars));
               entry.file = relative;
-              if (body.length > maxDomChars) entry.truncated = true;
+              entry.truncated = Boolean(network?.response_body_truncated) || body.length > maxDomChars;
             } else {
               entry.note = includeBodies ? "External body was not retained or body capture was limited." : "Set include_bodies to retain external script bodies.";
             }
           } else {
-            const relative = `scripts/inline-${String(script.index).padStart(3, "0")}.js`;
-            await write(relative, text);
+            const relative = `scripts/inline-${String(index).padStart(3, "0")}.js`;
+            const redactedText = redactText(text, "text/javascript", maxDomChars);
+            await write(relative, redactedText);
             entry.file = relative;
+            entry.truncated = script.textLength > redactedText.length;
           }
           const sourceMap = /sourceMappingURL=([^\s'"]+)/.exec(sourceText.slice(-4e3));
           if (sourceMap) entry.sourceMap = resolveSourceMap(sourceMap[1], script.src || script.baseUrl || "about:blank");
-          else if (script.sourceMap) entry.sourceMap = resolveSourceMap(script.sourceMap, script.src || script.baseUrl || "about:blank");
           manifest2.scripts.push(entry);
           scriptCount += 1;
         }
+        manifest2.count = manifest2.scripts.length;
         if (includeSourceMaps) {
           const pending = manifest2.scripts.filter((entry) => entry.sourceMap && !entry.sourceMapFile);
           let fetched = 0;

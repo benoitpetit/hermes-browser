@@ -190,6 +190,14 @@ hermes plugins doctor . --ci
 
 The live browser test (`npm run test:live`) rebuilds the server and then runs a real e2e in Chromium with a temporary profile and token, without `--no-sandbox`: extension loading, connection, `fill`/`click`, opening a second tab, the « Bridge connected » state in options, and a `browser_capture_case` bundle with HAR/DOM/scripts/screenshots. It cleans up afterward and does not touch your real profile or token. It requires Chromium/Chrome and a screen (DISPLAY). `npm test` remains the unit/integration suite.
 
+An optional manual real-site capture starts a temporary Chrome profile and the bundled extension, navigates to a URL, captures an evidence bundle, runs the REA pass, and writes a consolidated report:
+
+```
+node scripts/capture-real-site.mjs --url https://devbyben.fr --out /tmp/devbyben-real
+```
+
+It prints the run directory (capture, REA evidence, `report.json`), requires external network access, and does not add a test to `npm test` because the target is external and not reproducible.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

@@ -29,19 +29,54 @@ function fakeBroker({ failConsole = false } = {}) {
         };
       }
       if (method === 'browser.evaluate') {
-        if (String(params.script).includes('document.documentElement.outerHTML')) {
-          return { tab_id: params.tab_id, result: '<html><body>password=supersecret</body></html>' };
+        const script = String(params.script);
+        if (script.includes('window.__hermesCaptureHtml =')) return { tab_id: params.tab_id, result: 'true' };
+        if (script.includes('window.__hermesCaptureHtml?.length')) {
+          const html = '<html><body>password=supersecret</body></html>';
+          return { tab_id: params.tab_id, result: String(html.length) };
         }
-        if (String(params.script).includes('Array.from(document.scripts)')) {
+        if (script.includes('window.__hermesCaptureHtml.slice')) {
+          const html = '<html><body>password=supersecret</body></html>';
+          const match = script.match(/slice\((\d+), (\d+)\)/);
+          return { tab_id: params.tab_id, result: html.slice(Number(match?.[1] ?? 0), Number(match?.[2] ?? html.length)) };
+        }
+        if (script.includes('document.scripts.length')) return { tab_id: params.tab_id, result: '2' };
+        if (script.includes('textLength')) {
+          if (script.includes('[0]')) {
+            return {
+              tab_id: params.tab_id,
+              result: JSON.stringify({
+                index: 0,
+                src: '',
+                textLength: 'console.log("inline password=supersecret")'.length,
+                type: '',
+                async: false,
+                defer: false,
+                crossOrigin: false,
+                integrity: '',
+                baseUrl: 'https://example.test/',
+              }),
+            };
+          }
           return {
             tab_id: params.tab_id,
-            result: JSON.stringify([
-              { index: 0, src: '', text: 'console.log("inline password=supersecret")', type: '', async: false, defer: false, crossOrigin: false, integrity: '' },
-              { index: 1, src: 'https://cdn.example/app.js', text: '', type: 'text/javascript', async: false, defer: false, crossOrigin: false, integrity: '' },
-            ]),
+            result: JSON.stringify({
+              index: 1,
+              src: 'https://cdn.example/app.js',
+              textLength: 0,
+              type: 'text/javascript',
+              async: false,
+              defer: false,
+              crossOrigin: false,
+              integrity: '',
+              baseUrl: 'https://example.test/',
+            }),
           };
         }
-        if (String(params.script).includes('fetch(')) {
+        if (script.includes('document.scripts[0]') && script.includes('.text?.slice')) {
+          return { tab_id: params.tab_id, result: 'console.log("inline password=supersecret")' };
+        }
+          if (String(params.script).includes('fetch(')) {
           return {
             tab_id: params.tab_id,
             result: '{"version":3,"sources":["app.js"],"sourcesContent":["window.appMarker = \'external-bundle\';\\n"],"names":[]}',
@@ -137,6 +172,8 @@ test('captureCase writes a redacted manifest, HAR, DOM, scripts, and screenshots
     const har = JSON.parse(await readFile(path.join(output, 'network.har'), 'utf8'));
     assert.equal(har.log.entries.length, 2);
     assert.equal(har.log.entries[0]._hermes.requestId, 'req-1');
+    assert.equal(typeof har.log.entries[0].time, 'number');
+    assert.ok(har.log.entries[0].cache && typeof har.log.entries[0].cache === 'object');
     assert.ok(!JSON.stringify(har).includes('supersecret'));
 
     const network = JSON.parse(await readFile(path.join(output, 'network.json'), 'utf8'));
@@ -164,6 +201,130 @@ test('captureCase writes a redacted manifest, HAR, DOM, scripts, and screenshots
     assert.equal(screenshot, 'iVBORw0KGgo=');
 
     await assert.rejects(captureCase({ broker, outputDir: output }), /already exists/i);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('captureCase chunks large DOM and inline scripts instead of exceeding the result limit', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'hermes-capture-large-'));
+  const output = path.join(root, 'case');
+  const html = `<html><body>${'x'.repeat(150000)}</body></html>`;
+  const inline = `window.inline = '${'y'.repeat(150000)}';`;
+  const externalBody = 'window.external = 1;';
+  const broker = {
+    async request(method, params = {}) {
+      if (method === 'browser.tabs') {
+        return [{ id: 7, title: 'Large capture', url: 'https://large.test/', selected: true, active: true, controllable: true }];
+      }
+      if (method === 'browser.frames') {
+        return [{ id: 'main', parent_id: null, name: '', url: 'https://large.test/', security_origin: 'https://large.test' }];
+      }
+      if (method === 'browser.snapshot') {
+        return { tab_id: params.tab_id, title: 'Large capture', url: 'https://large.test/', text: 'large', elements: [] };
+      }
+      if (method === 'browser.evaluate') {
+        const script = String(params.script);
+        if (script.includes('window.__hermesCaptureHtml =')) return { tab_id: params.tab_id, result: 'true' };
+        if (script.includes('window.__hermesCaptureHtml?.length')) return { tab_id: params.tab_id, result: String(html.length) };
+        if (script.includes('window.__hermesCaptureHtml.slice')) {
+          const match = script.match(/slice\((\d+), (\d+)\)/);
+          return { tab_id: params.tab_id, result: html.slice(Number(match?.[1] ?? 0), Number(match?.[2] ?? html.length)) };
+        }
+        if (script.includes('document.scripts.length')) return { tab_id: params.tab_id, result: '2' };
+        if (script.includes('textLength')) {
+          if (script.includes('[0]')) {
+            return {
+              tab_id: params.tab_id,
+              result: JSON.stringify({
+                index: 0,
+                src: '',
+                textLength: inline.length,
+                type: '',
+                async: false,
+                defer: false,
+                crossOrigin: false,
+                integrity: '',
+                baseUrl: 'https://large.test/',
+              }),
+            };
+          }
+          return {
+            tab_id: params.tab_id,
+            result: JSON.stringify({
+              index: 1,
+              src: 'https://cdn.example/app.js',
+              textLength: 0,
+              type: 'text/javascript',
+              async: false,
+              defer: false,
+              crossOrigin: false,
+              integrity: '',
+              baseUrl: 'https://large.test/',
+            }),
+          };
+        }
+        if (script.includes('document.scripts[0]') && script.includes('.text?.slice')) {
+          const match = script.match(/slice\((\d+), (\d+)\)/);
+          return { tab_id: params.tab_id, result: inline.slice(Number(match?.[1] ?? 0), Number(match?.[2] ?? inline.length)) };
+        }
+        return { tab_id: params.tab_id, result: null };
+      }
+      if (method === 'browser.network.list') {
+        return [{
+          requestId: 'req-2',
+          url: 'https://cdn.example/app.js',
+          method: 'GET',
+          type: 'script',
+          startedAt: 2,
+          status: 200,
+          mimeType: 'text/javascript',
+          requestHeaders: {},
+          responseHeaders: {},
+        }];
+      }
+      if (method === 'browser.network.get') {
+        return {
+          requestId: 'req-2',
+          url: 'https://cdn.example/app.js',
+          method: 'GET',
+          type: 'script',
+          startedAt: 2,
+          status: 200,
+          mimeType: 'text/javascript',
+          requestHeaders: {},
+          responseHeaders: {},
+          response_body: externalBody,
+          response_body_truncated: false,
+        };
+      }
+      if (method === 'browser.console') return [];
+      if (method === 'browser.screenshot') return { mimeType: 'image/png', data: 'iVBORw0KGgo=' };
+      throw new Error(`Unexpected broker method: ${method}`);
+    },
+  };
+
+  try {
+    const result = await captureCase({
+      broker,
+      outputDir: output,
+      options: { includeBodies: true, includeSourceMaps: false, maxDomChars: 100000, maxBodies: 10 },
+    });
+    assert.equal(result.status, 'complete', JSON.stringify(result.errors));
+    assert.equal(result.counts.scripts, 2);
+    const manifest = JSON.parse(await readFile(path.join(output, 'manifest.json'), 'utf8'));
+    assert.equal(manifest.status, 'complete');
+    assert.equal(manifest.errors.length, 0);
+    const dom = await readFile(path.join(output, 'dom/document.html'), 'utf8');
+    assert.ok(dom.length <= 100000);
+    assert.ok(dom.includes('x'.repeat(1000)), 'Large DOM was not chunked into the capture.');
+    const scriptsManifest = JSON.parse(await readFile(path.join(output, 'scripts/manifest.json'), 'utf8'));
+    assert.equal(scriptsManifest.count, 2);
+    const inline = scriptsManifest.scripts.find((script) => script.file?.startsWith('scripts/inline-'));
+    assert.ok(inline, 'Large inline script was not captured.');
+    assert.equal(inline.truncated, true);
+    const inlineContent = await readFile(path.join(output, inline.file), 'utf8');
+    assert.ok(inlineContent.includes('y'.repeat(1000)), 'Large inline script content was not chunked.');
   } finally {
     await rm(root, { recursive: true, force: true });
   }
