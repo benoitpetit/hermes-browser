@@ -14,7 +14,7 @@ const extensionId = 'fljmlgmegdhccacggimenpjgpghifmoh';
 const bridgePort = 8766;
 const debugPort = 9223;
 const chromePath = process.env.CHROME_PATH ?? 'chromium';
-const usage = 'Usage: node scripts/capture-real-site.mjs --url <url> [--out <directory>]';
+const usage = 'Usage: node scripts/capture-real-site.mjs --url <url> [--out <directory>] [--headless]';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -28,6 +28,8 @@ function parseArgs(argv) {
     } else if (arg === '--out') {
       args.out = argv[index + 1];
       index += 1;
+    } else if (arg === '--headless') {
+      args.headless = true;
     } else if (arg === '--help' || arg === '-h') {
       args.help = true;
     } else {
@@ -417,6 +419,7 @@ try {
     '--no-first-run',
     '--no-default-browser-check',
     '--disable-dev-shm-usage',
+    ...(args.headless ? ['--headless=new'] : []),
     'about:blank',
   ], {
     cwd: runDir,

@@ -16,11 +16,12 @@ function fakeBroker(status = { connected: false, attachedTabs: [] }) {
   };
 }
 
-test('Hermes exposes 44 browser-control tools covering OpenCode’s core workflows', () => {
+test('Hermes exposes 49 browser-control tools covering OpenCode’s core workflows', () => {
   const tools = createBrowserTools(fakeBroker());
   assert.deepEqual([...tools.keys()], [
     'browser_status', 'browser_setup', 'browser_pair', 'browser_tabs', 'browser_select_tab', 'browser_activate_tab',
-    'browser_tabs_open', 'browser_tabs_focus', 'browser_tabs_close', 'browser_tabs_group', 'browser_tabs_ungroup',
+    'browser_tabs_open', 'browser_tabs_focus', 'browser_tabs_close', 'browser_tabs_pin', 'browser_tabs_unpin',
+    'browser_tabs_duplicate', 'browser_tabs_move', 'browser_tabs_close_many', 'browser_tabs_group', 'browser_tabs_ungroup',
     'browser_snapshot', 'browser_navigate', 'browser_back', 'browser_forward', 'browser_reload', 'browser_stop',
     'browser_frames', 'browser_find', 'browser_evaluate', 'browser_accessibility_snapshot',
     'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_fill_form', 'browser_upload', 'browser_select', 'browser_check',
@@ -34,7 +35,7 @@ test('read-only tools are marked for Hermes approval and actions are writes', ()
   for (const name of ['browser_status', 'browser_tabs', 'browser_snapshot', 'browser_frames', 'browser_find', 'browser_accessibility_snapshot', 'browser_screenshot', 'browser_requests', 'browser_network_list', 'browser_console', 'browser_downloads']) {
     assert.equal(tools.get(name).annotations.readOnlyHint, true);
   }
-  for (const name of ['browser_select_tab', 'browser_activate_tab', 'browser_tabs_open', 'browser_tabs_focus', 'browser_tabs_close', 'browser_tabs_group', 'browser_tabs_ungroup', 'browser_navigate', 'browser_back', 'browser_forward', 'browser_reload', 'browser_stop', 'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_fill_form', 'browser_upload', 'browser_select', 'browser_check', 'browser_type', 'browser_evaluate', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_dialog', 'browser_clear_requests', 'browser_capture_case', 'browser_batch']) {
+  for (const name of ['browser_select_tab', 'browser_activate_tab', 'browser_tabs_open', 'browser_tabs_focus', 'browser_tabs_close', 'browser_tabs_pin', 'browser_tabs_unpin', 'browser_tabs_duplicate', 'browser_tabs_move', 'browser_tabs_close_many', 'browser_tabs_group', 'browser_tabs_ungroup', 'browser_navigate', 'browser_back', 'browser_forward', 'browser_reload', 'browser_stop', 'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_fill_form', 'browser_upload', 'browser_select', 'browser_check', 'browser_type', 'browser_evaluate', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_dialog', 'browser_clear_requests', 'browser_capture_case', 'browser_batch']) {
     assert.equal(tools.get(name).annotations.readOnlyHint, false);
   }
 });
@@ -115,6 +116,25 @@ test('agent can select an attached tab and activate it when asked', async () => 
   assert.deepEqual(broker.calls, [
     { method: 'browser.select', params: { tab_id: 7 } },
     { method: 'browser.tabs.focus', params: { tab_id: 7 } },
+  ]);
+});
+
+test('tab organization tools forward pin, duplicate, move, close-many, and group color operations', async () => {
+  const broker = fakeBroker();
+  const tools = createBrowserTools(broker);
+  await tools.get('browser_tabs_pin').handler({ tab_id: 7 });
+  await tools.get('browser_tabs_unpin').handler({ tab_id: 7 });
+  await tools.get('browser_tabs_duplicate').handler({ tab_id: 7 });
+  await tools.get('browser_tabs_move').handler({ tab_id: 7, window_id: 9, index: -1 });
+  await tools.get('browser_tabs_close_many').handler({ tab_ids: [7, 8] });
+  await tools.get('browser_tabs_group').handler({ tab_ids: [7, 8], title: 'Organize', color: 'blue' });
+  assert.deepEqual(broker.calls, [
+    { method: 'browser.tabs.pin', params: { tab_id: 7 } },
+    { method: 'browser.tabs.unpin', params: { tab_id: 7 } },
+    { method: 'browser.tabs.duplicate', params: { tab_id: 7 } },
+    { method: 'browser.tabs.move', params: { tab_id: 7, window_id: 9, index: -1 } },
+    { method: 'browser.tabs.close_many', params: { tab_ids: [7, 8] } },
+    { method: 'browser.tabs.group', params: { tab_ids: [7, 8], title: 'Organize', color: 'blue' } },
   ]);
 });
 

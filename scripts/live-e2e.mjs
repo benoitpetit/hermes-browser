@@ -17,6 +17,7 @@ const bridgePort = 8766;
 const sitePort = 8799;
 const debugPort = 9222;
 const chromePath = process.env.CHROME_PATH ?? 'chromium';
+const headless = process.argv.includes('--headless');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -433,6 +434,7 @@ const chrome = spawn(chromePath, [
   '--no-first-run',
   '--no-default-browser-check',
   '--disable-dev-shm-usage',
+  ...(headless ? ['--headless=new'] : []),
   `http://127.0.0.1:${sitePort}/live.html`,
 ], {
   cwd: temp,
@@ -1025,6 +1027,30 @@ async function main() {
   const afterUngroup = await callTool('browser_tabs', {});
   assert.equal(afterUngroup.find((tab) => tab.id === tabsBeforeGroup[0].id)?.group_id, null, 'The tab is still grouped after ungroup.');
   console.log('PASS browser_tabs_group/browser_tabs_ungroup grouped and ungrouped live tabs');
+
+  const organized = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/page2.html`, focus: false });
+  const organizedId = organized.id ?? organized.tab_id;
+  assert.ok(organizedId, 'browser_tabs_open did not return an organized tab id.');
+  const pinned = await callTool('browser_tabs_pin', { tab_id: organizedId });
+  assert.equal(pinned.pinned, true, 'browser_tabs_pin did not pin the tab.');
+  const unpinned = await callTool('browser_tabs_unpin', { tab_id: organizedId });
+  assert.equal(unpinned.pinned, false, 'browser_tabs_unpin did not unpin the tab.');
+  const duplicated = await callTool('browser_tabs_duplicate', { tab_id: organizedId });
+  assert.ok(duplicated.new_tab_id, 'browser_tabs_duplicate did not return the copy id.');
+  const moved = await callTool('browser_tabs_move', { tab_id: organizedId, index: -1 });
+  assert.ok(Number.isInteger(moved.index) && moved.index >= 0, 'browser_tabs_move did not report a valid index.');
+  const colorGroup = await callTool('browser_tabs_group', {
+    tab_ids: [organizedId, duplicated.new_tab_id],
+    title: 'Live e2e organize',
+    color: 'blue',
+  });
+  assert.ok(colorGroup.group_id || colorGroup.groupId, 'browser_tabs_group did not return a group id for the colored group.');
+  const closed = await callTool('browser_tabs_close_many', { tab_ids: [organizedId, duplicated.new_tab_id] });
+  assert.equal(closed.closed, 2, 'browser_tabs_close_many did not close both organized tabs.');
+  const afterClose = await callTool('browser_tabs', {});
+  assert.equal(afterClose.some((tab) => tab.id === organizedId), false, 'browser_tabs_close_many left one of the organized tabs open.');
+  assert.equal(afterClose.some((tab) => tab.id === duplicated.new_tab_id), false, 'browser_tabs_close_many left the duplicated tab open.');
+  console.log('PASS browser_tabs_pin/unpin/duplicate/move/close_many and colored groups organized live tabs');
 
   const statusBeforeBatch = await callTool('browser_status', {});
   const comprehensiveTab = (statusBeforeBatch.attachedTabs ?? []).find((tab) => String(tab.url ?? '').includes('/comprehensive.html'));

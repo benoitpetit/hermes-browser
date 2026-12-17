@@ -82,6 +82,14 @@ Chrome's debugger permission may display a native warning when the extension fir
 
 Typing into password, one-time-code, and financial-data fields is disabled by default. To enable it for this Chrome profile, open **Extension options** and turn on **Allow the agent to fill sensitive fields**. Only enable this when needed. This changes browser-side field handling; it does not bypass the MCP client's own approval policy.
 
+### Headless and tab organization
+
+The plugin controls an existing Chrome instance; it does not install or launch Chrome by itself. A non-visual/headless run is possible by starting Chrome with `--headless=new --load-extension=<extension>` and a paired profile/bridge; the same MCP tools then control the tabs. `npm run test:live:headless` runs the live e2e without a visible window, and `node scripts/capture-real-site.mjs --headless --url <url> --out <dir>` captures a real site headlessly. There is no generic `browser_launch` MCP tool yet, and headless window activation/focus may be a no-op; use `browser_tabs_focus` only when the target window exists. Do not add `--no-sandbox` to satisfy headless mode.
+
+Tab organization now includes pin/unpin, duplicate, move (window/index, `-1` appends), close-many, and colored tab groups. Window management, bookmarks/history, and saved tab groups are not exposed yet.
+
+Current limits: capture is point-in-time (no continuous watcher), there is no scheduled workflow/action recorder/replay, runtime profiler/tracing, or network interception/routing/mocking; browser-level permissions, cookies/storage, device emulation, and automatic extension installation/updates are not exposed.
+
 ## MCP tools
 
 | Tool | Purpose |
@@ -95,7 +103,12 @@ Typing into password, one-time-code, and financial-data fields is disabled by de
 | `browser_tabs_open` | Open and select a new tab after its URL is ready. |
 | `browser_tabs_focus` | Focus a tab and its Chrome window. |
 | `browser_tabs_close` | Close a tab. |
-| `browser_tabs_group` | Group tabs, optionally naming the group. |
+| `browser_tabs_pin` | Pin a tab to its window. |
+| `browser_tabs_unpin` | Unpin a tab. |
+| `browser_tabs_duplicate` | Duplicate a tab and attach the copy. |
+| `browser_tabs_move` | Move a tab to another window and/or index (`-1` appends). |
+| `browser_tabs_close_many` | Close up to 100 existing tabs. |
+| `browser_tabs_group` | Group tabs, optionally naming and coloring the group. |
 | `browser_tabs_ungroup` | Remove tabs from their groups. |
 | `browser_snapshot` | Read bounded page text and interactive controls (`elements` with `ref`s); `frame_id` scopes control references. |
 | `browser_navigate` | Navigate to HTTP(S), permitted `file://`, or `about:blank`. |
@@ -182,6 +195,8 @@ npm ci
 npm test
 npm run check
 npm run validate:manifest
+npm run test:live:headless
+npm run check:capabilities
 hermes plugins validate . --json
 hermes plugins doctor . --ci
 ```

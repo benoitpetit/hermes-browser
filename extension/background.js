@@ -759,15 +759,57 @@ async function handleRequest(message) {
       return { tab_ids: tabIds, ungrouped: true };
     }
     const groupId = await chrome.tabs.group({ tabIds });
-    await chrome.tabGroups.update(groupId, { title: String(params.title ?? 'Hermes task').slice(0, 80) });
+    const groupUpdate = { title: String(params.title ?? 'Hermes task').slice(0, 80) };
+    if (params.color !== undefined) groupUpdate.color = params.color;
+    await chrome.tabGroups.update(groupId, groupUpdate);
     return { tab_ids: tabIds, group_id: groupId };
   }
   if (method === 'browser.tabs.close') {
-    if (!Number.isInteger(params.tab_id)) throw new Error('Provide a tab_id from browser_tabs.');
+    if (!Number.isInteger(params.tab_id)) throw new Error('Provide tab_id from browser_tabs.');
     await chrome.tabs.get(params.tab_id);
     await chrome.tabs.remove(params.tab_id);
     if (attachedTabs.has(params.tab_id)) removeAttachedTab(params.tab_id);
     return { tab_id: params.tab_id, closed: true };
+  }
+  if (method === 'browser.tabs.pin' || method === 'browser.tabs.unpin') {
+    const tabId = await resolveTabId(params.tab_id);
+    const pinned = method === 'browser.tabs.pin';
+    await chrome.tabs.update(tabId, { pinned });
+    return { tab_id: tabId, pinned };
+  }
+  if (method === 'browser.tabs.duplicate') {
+    const tabId = await resolveTabId(params.tab_id);
+    const duplicated = await chrome.tabs.duplicate(tabId);
+    await ensureAttached(duplicated.id);
+    return {
+      tab_id: tabId,
+      new_tab_id: duplicated.id,
+      tab: summarizeTab(await chrome.tabs.get(duplicated.id), { selectedTabId, attached: true }),
+    };
+  }
+  if (method === 'browser.tabs.move') {
+    const tabId = await resolveTabId(params.tab_id);
+    const move = {};
+    if (params.window_id !== undefined) {
+      if (!Number.isInteger(params.window_id) || params.window_id < 1) throw new Error('window_id must be a positive tab window id.');
+      move.windowId = params.window_id;
+    }
+    if (params.index !== undefined) {
+      if (!Number.isInteger(params.index) || params.index < -1 || params.index > 100000) throw new Error('index must be -1 (append) or between 0 and 100000.');
+      move.index = params.index;
+    }
+    if (move.windowId === undefined && move.index === undefined) throw new Error('Provide window_id and/or index to move a tab.');
+    const moved = await chrome.tabs.move(tabId, move);
+    return { tab_id: tabId, window_id: moved.windowId, index: moved.index };
+  }
+  if (method === 'browser.tabs.close_many') {
+    const tabIds = [...new Set((Array.isArray(params.tab_ids) ? params.tab_ids : []).filter((id) => Number.isInteger(id) && id > 0))];
+    if (!tabIds.length || tabIds.length > 100) throw new Error('Provide between 1 and 100 unique tab IDs.');
+    const openTabs = await Promise.all(tabIds.map((id) => chrome.tabs.get(id).catch(() => null)));
+    if (openTabs.some((tab) => !tab)) throw new Error('One or more requested tabs no longer exist.');
+    await chrome.tabs.remove(tabIds);
+    for (const tabId of tabIds) if (attachedTabs.has(tabId)) removeAttachedTab(tabId);
+    return { closed: tabIds.length, tab_ids: tabIds };
   }
   if (method === 'browser.downloads') {
     const rows = await chrome.downloads.search({ orderBy: ['-startTime'], limit: Math.min(100, Math.max(1, Number(params.limit) || 20)) });

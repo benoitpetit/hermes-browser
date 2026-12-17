@@ -1,0 +1,199 @@
+#!/usr/bin/env node
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createBrowserTools } from '../src/browser-tools.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const expectedTools = [
+  'browser_status', 'browser_setup', 'browser_pair', 'browser_tabs', 'browser_select_tab', 'browser_activate_tab',
+  'browser_tabs_open', 'browser_tabs_focus', 'browser_tabs_close', 'browser_tabs_pin', 'browser_tabs_unpin',
+  'browser_tabs_duplicate', 'browser_tabs_move', 'browser_tabs_close_many', 'browser_tabs_group', 'browser_tabs_ungroup',
+  'browser_snapshot', 'browser_navigate', 'browser_back', 'browser_forward', 'browser_reload', 'browser_stop',
+  'browser_frames', 'browser_find', 'browser_evaluate', 'browser_accessibility_snapshot',
+  'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_fill_form', 'browser_upload', 'browser_select', 'browser_check',
+  'browser_type', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_screenshot', 'browser_dialog',
+  'browser_requests', 'browser_network_list', 'browser_network_get', 'browser_clear_requests', 'browser_console', 'browser_capture_case', 'browser_downloads', 'browser_batch',
+];
+
+const hardFailures = [];
+const warnings = [];
+const checks = [];
+
+function check(name, ok, detail = '') {
+  checks.push({ name, ok: Boolean(ok), detail });
+  if (!ok) hardFailures.push(name);
+}
+
+function warn(name, detail) {
+  warnings.push({ name, detail });
+}
+
+const read = async (relative) => readFile(path.join(root, relative), 'utf8');
+const readJson = async (relative) => JSON.parse(await read(relative));
+
+const broker = {
+  status: () => ({ connected: false, attachedTabs: [] }),
+  request: async (method, params) => ({ method, params }),
+};
+const tools = createBrowserTools(broker, {
+  env: process.env,
+  homeDirectory: path.join(root, '.tmp-capability-check'),
+  extensionDir: path.join(root, 'extension'),
+  port: 8766,
+  tokenConfigured: false,
+  detectExtension: () => ({ detected: false, profiles: [], rootsScanned: 0, note: 'not checked' }),
+});
+
+check('tool registry exposes the expected 49 tools', tools.size === expectedTools.length, `found ${tools.size}`);
+check('tool names are exact and ordered', JSON.stringify([...tools.keys()]) === JSON.stringify(expectedTools));
+
+for (const name of expectedTools) {
+  const tool = tools.get(name);
+  check(`${name} has a schema, description, and annotations`, Boolean(tool && tool.inputSchema && tool.description && tool.annotations));
+}
+
+const readme = await read('README.md');
+const skill = await read('skills/hermes-browser/SKILL.md');
+const manifest = await readJson('extension/manifest.json');
+const background = await read('extension/background.js');
+const toolsSource = await read('src/browser-tools.mjs');
+const captureSource = await read('src/capture-case.mjs');
+const liveE2e = await read('scripts/live-e2e.mjs');
+const captureReal = await read('scripts/capture-real-site.mjs');
+const packageJson = await readJson('package.json');
+
+const e2eNames = expectedTools.filter((name) => liveE2e.includes(`callTool('${name}'`));
+const schemaTest = await read('tests/browser-tools.test.mjs');
+check('tool registration test covers every tool', expectedTools.every((name) => schemaTest.includes(`'${name}'`)));
+check('README documents every tool', expectedTools.every((name) => readme.includes(`\`${name}\``)));
+
+const tabTools = expectedTools.filter((name) => name.startsWith('browser_tabs_'));
+check('tab management tools are registered', tabTools.length >= 10, tabTools.join(', '));
+check('pin/unpin/duplicate/move/close-many are implemented in the background', [
+  'browser.tabs.pin',
+  'browser.tabs.unpin',
+  'browser.tabs.duplicate',
+  'browser.tabs.move',
+  'browser.tabs.close_many',
+].every((method) => background.includes(method)));
+check('tab groups support a color', background.includes('groupUpdate.color'));
+check('tab close-many removes attached state', background.includes('for (const tabId of tabIds) if (attachedTabs.has(tabId)) removeAttachedTab(tabId);'));
+
+const browserControlTools = expectedTools.filter((name) => !name.startsWith('browser_tabs_') && name !== 'browser_status' && name !== 'browser_setup' && name !== 'browser_pair');
+check('page control tools are registered', browserControlTools.length >= 30, `${browserControlTools.length} tools`);
+check('network/console/capture tools are registered', ['browser_network_list', 'browser_network_get', 'browser_console', 'browser_capture_case', 'browser_downloads'].every((name) => tools.has(name)));
+
+check('headless live e2e is wired', liveE2e.includes("process.argv.includes('--headless')") && liveE2e.includes('--headless=new'));
+check('headless real-site capture is wired', captureReal.includes("arg === '--headless'") && captureReal.includes('--headless=new'));
+check('e2e and real-site capture do not use --no-sandbox', !liveE2e.includes("'--no-sandbox'") && !liveE2e.includes('"--no-sandbox"') && !captureReal.includes("'--no-sandbox'") && !captureReal.includes('"--no-sandbox"'));
+
+check('HAR entries include required size fields', captureSource.includes('headersSize') && captureSource.includes('bodySize'));
+check('capture supports opt-in source maps and bounded bodies', ['include_source_maps', 'max_source_maps', 'include_bodies', 'max_bodies', 'max_dom_chars'].every((flag) => toolsSource.includes(flag)));
+check('REA index/runner/report scripts are wired to npm', ['capture-rea', 'capture-rea-run', 'capture-rea-report'].every((script) => packageJson.scripts?.[script]));
+
+const unusedPermissions = ['webRequest', 'webNavigation', 'scripting'].filter((permission) => !background.includes(`chrome.${permission}.`));
+check('debugger, downloads, tabs, tab groups, storage, and alarms are used', ['debugger', 'downloads', 'tabs', 'tabGroups', 'storage', 'alarms'].every((permission) => background.includes(`chrome.${permission}.`)));
+if (unusedPermissions.length) {
+  warn('unused browser permissions', `These manifest permissions are not exercised by the current background code: ${unusedPermissions.join(', ')}. Prune them if they are not planned, or document the future capability.`);
+}
+check('extension has broad host access and debugger permission', manifest.permissions?.includes('debugger') && manifest.host_permissions?.includes('<all_urls>'));
+
+const exposedAutomation = expectedTools.filter((name) => /batch|workflow|schedule|replay|record|profiler|trace|intercept|route|mock|watch/i.test(name));
+check('only bounded batch automation is exposed; no workflow/watcher/profiler/interception tool', exposedAutomation.length === 1 && exposedAutomation[0] === 'browser_batch');
+check('no continuous watcher/workflow surface in tools', !expectedTools.some((name) => /watch|workflow|schedule|replay|record|profiler|trace|intercept/i.test(name)));
+check('batch is bounded to 20 ordered steps on one tab', toolsSource.includes("z.array(batchStep).min(1).max(20)") && toolsSource.includes("one tab"));
+
+const missingAutomation = [
+  'Continuous capture/watcher',
+  'Scheduled workflows',
+  'Recording/replay of actions',
+  'Runtime profiler/tracing',
+  'Network interception, routing, mocking',
+  'Browser-level permissions, cookies/storage, device emulation',
+  'Window/bookmark/history management',
+  'Automatic extension installation or store updates',
+].filter((item) => !exposedAutomation.some((name) => item.toLowerCase().includes(name.split(' ')[0].toLowerCase())));
+if (missingAutomation.length) warn('known gaps', missingAutomation.join('; '));
+
+const headlessStatus = liveE2e.includes('--headless=new') && captureReal.includes('--headless=new')
+  ? 'Headless launch is wired for the live e2e and real-site capture; the plugin still requires a launcher to start Chrome with the extension and bridge. There is no generic browser_launch MCP tool yet.'
+  : 'Headless launch is not fully wired.';
+check('headless status is accurate', headlessStatus.startsWith('Headless launch is wired'));
+
+const e2eUncovered = expectedTools.filter((name) => !e2eNames.includes(name));
+if (e2eUncovered.length) warn('not exercised by live e2e', e2eUncovered.join(', '));
+
+const tokenPrint = /console\.log\([^\n]*token|process\.stdout\.write\(`?\$\{loadOrCreatePairingToken/.test(`${await read('scripts/setup-bridge.mjs')}\n${await read('scripts/pair-bridge.mjs')}`);
+if (tokenPrint) warn('pairing token output', 'setup/pair print the local token by design for manual pasting. Keep terminal output private; never commit it. A masked or file-only flow would reduce accidental exposure.');
+
+const json = process.argv.includes('--json');
+const result = {
+  schema: 'hermes-browser-capability-check/1',
+  ok: hardFailures.length === 0,
+  tools: expectedTools.length,
+  e2eReferenced: e2eNames.length,
+  e2eUncovered,
+  hardFailures,
+  warnings,
+  checks: checks.map((entry) => ({ name: entry.name, ok: entry.ok, detail: entry.detail })),
+  headless: headlessStatus,
+  tabManagement: {
+    registered: tabTools,
+    background: ['pin', 'unpin', 'duplicate', 'move', 'close_many', 'group_color'].map((feature) => ({
+      feature,
+      present: background.toLowerCase().includes(feature === 'group_color' ? 'groupupdate.color' : feature),
+    })),
+  },
+  capture: {
+    harSizes: captureSource.includes('headersSize') && captureSource.includes('bodySize'),
+    sourceMaps: toolsSource.includes('include_source_maps') && toolsSource.includes('max_source_maps'),
+    bodies: toolsSource.includes('include_bodies') && toolsSource.includes('max_bodies'),
+  },
+  automation: {
+    batch: 'browser_batch (20 ordered steps, one tab)',
+    watcher: false,
+    workflow: false,
+    replay: false,
+    profiler: false,
+    interception: false,
+  },
+};
+
+if (json) {
+  console.log(JSON.stringify(result, null, 2));
+} else {
+  console.log('Hermes Browser capability check');
+  console.log('==============================');
+  console.log(`Tools: ${expectedTools.length} registered; ${e2eNames.length} referenced by the live e2e.`);
+  console.log(`Hard checks: ${checks.length - hardFailures.length}/${checks.length} passed.`);
+  for (const entry of checks) {
+    if (!entry.ok) console.log(`FAIL ${entry.name}${entry.detail ? ` — ${entry.detail}` : ''}`);
+  }
+  console.log('');
+  console.log('Browser control');
+  console.log('  Tabs: list/select/open/focus/close/group/ungroup; pin/unpin/duplicate/move/close-many; colored groups.');
+  console.log('  Pages: snapshot/find/evaluate/accessibility, click/hover/drag/fill/form/upload/select/check/type/press/scroll/wait/screenshot/dialog.');
+  console.log('  Evidence: network metadata/bodies, console, downloads metadata, bounded point-in-time capture.');
+  console.log('');
+  console.log('Headless / non-visual');
+  console.log(`  ${headlessStatus}`);
+  console.log('');
+  console.log('Automation / watcher / REA');
+  console.log('  browser_batch: up to 20 ordered actions on one tab; stops on failure.');
+  console.log('  No continuous watcher, scheduled workflow, action replay, profiler, or network interception is exposed.');
+  console.log('  Capture + REA: index/runner/report are integrated; capture is point-in-time, bounded, redacted by default, with opt-in bodies/source maps.');
+  console.log('');
+  console.log('Integration gaps / next steps');
+  console.log('  Missing high-value capabilities: generic headless launch tool, workflow/recorder/scheduler, runtime profiling, network interception/mocking, browser permissions/storage/device emulation, window/bookmark/history management, automatic extension installation/updates.');
+  console.log('');
+  console.log('Security');
+  console.log(`  Permissions used: ${['debugger', 'downloads', 'tabs', 'tabGroups', 'storage', 'alarms'].filter((permission) => background.includes(`chrome.${permission}.`)).join(', ')}.`);
+  if (unusedPermissions.length) console.log(`  Unused/possible: ${unusedPermissions.join(', ')}.`);
+  if (tokenPrint) console.log('  Pairing token is printed by setup/pair by design; keep terminal output private and never commit it.');
+  console.log('');
+  console.log(`Result: ${hardFailures.length === 0 ? 'PASS' : 'FAIL'} (${hardFailures.length} hard failure(s), ${warnings.length} warning(s)).`);
+  for (const warning of warnings) console.log(`WARN ${warning.name}: ${warning.detail}`);
+}
+
+if (hardFailures.length > 0) process.exitCode = 1;

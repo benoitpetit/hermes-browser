@@ -138,11 +138,49 @@ export function createBrowserTools(broker, options = {}) {
       inputSchema: { tab_id: z.number().int().positive() },
       handler: async ({ tab_id }) => broker.request('browser.tabs.close', { tab_id }),
     }],
-    ['browser_tabs_group', {
-      description: 'Groups open Chrome tabs, optionally naming the group.',
+    ['browser_tabs_pin', {
+      description: 'Pins a Chrome tab to its window.',
       annotations: browserAction,
-      inputSchema: { tab_ids: z.array(z.number().int().positive()).min(1).max(100), title: z.string().max(80).optional().default('Hermes task') },
-      handler: async ({ tab_ids, title = 'Hermes task' }) => broker.request('browser.tabs.group', { tab_ids, title }),
+      inputSchema: { tab_id: z.number().int().positive() },
+      handler: async ({ tab_id }) => broker.request('browser.tabs.pin', { tab_id }),
+    }],
+    ['browser_tabs_unpin', {
+      description: 'Unpins a Chrome tab.',
+      annotations: browserAction,
+      inputSchema: { tab_id: z.number().int().positive() },
+      handler: async ({ tab_id }) => broker.request('browser.tabs.unpin', { tab_id }),
+    }],
+    ['browser_tabs_duplicate', {
+      description: 'Duplicates a tab and attaches the copy for control.',
+      annotations: browserAction,
+      inputSchema: { tab_id: z.number().int().positive() },
+      handler: async ({ tab_id }) => broker.request('browser.tabs.duplicate', { tab_id }),
+    }],
+    ['browser_tabs_move', {
+      description: 'Moves a tab to another window and/or index; index -1 appends to the target window.',
+      annotations: browserAction,
+      inputSchema: {
+        tab_id: z.number().int().positive(),
+        window_id: z.number().int().positive().optional(),
+        index: z.number().int().min(-1).max(100000).optional(),
+      },
+      handler: async ({ tab_id, window_id, index }) => broker.request('browser.tabs.move', { tab_id, window_id, index }),
+    }],
+    ['browser_tabs_close_many', {
+      description: 'Closes up to 100 existing Chrome tabs.',
+      annotations: destructiveAction,
+      inputSchema: { tab_ids: z.array(z.number().int().positive()).min(1).max(100) },
+      handler: async ({ tab_ids }) => broker.request('browser.tabs.close_many', { tab_ids }),
+    }],
+    ['browser_tabs_group', {
+      description: 'Groups open Chrome tabs, optionally naming and coloring the group.',
+      annotations: browserAction,
+      inputSchema: {
+        tab_ids: z.array(z.number().int().positive()).min(1).max(100),
+        title: z.string().max(80).optional().default('Hermes task'),
+        color: z.enum(['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange']).optional(),
+      },
+      handler: async ({ tab_ids, title = 'Hermes task', color }) => broker.request('browser.tabs.group', { tab_ids, title, color }),
     }],
     ['browser_tabs_ungroup', {
       description: 'Removes tabs from their current Chrome groups.',
