@@ -147,6 +147,8 @@ The bundle is a point-in-time snapshot of retained browser data, not a replayabl
 
 Run `node scripts/capture-rea.mjs <capture-dir> --out rea-index.json` (or `npm run capture-rea -- <capture-dir> --out rea-index.json`) to validate the bundle and write a JSON index with hashes, sizes, script/source-map entries, network HAR, console, and DOM counts. The index does not analyze the app; use its paths with the REA JavaScript application and web network capture tools. Source maps and screenshots remain sensitive.
 
+To execute the REA pass, run `node scripts/capture-rea-run.mjs <capture-dir> --out-dir <rea-dir> --run` (or `npm run capture-rea-run -- ...`). It creates the index, runs `analyze-javascript-application` on `scripts/` and `inspect-web-network-capture` on `network.har`, and writes evidence plus `summary.json`; the default dry run only prints the plan. Set `REA_CLI` to override the pinned `npx -y rea-agents@6.7.0` command. Evidence can be large and may contain source, so keep it local and sensitive; use `--force` to replace a non-empty output directory.
+
 ## Security and privacy
 
 - The extension has broad access to regular web pages (`<all_urls>`) to provide agent-driven control across tabs. File URLs need a separate Chrome user grant.
