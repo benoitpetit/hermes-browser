@@ -229,6 +229,34 @@ test('polling watcher emits DOM/network/console events and writes JSONL', async 
   assert.match(log, /"kind":"console"/);
 });
 
+test('event-stream watcher receives bounded CDP events and stops cleanly', async () => {
+  const broker = fakeBroker();
+  const listeners = new Set();
+  broker.on = (event, listener) => { if (event === 'browser_event') listeners.add(listener); };
+  broker.off = (event, listener) => { if (event === 'browser_event') listeners.delete(listener); };
+  broker.request = async (method, params) => {
+    broker.calls.push({ method, params });
+    return { method, params };
+  };
+  const tools = createBrowserTools(broker);
+  const started = await tools.get('browser_watch_start').handler({ tab_id: 7, mode: 'events', max_events: 100 });
+  assert.equal(started.status, 'running');
+  assert.equal(started.mode, 'events');
+  for (const listener of listeners) {
+    listener({ tab_id: 7, method: 'Runtime.consoleAPICalled', event: { type: 'log', text: 'streamed log' } });
+    listener({ tab_id: 7, method: 'Network.requestWillBeSent', event: { requestId: 'req-1', url: '/api', method: 'GET' } });
+  }
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const events = await tools.get('browser_watch_events').handler({ watcher_id: started.watcher_id, limit: 100 });
+  assert.ok(events.events.some((event) => event.kind === 'console' && event.method === 'Runtime.consoleAPICalled'));
+  assert.ok(events.events.some((event) => event.kind === 'network' && event.method === 'Network.requestWillBeSent'));
+  const stopped = await tools.get('browser_watch_stop').handler({ watcher_id: started.watcher_id });
+  assert.equal(stopped.status, 'stopped');
+  assert.ok(broker.calls.some((call) => call.method === 'browser.watch.events_start'));
+  assert.ok(broker.calls.some((call) => call.method === 'browser.watch.events_stop'));
+  assert.equal(listeners.size, 0);
+});
+
 test('workflow runner stops, continues, and retries steps', async () => {
   let attempts = 0;
   const runner = createWorkflowRunner({

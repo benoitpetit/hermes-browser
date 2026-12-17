@@ -40569,6 +40569,10 @@ var BridgeBroker = class extends import_node_events.EventEmitter {
       return;
     }
     if (!message || typeof message !== "object") return;
+    if (message.type === "browser_event") {
+      this.emit("browser_event", message);
+      return;
+    }
     if (message.type === "attached_tabs" && Array.isArray(message.tabs)) {
       this.#attachedTabs = message.tabs.filter((tab) => Number.isInteger(tab?.id) && tab.id > 0).slice(0, 100).map((tab) => ({
         id: tab.id,
@@ -41522,6 +41526,12 @@ var digest = (value) => (0, import_node_crypto4.createHash)("sha256").update(JSO
 var rows = (value) => Array.isArray(value) ? value : Array.isArray(value?.rows) ? value.rows : [];
 var networkKey = (row) => String(row?.requestId ?? row?.id ?? row?.url ?? JSON.stringify(row)).slice(0, 240);
 var consoleKey = (row) => `${row?.timestamp ?? ""}:${row?.level ?? ""}:${String(row?.text ?? row?.message ?? "")}`;
+var eventKind = (method) => {
+  if (method === "Runtime.consoleAPICalled" || method === "Runtime.exceptionThrown") return "console";
+  if (String(method).startsWith("Network.")) return "network";
+  if (method === "Page.frameNavigated") return "dom";
+  return "cdp";
+};
 function createWatcherManager({ broker, now = () => Date.now(), outputRoot = process.cwd() } = {}) {
   if (!broker || typeof broker.request !== "function") throw new TypeError("A broker with request() is required.");
   const watchers = /* @__PURE__ */ new Map();
@@ -41532,6 +41542,7 @@ function createWatcherManager({ broker, now = () => Date.now(), outputRoot = pro
     return {
       watcher_id: watcher.id,
       status: watcher.running ? "running" : "stopped",
+      mode: watcher.mode,
       tab_id: watcher.tab_id,
       interval_ms: watcher.intervalMs,
       duration_ms: watcher.durationMs,
@@ -41674,6 +41685,8 @@ function createWatcherManager({ broker, now = () => Date.now(), outputRoot = pro
   async function start2(options = {}) {
     const tabId2 = options.tab_id;
     if (!Number.isInteger(tabId2) || tabId2 < 1) throw new Error("browser_watch_start requires a positive tab_id.");
+    const mode = options.mode ?? "polling";
+    if (mode !== "polling" && mode !== "events") throw new Error("mode must be polling or events.");
     const intervalMs = options.interval_ms ?? 1e3;
     if (!Number.isInteger(intervalMs) || intervalMs < 250 || intervalMs > 1e4) throw new Error("interval_ms must be between 250 and 10000.");
     const durationMs = options.duration_ms ?? 0;
@@ -41683,6 +41696,7 @@ function createWatcherManager({ broker, now = () => Date.now(), outputRoot = pro
     const outputDir = options.output_dir ? import_node_path4.default.resolve(outputRoot, options.output_dir) : null;
     const watcher = {
       id: `watch_${++sequence}`,
+      mode,
       tab_id: tabId2,
       intervalMs,
       durationMs,
@@ -41705,9 +41719,42 @@ function createWatcherManager({ broker, now = () => Date.now(), outputRoot = pro
       lastError: null,
       fileError: null,
       lastDomHash: null,
-      overflow: false
+      overflow: false,
+      listener: null,
+      timer: null
     };
     watchers.set(watcher.id, watcher);
+    if (mode === "events") {
+      if (typeof broker.on !== "function" || typeof broker.off !== "function") {
+        throw new Error("The bridge does not support CDP event streaming.");
+      }
+      await broker.request("browser.watch.events_start", { tab_id: tabId2 });
+      watcher.running = true;
+      watcher.listener = (message) => {
+        if (!watcher.running || message?.tab_id !== tabId2) return;
+        const kind = eventKind(message.method);
+        if (kind === "dom" && !watcher.includeDom) return;
+        if (kind === "network" && !watcher.includeNetwork) return;
+        if (kind === "console" && !watcher.includeConsole) return;
+        watcher.lastTick = now();
+        void emit(watcher, {
+          kind,
+          source: "cdp",
+          method: message.method,
+          event: message.event ?? {}
+        });
+      };
+      broker.on("browser_event", watcher.listener);
+      if (durationMs > 0) {
+        watcher.timer = setTimeout(() => {
+          watcher.running = false;
+          watcher.reason = "duration";
+          watcher.stoppedAt = now();
+        }, durationMs);
+        watcher.timer.unref?.();
+      }
+      return summary(watcher);
+    }
     void loop(watcher);
     return summary(watcher);
   }
@@ -41721,6 +41768,14 @@ function createWatcherManager({ broker, now = () => Date.now(), outputRoot = pro
     watcher.running = false;
     watcher.reason ??= "stopped";
     watcher.stoppedAt ??= now();
+    if (watcher.mode === "events") {
+      if (watcher.timer) clearTimeout(watcher.timer);
+      watcher.timer = null;
+      if (watcher.listener) broker.off("browser_event", watcher.listener);
+      watcher.listener = null;
+      await broker.request("browser.watch.events_stop", { tab_id: watcher.tab_id }).catch(() => {
+      });
+    }
     return summary(watcher);
   }
   function events(id, limit = 100) {
@@ -42229,10 +42284,11 @@ function createBrowserTools(broker, options = {}) {
       handler: async ({ tab_id, steps }) => broker.request("browser.batch", { tab_id, steps })
     }],
     ["browser_watch_start", {
-      description: "Starts a bounded polling watcher for one attached tab. It snapshots DOM/network/console state on an interval and can write watch.jsonl and screenshots to output_dir. This is polling, not a CDP event stream; page data may be sensitive.",
+      description: "Starts a bounded watcher for one attached tab: polling mode snapshots DOM/network/console on an interval; events mode subscribes to bounded CDP events from the extension. Both can write watch.jsonl and screenshots to output_dir; page data may be sensitive.",
       annotations: browserAction,
       inputSchema: {
         tab_id: external_exports.number().int().positive(),
+        mode: external_exports.enum(["polling", "events"]).optional().default("polling"),
         interval_ms: external_exports.number().int().min(250).max(1e4).optional().default(1e3),
         duration_ms: external_exports.number().int().min(0).max(864e5).optional().default(0),
         include_dom: external_exports.boolean().optional().default(true),
@@ -42245,19 +42301,19 @@ function createBrowserTools(broker, options = {}) {
       handler: async (args) => watchers.start(args)
     }],
     ["browser_watch_stop", {
-      description: "Stops a polling watcher and returns its final summary.",
+      description: "Stops a polling or event-stream watcher and returns its final summary.",
       annotations: browserAction,
       inputSchema: { watcher_id: external_exports.string().min(1).max(120) },
       handler: async ({ watcher_id }) => watchers.stop(watcher_id)
     }],
     ["browser_watch_events", {
-      description: "Returns recent events from a polling watcher. Events are bounded and may include page text, metadata, or screenshot paths.",
+      description: "Returns recent events from a polling or CDP event-stream watcher. Events are bounded and may include page text, metadata, or screenshot paths.",
       annotations: readOnly,
       inputSchema: { watcher_id: external_exports.string().min(1).max(120), limit: external_exports.number().int().min(1).max(1e3).optional().default(100) },
       handler: async ({ watcher_id, limit = 100 }) => watchers.events(watcher_id, limit)
     }],
     ["browser_watch_status", {
-      description: "Returns the running/stopped state and counters for a polling watcher.",
+      description: "Returns the running/stopped state, mode, and counters for a polling or event-stream watcher.",
       annotations: readOnly,
       inputSchema: { watcher_id: external_exports.string().min(1).max(120) },
       handler: async ({ watcher_id }) => watchers.status(watcher_id)

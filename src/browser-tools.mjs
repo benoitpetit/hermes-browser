@@ -464,10 +464,11 @@ export function createBrowserTools(broker, options = {}) {
       handler: async ({ tab_id, steps }) => broker.request('browser.batch', { tab_id, steps }),
     }],
     ['browser_watch_start', {
-      description: 'Starts a bounded polling watcher for one attached tab. It snapshots DOM/network/console state on an interval and can write watch.jsonl and screenshots to output_dir. This is polling, not a CDP event stream; page data may be sensitive.',
+      description: 'Starts a bounded watcher for one attached tab: polling mode snapshots DOM/network/console on an interval; events mode subscribes to bounded CDP events from the extension. Both can write watch.jsonl and screenshots to output_dir; page data may be sensitive.',
       annotations: browserAction,
       inputSchema: {
         tab_id: z.number().int().positive(),
+        mode: z.enum(['polling', 'events']).optional().default('polling'),
         interval_ms: z.number().int().min(250).max(10000).optional().default(1000),
         duration_ms: z.number().int().min(0).max(86400000).optional().default(0),
         include_dom: z.boolean().optional().default(true),
@@ -480,19 +481,19 @@ export function createBrowserTools(broker, options = {}) {
       handler: async (args) => watchers.start(args),
     }],
     ['browser_watch_stop', {
-      description: 'Stops a polling watcher and returns its final summary.',
+      description: 'Stops a polling or event-stream watcher and returns its final summary.',
       annotations: browserAction,
       inputSchema: { watcher_id: z.string().min(1).max(120) },
       handler: async ({ watcher_id }) => watchers.stop(watcher_id),
     }],
     ['browser_watch_events', {
-      description: 'Returns recent events from a polling watcher. Events are bounded and may include page text, metadata, or screenshot paths.',
+      description: 'Returns recent events from a polling or CDP event-stream watcher. Events are bounded and may include page text, metadata, or screenshot paths.',
       annotations: readOnly,
       inputSchema: { watcher_id: z.string().min(1).max(120), limit: z.number().int().min(1).max(1000).optional().default(100) },
       handler: async ({ watcher_id, limit = 100 }) => watchers.events(watcher_id, limit),
     }],
     ['browser_watch_status', {
-      description: 'Returns the running/stopped state and counters for a polling watcher.',
+      description: 'Returns the running/stopped state, mode, and counters for a polling or event-stream watcher.',
       annotations: readOnly,
       inputSchema: { watcher_id: z.string().min(1).max(120) },
       handler: async ({ watcher_id }) => watchers.status(watcher_id),

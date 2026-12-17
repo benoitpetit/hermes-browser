@@ -6,6 +6,12 @@ const digest = (value) => createHash('sha256').update(JSON.stringify(value ?? nu
 const rows = (value) => Array.isArray(value) ? value : Array.isArray(value?.rows) ? value.rows : [];
 const networkKey = (row) => String(row?.requestId ?? row?.id ?? row?.url ?? JSON.stringify(row)).slice(0, 240);
 const consoleKey = (row) => `${row?.timestamp ?? ''}:${row?.level ?? ''}:${String(row?.text ?? row?.message ?? '')}`;
+const eventKind = (method) => {
+  if (method === 'Runtime.consoleAPICalled' || method === 'Runtime.exceptionThrown') return 'console';
+  if (String(method).startsWith('Network.')) return 'network';
+  if (method === 'Page.frameNavigated') return 'dom';
+  return 'cdp';
+};
 
 export function createWatcherManager({ broker, now = () => Date.now(), outputRoot = process.cwd() } = {}) {
   if (!broker || typeof broker.request !== 'function') throw new TypeError('A broker with request() is required.');
@@ -18,6 +24,7 @@ export function createWatcherManager({ broker, now = () => Date.now(), outputRoo
     return {
       watcher_id: watcher.id,
       status: watcher.running ? 'running' : 'stopped',
+      mode: watcher.mode,
       tab_id: watcher.tab_id,
       interval_ms: watcher.intervalMs,
       duration_ms: watcher.durationMs,
@@ -168,6 +175,8 @@ export function createWatcherManager({ broker, now = () => Date.now(), outputRoo
   async function start(options = {}) {
     const tabId = options.tab_id;
     if (!Number.isInteger(tabId) || tabId < 1) throw new Error('browser_watch_start requires a positive tab_id.');
+    const mode = options.mode ?? 'polling';
+    if (mode !== 'polling' && mode !== 'events') throw new Error('mode must be polling or events.');
     const intervalMs = options.interval_ms ?? 1000;
     if (!Number.isInteger(intervalMs) || intervalMs < 250 || intervalMs > 10000) throw new Error('interval_ms must be between 250 and 10000.');
     const durationMs = options.duration_ms ?? 0;
@@ -178,6 +187,7 @@ export function createWatcherManager({ broker, now = () => Date.now(), outputRoo
 
     const watcher = {
       id: `watch_${++sequence}`,
+      mode,
       tab_id: tabId,
       intervalMs,
       durationMs,
@@ -201,8 +211,41 @@ export function createWatcherManager({ broker, now = () => Date.now(), outputRoo
       fileError: null,
       lastDomHash: null,
       overflow: false,
+      listener: null,
+      timer: null,
     };
     watchers.set(watcher.id, watcher);
+    if (mode === 'events') {
+      if (typeof broker.on !== 'function' || typeof broker.off !== 'function') {
+        throw new Error('The bridge does not support CDP event streaming.');
+      }
+      await broker.request('browser.watch.events_start', { tab_id: tabId });
+      watcher.running = true;
+      watcher.listener = (message) => {
+        if (!watcher.running || message?.tab_id !== tabId) return;
+        const kind = eventKind(message.method);
+        if (kind === 'dom' && !watcher.includeDom) return;
+        if (kind === 'network' && !watcher.includeNetwork) return;
+        if (kind === 'console' && !watcher.includeConsole) return;
+        watcher.lastTick = now();
+        void emit(watcher, {
+          kind,
+          source: 'cdp',
+          method: message.method,
+          event: message.event ?? {},
+        });
+      };
+      broker.on('browser_event', watcher.listener);
+      if (durationMs > 0) {
+        watcher.timer = setTimeout(() => {
+          watcher.running = false;
+          watcher.reason = 'duration';
+          watcher.stoppedAt = now();
+        }, durationMs);
+        watcher.timer.unref?.();
+      }
+      return summary(watcher);
+    }
     void loop(watcher);
     return summary(watcher);
   }
@@ -218,6 +261,13 @@ export function createWatcherManager({ broker, now = () => Date.now(), outputRoo
     watcher.running = false;
     watcher.reason ??= 'stopped';
     watcher.stoppedAt ??= now();
+    if (watcher.mode === 'events') {
+      if (watcher.timer) clearTimeout(watcher.timer);
+      watcher.timer = null;
+      if (watcher.listener) broker.off('browser_event', watcher.listener);
+      watcher.listener = null;
+      await broker.request('browser.watch.events_stop', { tab_id: watcher.tab_id }).catch(() => {});
+    }
     return summary(watcher);
   }
 

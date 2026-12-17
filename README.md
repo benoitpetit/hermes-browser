@@ -26,7 +26,7 @@ This documentation is end-user only.
 - Runs bounded page JavaScript, takes viewport/full-page/element screenshots, handles JavaScript dialogs, and uploads local files.
 - Inspects bounded console and network history, with sensitive URL parameters and headers redacted. Request/response bodies are opt-in, bounded, and redacted.
 - Captures bounded evidence bundles (network/console/DOM/frames/scripts/screenshots) with opt-in bodies/source maps, and indexes/runs/reports them for REA.
-- Polls bounded watchers for DOM/network/console/screenshots and runs bounded one-shot workflows; neither is a CDP event stream, scheduler, recorder, or replay engine.
+- Polls bounded watchers (with an optional bounded CDP event-stream mode) for DOM/network/console/screenshots and runs bounded one-shot workflows; neither is a scheduler, recorder, or replay engine.
 - Manages windows, bookmarks/folders, and browsing history; exports local PDFs; and lists/cancels/shows/clears downloads.
 - Controls browser permissions, device emulation, network conditions, and cookies through browser-level CDP where supported.
 
@@ -158,7 +158,7 @@ Tab organization includes pin/unpin, duplicate, move (window/index, `-1` appends
 
 ### Polling watcher
 
-`browser_watch_start` takes a tab, interval, optional duration, DOM/network/console flags, optional screenshots, optional `output_dir`, and a max event count. `browser_watch_stop`, `browser_watch_events`, and `browser_watch_status` control/read the watcher. With `output_dir`, events append to `watch.jsonl` and screenshots to `screenshots/`; without it, events live only in the running server process. The watcher polls; it is not a CDP event stream and does not detect every frame or WebSocket message. Page text/network metadata/screenshot paths may be sensitive; keep output local and treat it like any other capture.
+`browser_watch_start` takes a tab, optional mode (`polling` by default or `events` for bounded CDP events from the extension), interval, optional duration, DOM/network/console flags, optional screenshots, optional `output_dir`, and a max event count. `browser_watch_stop`, `browser_watch_events`, and `browser_watch_status` control/read the watcher. With `output_dir`, events append to `watch.jsonl` and screenshots to `screenshots/`; without it, events live only in the running server process. Polling may miss events between intervals; events mode is bounded and covers the selected CDP event set, not every frame or WebSocket message. Page text/network metadata/screenshot paths may be sensitive; keep output local and treat it like any other capture.
 
 ### Workflow
 
@@ -174,7 +174,7 @@ Tab organization includes pin/unpin, duplicate, move (window/index, `-1` appends
 
 `browser_pdf` uses `Page.printToPDF` and writes a local PDF to `output_dir` (default temp), returning path/bytes. `browser_downloads_cancel` cancels an active download, `browser_downloads_show` reveals it in the OS file manager, and `browser_downloads_clear` clears all download history (destructive; `all: true`). Download ids are exposed by `browser_downloads`.
 
-Current limits: capture is point-in-time, and the watcher is bounded polling, not a CDP event stream; `browser_workflow` is a manual one-shot runner, not a scheduler/recorder/replay; there is no runtime profiler/tracing or network interception/routing/mocking; service worker/storage quotas/caches and automatic extension installation/updates are not exposed. Saved tab groups and profiler/interception/install-auto-update features are not exposed. Permissions, device metrics/network conditions, cookies, windows, bookmarks, history, PDF export, download actions, and isolated Chrome launch are exposed; browser-level permission changes require `--remote-debugging-port=9222`, and cookie clearing is profile-wide.
+Current limits: capture is point-in-time; the watcher supports bounded polling or bounded CDP event-stream mode; `browser_workflow` is a manual one-shot runner, not a scheduler/recorder/replay; there is no runtime profiler/tracing or network interception/routing/mocking; service worker/storage quotas/caches and automatic extension installation/updates are not exposed. Saved tab groups and profiler/interception/install-auto-update features are not exposed. Permissions, device metrics/network conditions, cookies, windows, bookmarks, history, PDF export, download actions, and isolated Chrome launch are exposed; browser-level permission changes require `--remote-debugging-port=9222`, and cookie clearing is profile-wide.
 
 ## MCP tools
 
@@ -230,7 +230,7 @@ Current limits: capture is point-in-time, and the watcher is bounded polling, no
 | `browser_capture_case` | Capture a bounded, redacted evidence bundle (network/console/DOM/frames/scripts/screenshots) into a new directory; bodies/source maps opt-in. |
 | `browser_downloads` | Read download metadata without local file contents. |
 | `browser_batch` | Run up to 20 ordered page actions on one tab. |
-| `browser_watch_start` | Start a bounded polling watcher (DOM/network/console/screenshots) on one tab. |
+| `browser_watch_start` | Start a bounded watcher on one tab: polling mode (DOM/network/console/screenshots) or bounded CDP event-stream mode. |
 | `browser_watch_stop` | Stop a watcher and return its final summary. |
 | `browser_watch_events` | Read recent watcher events, including DOM changes, network metadata, console entries, and screenshot paths. |
 | `browser_watch_status` | Read watcher state, counters, elapsed time, and errors. |

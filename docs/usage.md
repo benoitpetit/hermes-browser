@@ -44,7 +44,7 @@ The plugin controls an existing Chrome instance and can launch an isolated headl
 
 ## Polling watcher and workflow
 
-- `browser_watch_start` takes a tab, interval (250–10000 ms), optional duration (0 = until stop), DOM/network/console flags, optional screenshots, optional `output_dir`, and a max event count. `browser_watch_stop`/`events`/`status` control/read it. With `output_dir`, events append to `watch.jsonl` and screenshots to `screenshots/`; without it, events live in the server process. The watcher polls; it is not a CDP event stream and may miss events between polls.
+- `browser_watch_start` takes a tab, optional mode (`polling` by default or `events` for bounded CDP events), interval (250–10000 ms), optional duration (0 = until stop), DOM/network/console flags, optional screenshots, optional `output_dir`, and a max event count. `browser_watch_stop`/`events`/`status` control/read it. With `output_dir`, events append to `watch.jsonl` and screenshots to `screenshots/`; without it, events live in the server process. Polling may miss events between polls; events mode is bounded to the selected CDP event set.
 - `browser_workflow` runs a bounded one-shot sequence of supported browser tools on one tab, with retries/continue-on-error/delay. It is not a scheduler, recorder, or replay engine, and it does not run in the background.
 
 ## Capture and REA
@@ -63,4 +63,4 @@ See [Capture and REA](capture-and-rea.md) for artifacts, limits, dry runs, and s
 
 ## Limits
 
-Capture is point-in-time; the watcher is bounded polling, not a CDP event stream; `browser_workflow` is a manual one-shot runner, not a scheduler/recorder/replay. There is no runtime profiler/tracing or network interception/routing/mocking; service worker/storage quotas/caches and automatic extension installation/updates are not exposed. Chrome internal/privileged pages, `chrome://` pages, the Web Store, and extension pages cannot be controlled. `file://` requires Chrome's **Allow access to file URLs** grant. These are intentional boundaries, not missing features to bypass.
+Capture is point-in-time; the watcher supports bounded polling or bounded CDP event-stream mode; `browser_workflow` is a manual one-shot runner, not a scheduler/recorder/replay. There is no runtime profiler/tracing or network interception/routing/mocking; service worker/storage quotas/caches and automatic extension installation/updates are not exposed. Chrome internal/privileged pages, `chrome://` pages, the Web Store, and extension pages cannot be controlled. `file://` requires Chrome's **Allow access to file URLs** grant. These are intentional boundaries, not missing features to bypass.

@@ -97,6 +97,10 @@ export class BridgeBroker extends EventEmitter {
       return;
     }
     if (!message || typeof message !== 'object') return;
+    if (message.type === 'browser_event') {
+      this.emit('browser_event', message);
+      return;
+    }
     if (message.type === 'attached_tabs' && Array.isArray(message.tabs)) {
       this.#attachedTabs = message.tabs
         .filter((tab) => Number.isInteger(tab?.id) && tab.id > 0)

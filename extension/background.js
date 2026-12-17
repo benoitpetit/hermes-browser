@@ -39,6 +39,7 @@ const MAX_CONTROLS = 500;
 const MAX_FRAME_DEPTH = 10;
 const attachedTabs = new Map();
 const requestLogs = new Map();
+const eventStreamTabs = new Set();
 const controlRefs = new Map();
 const isolatedContexts = new Map();
 const dialogState = new Map();
@@ -54,6 +55,43 @@ let lastOfflineWarning = 0;
 
 function send(message) {
   if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+}
+
+const STREAM_METHODS = new Set([
+  'Page.frameNavigated',
+  'Runtime.consoleAPICalled',
+  'Runtime.exceptionThrown',
+  'Network.requestWillBeSent',
+  'Network.responseReceived',
+  'Network.loadingFailed',
+]);
+
+function eventStreamPayload(method, params) {
+  if (method === 'Runtime.consoleAPICalled') {
+    return { type: String(params.type ?? 'log').slice(0, 40), text: (params.args ?? []).slice(0, 20).map(consoleArgument).join(' ').slice(0, 2000) };
+  }
+  if (method === 'Runtime.exceptionThrown') {
+    const details = params.exceptionDetails ?? {};
+    return { text: [details.text, details.exception?.description].filter(Boolean).join(': ').slice(0, 2000) };
+  }
+  if (method === 'Network.requestWillBeSent') {
+    return { requestId: String(params.requestId ?? '').slice(0, 200), url: redactUrl(String(params.request?.url ?? '')).slice(0, 2000), method: String(params.request?.method ?? 'GET').slice(0, 20), type: String(params.type ?? 'other').slice(0, 40) };
+  }
+  if (method === 'Network.responseReceived') {
+    return { requestId: String(params.requestId ?? '').slice(0, 200), url: redactUrl(String(params.response?.url ?? '')).slice(0, 2000), status: Number.isFinite(params.response?.status) ? params.response.status : null, mimeType: String(params.response?.mimeType ?? '').slice(0, 120) };
+  }
+  if (method === 'Network.loadingFailed') {
+    return { requestId: String(params.requestId ?? '').slice(0, 200), error: String(params.errorText ?? 'Network request failed.').slice(0, 500) };
+  }
+  if (method === 'Page.frameNavigated') {
+    return { url: redactUrl(String(params.frame?.url ?? '')).slice(0, 2000), frameId: params.frame?.id ? String(params.frame.id).slice(0, 120) : null };
+  }
+  return {};
+}
+
+function sendStreamEvent(tabId, method, params = {}) {
+  if (!eventStreamTabs.has(tabId) || !STREAM_METHODS.has(method)) return;
+  send({ type: 'browser_event', tab_id: tabId, method, at: Date.now(), event: eventStreamPayload(method, params) });
 }
 
 function safeStringify(value) {
@@ -248,6 +286,7 @@ function removeAttachedTab(tabId) {
   attachedTabs.delete(tabId);
   selectedTabId = reconcileSelectedTabId(selectedTabId, new Set(attachedTabs.keys()));
   requestLogs.delete(tabId);
+  eventStreamTabs.delete(tabId);
   controlRefs.delete(tabId);
   isolatedContexts.delete(tabId);
   dialogState.delete(tabId);
@@ -751,6 +790,17 @@ function appendConsole(tabId, level, text) {
 async function handleRequest(message) {
   const params = message.params && typeof message.params === 'object' ? message.params : {};
   const method = message.method;
+
+  if (method === 'browser.watch.events_start') {
+    const tabId = await resolveTabId(params.tab_id);
+    eventStreamTabs.add(tabId);
+    return { tab_id: tabId, mode: 'events', streaming: true };
+  }
+  if (method === 'browser.watch.events_stop') {
+    const tabId = await resolveTabId(params.tab_id);
+    eventStreamTabs.delete(tabId);
+    return { tab_id: tabId, mode: 'events', streaming: false };
+  }
 
   if (method === 'browser.tabs') {
     const tabs = await chrome.tabs.query({});
@@ -1387,6 +1437,7 @@ chrome.debugger.onEvent.addListener((source, method, params = {}) => {
   } else if (method === 'Network.loadingFailed') {
     recordTabRequest(tabId, params.requestId, { failure: params.errorText ?? 'Network request failed.' });
   }
+  sendStreamEvent(tabId, method, params);
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {

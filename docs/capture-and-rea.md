@@ -74,7 +74,7 @@ This starts a temporary Chrome profile/extension, captures a bundle, runs the RE
 
 ## Limits and safety
 
-- Capture is point-in-time; the watcher is bounded polling, not a CDP event stream.
+- Capture is point-in-time; the watcher supports bounded polling or bounded CDP event-stream mode.
 - Bodies/source maps are opt-in; source maps are not redacted because they can contain original source.
 - HAR is evidence, not a replayable archive; network data may be sensitive.
 - Keep bundles/REA evidence local; do not commit them.

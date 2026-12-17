@@ -887,6 +887,38 @@ async function main() {
   assert.match(watcherLog, /"kind":"console"/);
   console.log('PASS polling watcher observed DOM/network/console events and persisted watch.jsonl');
 
+  const eventDir = path.join(temp, 'event-watcher');
+  const eventWatcher = await callTool('browser_watch_start', {
+    tab_id: comprehensiveTabId,
+    mode: 'events',
+    duration_ms: 15000,
+    include_dom: true,
+    include_network: true,
+    include_console: true,
+    output_dir: eventDir,
+    max_events: 200,
+  });
+  assert.equal(eventWatcher.status, 'running');
+  assert.equal(eventWatcher.mode, 'events');
+  await callTool('browser_scroll_to', { ref: refForComprehensive('console-btn') });
+  await callTool('browser_click', { ref: refForComprehensive('console-btn') });
+  await callTool('browser_click', { ref: refForComprehensive('fetch-btn') });
+  const eventDeadline = Date.now() + 5000;
+  let eventRows = { events: [] };
+  while (Date.now() < eventDeadline) {
+    eventRows = await callTool('browser_watch_events', { watcher_id: eventWatcher.watcher_id, limit: 200 });
+    if (eventRows.events.some((event) => event.method === 'Runtime.consoleAPICalled')
+      && eventRows.events.some((event) => event.method === 'Network.requestWillBeSent')) break;
+    await sleep(100);
+  }
+  assert.ok(eventRows.events.some((event) => event.method === 'Runtime.consoleAPICalled'), 'CDP event stream missed console events.');
+  assert.ok(eventRows.events.some((event) => event.method === 'Network.requestWillBeSent'), 'CDP event stream missed network events.');
+  const eventStopped = await callTool('browser_watch_stop', { watcher_id: eventWatcher.watcher_id });
+  assert.equal(eventStopped.status, 'stopped');
+  const eventLog = await readFile(path.join(eventDir, 'watch.jsonl'), 'utf8');
+  assert.match(eventLog, /"source":"cdp"/);
+  console.log('PASS CDP event-stream watcher observed console/network events and persisted JSONL');
+
   const evalValue = async (script) => {
     const result = await callTool('browser_evaluate', { script });
     return result?.result ?? result;

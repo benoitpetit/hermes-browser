@@ -66,6 +66,7 @@ const skill = await read('skills/hermes-browser/SKILL.md');
 const manifest = await readJson('extension/manifest.json');
 const background = await read('extension/background.js');
 const toolsSource = await read('src/browser-tools.mjs');
+const watchSource = await read('src/watch.mjs');
 const captureSource = await read('src/capture-case.mjs');
 const liveE2e = await read('scripts/live-e2e.mjs');
 const captureReal = await read('scripts/capture-real-site.mjs');
@@ -120,12 +121,11 @@ check('extension has broad host access and debugger permission', manifest.permis
 
 const exposedAutomation = expectedTools.filter((name) => /batch|workflow|schedule|replay|record|profiler|trace|intercept|route|mock|watch/i.test(name));
 check('bounded batch, polling watcher, and sequential workflow are exposed', exposedAutomation.length === 6 && exposedAutomation.every((name) => ['browser_batch', 'browser_watch_start', 'browser_watch_stop', 'browser_watch_events', 'browser_watch_status', 'browser_workflow'].includes(name)));
-check('watcher is polling, not a CDP event stream', toolsSource.includes('browser_watch_start') && toolsSource.includes('polling') && toolsSource.includes('CDP event stream'));
+check('watcher supports polling and bounded CDP event-stream modes', toolsSource.includes('browser_watch_start') && toolsSource.includes("z.enum(['polling', 'events'])") && watchSource.includes('browser_event') && watchSource.includes('browser.watch.events_start'));
 check('batch is bounded to 20 ordered steps on one tab', toolsSource.includes("z.array(batchStep).min(1).max(20)") && toolsSource.includes("one tab"));
 check('workflow is a manual one-shot runner, not a scheduler/recorder/replay', toolsSource.includes('browser_workflow') && toolsSource.includes('not a scheduler, recorder, or replay engine'));
 
 const missingAutomation = [
-  'Continuous CDP event-stream capture',
   'Scheduled workflows',
   'Recording/replay of actions',
   'Runtime profiler/tracing',
@@ -216,7 +216,7 @@ if (json) {
   console.log('  Tabs: list/select/open/focus/close/group/ungroup; pin/unpin/duplicate/move/close-many; colored groups.');
   console.log('  Pages: snapshot/find/evaluate/accessibility, click/hover/drag/fill/form/upload/select/check/type/press/scroll/wait/screenshot/dialog.');
   console.log('  Evidence: network metadata/bodies, console, downloads metadata/cancel/clear, PDF export, bounded point-in-time capture, polling watcher.');
-  console.log('  Watcher: bounded polling for DOM/network/console/screenshots; not a CDP event stream.');
+  console.log('  Watcher: bounded polling or optional CDP event-stream mode for DOM/network/console events.');
   console.log('');
   console.log('Headless / non-visual');
   console.log(`  ${headlessStatus}`);

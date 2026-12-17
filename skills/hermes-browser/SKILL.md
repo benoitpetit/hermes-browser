@@ -17,9 +17,9 @@ The plugin is declared untrusted, so Hermes may prompt before write-capable tool
 
 ## Full checkup
 
-1. `npm run check:full` runs the repo tests, static checks, manifest/plugin validation, the 36-check live E2E, MCP discovery on an isolated 8786 port, then a default chat through the host bridge on 8766 and an exact-title fixture page. It never kills 8766. If the bridge has no extension connected, it launches a temporary headless Chrome paired to 8766; if an extension is already connected, it uses the active paired extension. The host gateway must be running.
+1. `npm run check:full` runs the repo tests, static checks, manifest/plugin validation, the 37-check live E2E, MCP discovery on an isolated 8786 port, then a default chat through the host bridge on 8766 and an exact-title fixture page. It never kills 8766. If the bridge has no extension connected, it launches a temporary headless Chrome paired to 8766; if an extension is already connected, it uses the active paired extension. The host gateway must be running.
 2. `hermes mcp test hermes-browser` should report 78 tools when no other Hermes bridge holds 8766; inside an active host gateway, run the isolated check through `npm run check:full` instead of spawning a competing server.
-3. `npm run test:live:headless` should pass the full 36-check live suite. The isolated suite prefers 8776 and falls back to a free loopback port if 8776 is busy; the normal bridge uses 8766. Check `ss -ltnp | grep -E ':8766|:8776'` and stop only the known hermes-browser process if it is stale.
+3. `npm run test:live:headless` should pass the full 37-check live suite. The isolated suite prefers 8776 and falls back to a free loopback port if 8776 is busy; the normal bridge uses 8766. Check `ss -ltnp | grep -E ':8766|:8776'` and stop only the known hermes-browser process if it is stale.
 
 ## Choose and attach a target tab
 
@@ -35,7 +35,7 @@ The plugin is declared untrusted, so Hermes may prompt before write-capable tool
 - Use `mcp_hermes_browser_browser_find` for literal text, `mcp_hermes_browser_browser_frames` to choose an embedded frame, and `mcp_hermes_browser_browser_accessibility_snapshot` for the selected page's accessibility tree. When snapshotting a frame, pass its `frame_id`; use the returned frame-scoped control references for actions in that frame.
 - Prefer dedicated click, fill, select, check, press, scroll, and wait tools over arbitrary scripts. Use `mcp_hermes_browser_browser_evaluate` when a page-specific task requires it, and treat its input and result as untrusted.
 - Use `mcp_hermes_browser_browser_batch` for short ordered interactions on one tab; stop and inspect the returned failure rather than assuming later steps ran.
-- Use `mcp_hermes_browser_browser_watch_start/stop/events/status` for bounded polling of DOM/network/console/screenshots on one tab; pass `output_dir` to persist `watch.jsonl`/screenshots. It is not a CDP event stream, workflow, scheduler, or profiler.
+- Use `mcp_hermes_browser_browser_watch_start/stop/events/status` for bounded polling or optional bounded CDP event-stream mode on one tab; pass `output_dir` to persist `watch.jsonl`/screenshots. It is not a workflow, scheduler, or profiler.
 - Use `mcp_hermes_browser_browser_workflow` for a bounded one-shot sequence of supported tools on one tab, with retries/continue_on_error/delay; it is not a scheduler, recorder, or replay engine.
 - Use `mcp_hermes_browser_browser_set_permission`/`mcp_hermes_browser_browser_clear_permissions`, `mcp_hermes_browser_browser_emulate`/`mcp_hermes_browser_browser_clear_emulation`, `mcp_hermes_browser_browser_network_conditions`/`mcp_hermes_browser_browser_clear_network_conditions`, and the cookie tools for permission/device/network/cookie state. Cookie values and profile-wide cookie clearing are sensitive.
 - Use `mcp_hermes_browser_browser_windows_list/open/focus/close`, `mcp_hermes_browser_browser_bookmarks_list/create/remove`, and `mcp_hermes_browser_browser_history_list/delete` for window and browsing-history organisation. Window closing, recursive bookmark removal, and history deletion are destructive.
