@@ -1012,7 +1012,7 @@ async function handleRequest(message) {
       return { tab_id: tabId, cleared: true };
     }
     case 'browser.console': {
-      const levelOrder = { debug: 0, info: 1, warn: 2, error: 3 };
+      const levelOrder = { debug: 0, log: 0, info: 1, warn: 2, error: 3 };
       const requestedLevel = levelOrder[params.level] ?? 0;
       const rows = (consoleLogs.get(tabId) ?? []).filter((row) => levelOrder[row.level] >= requestedLevel);
       return rows.slice(-Math.min(500, Math.max(1, Number(params.limit) || 100)));

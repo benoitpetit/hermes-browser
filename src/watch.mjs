@@ -1,0 +1,235 @@
+import { createHash } from 'node:crypto';
+import { appendFile, mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+const digest = (value) => createHash('sha256').update(JSON.stringify(value ?? null)).digest('hex').slice(0, 16);
+const rows = (value) => Array.isArray(value) ? value : Array.isArray(value?.rows) ? value.rows : [];
+const networkKey = (row) => String(row?.requestId ?? row?.id ?? row?.url ?? JSON.stringify(row)).slice(0, 240);
+const consoleKey = (row) => `${row?.timestamp ?? ''}:${row?.level ?? ''}:${String(row?.text ?? row?.message ?? '')}`;
+
+export function createWatcherManager({ broker, now = () => Date.now(), outputRoot = process.cwd() } = {}) {
+  if (!broker || typeof broker.request !== 'function') throw new TypeError('A broker with request() is required.');
+  const watchers = new Map();
+  let sequence = 0;
+
+  function summary(watcher) {
+    const startedAt = new Date(watcher.startedAt);
+    const endedAt = watcher.stoppedAt ? new Date(watcher.stoppedAt) : null;
+    return {
+      watcher_id: watcher.id,
+      status: watcher.running ? 'running' : 'stopped',
+      tab_id: watcher.tab_id,
+      interval_ms: watcher.intervalMs,
+      duration_ms: watcher.durationMs,
+      includes: {
+        dom: watcher.includeDom,
+        network: watcher.includeNetwork,
+        console: watcher.includeConsole,
+        screenshots: watcher.includeScreenshots,
+      },
+      output_dir: watcher.outputDir,
+      started_at: startedAt.toISOString(),
+      stopped_at: endedAt?.toISOString() ?? null,
+      elapsed_ms: Math.max(0, (endedAt ?? now()) - watcher.startedAt),
+      event_count: watcher.eventSeq,
+      reason: watcher.reason,
+      last_error: watcher.lastError,
+      file_error: watcher.fileError,
+      overflow: watcher.overflow,
+    };
+  }
+
+  async function emit(watcher, event) {
+    if (watcher.events.length >= watcher.maxEvents) {
+      watcher.running = false;
+      watcher.reason = 'max_events';
+      return false;
+    }
+    event.id = ++watcher.eventSeq;
+    event.watcher_id = watcher.id;
+    event.at = new Date(watcher.lastTick ?? now()).toISOString();
+    watcher.events.push(event);
+    if (watcher.outputDir) {
+      try {
+        await mkdir(path.join(watcher.outputDir, 'screenshots'), { recursive: true });
+        await appendFile(path.join(watcher.outputDir, 'watch.jsonl'), `${JSON.stringify(event)}\n`);
+      } catch (error) {
+        watcher.fileError = error.message;
+      }
+    }
+    return true;
+  }
+
+  async function poll(watcher) {
+    watcher.lastTick = now();
+    let errors = 0;
+
+    if (watcher.includeDom) {
+      try {
+        const snapshot = await broker.request('browser.snapshot', {
+          tab_id: watcher.tab_id,
+          full: false,
+          max_chars: 20000,
+        });
+        const hash = digest(snapshot);
+        if (hash !== watcher.lastDomHash) {
+          watcher.lastDomHash = hash;
+          const text = String(snapshot?.text ?? snapshot?.document?.text ?? '').slice(0, 2000);
+          if (!(await emit(watcher, {
+            kind: 'dom',
+            url: snapshot?.url ?? null,
+            title: snapshot?.title ?? null,
+            hash,
+            text_preview: text,
+          }))) return;
+        }
+      } catch (error) {
+        watcher.lastError = error.message;
+        errors += 1;
+      }
+    }
+
+    if (watcher.includeNetwork) {
+      try {
+        const list = rows(await broker.request('browser.network.list', { tab_id: watcher.tab_id, limit: 500 }));
+        for (const row of list) {
+          const key = networkKey(row);
+          if (watcher.seenNetwork.has(key)) continue;
+          watcher.seenNetwork.add(key);
+          if (!(await emit(watcher, { kind: 'network', request: row }))) return;
+        }
+      } catch (error) {
+        watcher.lastError = error.message;
+        errors += 1;
+      }
+    }
+
+    if (watcher.includeConsole) {
+      try {
+        const list = rows(await broker.request('browser.console', { tab_id: watcher.tab_id, level: 'debug', limit: 500 }));
+        for (const row of list) {
+          const key = consoleKey(row);
+          if (watcher.seenConsole.has(key)) continue;
+          watcher.seenConsole.add(key);
+          if (!(await emit(watcher, { kind: 'console', entry: row }))) return;
+        }
+      } catch (error) {
+        watcher.lastError = error.message;
+        errors += 1;
+      }
+    }
+
+    if (watcher.includeScreenshots && watcher.outputDir) {
+      try {
+        const shot = await broker.request('browser.screenshot', { tab_id: watcher.tab_id, full_page: false });
+        if (shot?.data) {
+          const file = `screenshots/${watcher.id}-${watcher.eventSeq + 1}.png`;
+          await mkdir(path.join(watcher.outputDir, 'screenshots'), { recursive: true });
+          await writeFile(path.join(watcher.outputDir, file), Buffer.from(shot.data, 'base64'));
+          if (!(await emit(watcher, { kind: 'screenshot', path: file, mimeType: shot.mimeType ?? 'image/png' }))) return;
+        }
+      } catch (error) {
+        watcher.lastError = error.message;
+        errors += 1;
+      }
+    }
+
+    watcher.errors = errors;
+    if (errors >= 5) {
+      watcher.running = false;
+      watcher.reason = 'errors';
+    }
+  }
+
+  async function loop(watcher) {
+    watcher.running = true;
+    while (watcher.running) {
+      if (watcher.deadline && now() >= watcher.deadline) {
+        watcher.running = false;
+        watcher.reason = 'duration';
+        break;
+      }
+      try {
+        await poll(watcher);
+      } catch (error) {
+        watcher.lastError = error.message;
+        watcher.errors += 1;
+        if (watcher.errors >= 5) {
+          watcher.running = false;
+          watcher.reason = 'errors';
+        }
+      }
+      if (!watcher.running) break;
+      await new Promise((resolve) => setTimeout(resolve, watcher.intervalMs));
+    }
+    watcher.stoppedAt = now();
+  }
+
+  async function start(options = {}) {
+    const tabId = options.tab_id;
+    if (!Number.isInteger(tabId) || tabId < 1) throw new Error('browser_watch_start requires a positive tab_id.');
+    const intervalMs = options.interval_ms ?? 1000;
+    if (!Number.isInteger(intervalMs) || intervalMs < 250 || intervalMs > 10000) throw new Error('interval_ms must be between 250 and 10000.');
+    const durationMs = options.duration_ms ?? 0;
+    if (!Number.isInteger(durationMs) || durationMs < 0 || durationMs > 86400000) throw new Error('duration_ms must be between 0 and 86400000 (0 means until stopped).');
+    const maxEvents = options.max_events ?? 1000;
+    if (!Number.isInteger(maxEvents) || maxEvents < 10 || maxEvents > 10000) throw new Error('max_events must be between 10 and 10000.');
+    const outputDir = options.output_dir ? path.resolve(outputRoot, options.output_dir) : null;
+
+    const watcher = {
+      id: `watch_${++sequence}`,
+      tab_id: tabId,
+      intervalMs,
+      durationMs,
+      deadline: durationMs > 0 ? now() + durationMs : 0,
+      includeDom: options.include_dom ?? true,
+      includeNetwork: options.include_network ?? true,
+      includeConsole: options.include_console ?? true,
+      includeScreenshots: options.include_screenshots ?? false,
+      outputDir,
+      maxEvents,
+      events: [],
+      seenNetwork: new Set(),
+      seenConsole: new Set(),
+      eventSeq: 0,
+      running: false,
+      errors: 0,
+      startedAt: now(),
+      stoppedAt: null,
+      reason: null,
+      lastError: null,
+      fileError: null,
+      lastDomHash: null,
+      overflow: false,
+    };
+    watchers.set(watcher.id, watcher);
+    void loop(watcher);
+    return summary(watcher);
+  }
+
+  function get(id) {
+    const watcher = watchers.get(String(id));
+    if (!watcher) throw new Error(`Unknown watcher_id: ${id}`);
+    return watcher;
+  }
+
+  async function stop(id) {
+    const watcher = get(id);
+    watcher.running = false;
+    watcher.reason ??= 'stopped';
+    watcher.stoppedAt ??= now();
+    return summary(watcher);
+  }
+
+  function events(id, limit = 100) {
+    const watcher = get(id);
+    const count = Number.isInteger(limit) ? Math.min(watcher.events.length, Math.max(1, limit)) : Math.min(watcher.events.length, 100);
+    return { watcher_id: watcher.id, count: watcher.events.length, events: watcher.events.slice(-count) };
+  }
+
+  function status(id) {
+    return summary(get(id));
+  }
+
+  return { start, stop, events, status, list: () => [...watchers.values()].map(summary) };
+}

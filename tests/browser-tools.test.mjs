@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { z } from 'zod';
 
 import { createBrowserTools } from '../src/browser-tools.mjs';
@@ -16,7 +18,7 @@ function fakeBroker(status = { connected: false, attachedTabs: [] }) {
   };
 }
 
-test('Hermes exposes 49 browser-control tools covering OpenCode’s core workflows', () => {
+test('Hermes exposes 53 browser-control tools covering OpenCode’s core workflows', () => {
   const tools = createBrowserTools(fakeBroker());
   assert.deepEqual([...tools.keys()], [
     'browser_status', 'browser_setup', 'browser_pair', 'browser_tabs', 'browser_select_tab', 'browser_activate_tab',
@@ -27,15 +29,16 @@ test('Hermes exposes 49 browser-control tools covering OpenCode’s core workflo
     'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_fill_form', 'browser_upload', 'browser_select', 'browser_check',
     'browser_type', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_screenshot', 'browser_dialog',
     'browser_requests', 'browser_network_list', 'browser_network_get', 'browser_clear_requests', 'browser_console', 'browser_capture_case', 'browser_downloads', 'browser_batch',
+    'browser_watch_start', 'browser_watch_stop', 'browser_watch_events', 'browser_watch_status',
   ]);
 });
 
 test('read-only tools are marked for Hermes approval and actions are writes', () => {
   const tools = createBrowserTools(fakeBroker());
-  for (const name of ['browser_status', 'browser_tabs', 'browser_snapshot', 'browser_frames', 'browser_find', 'browser_accessibility_snapshot', 'browser_screenshot', 'browser_requests', 'browser_network_list', 'browser_console', 'browser_downloads']) {
+  for (const name of ['browser_status', 'browser_tabs', 'browser_snapshot', 'browser_frames', 'browser_find', 'browser_accessibility_snapshot', 'browser_screenshot', 'browser_requests', 'browser_network_list', 'browser_console', 'browser_downloads', 'browser_watch_events', 'browser_watch_status']) {
     assert.equal(tools.get(name).annotations.readOnlyHint, true);
   }
-  for (const name of ['browser_select_tab', 'browser_activate_tab', 'browser_tabs_open', 'browser_tabs_focus', 'browser_tabs_close', 'browser_tabs_pin', 'browser_tabs_unpin', 'browser_tabs_duplicate', 'browser_tabs_move', 'browser_tabs_close_many', 'browser_tabs_group', 'browser_tabs_ungroup', 'browser_navigate', 'browser_back', 'browser_forward', 'browser_reload', 'browser_stop', 'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_fill_form', 'browser_upload', 'browser_select', 'browser_check', 'browser_type', 'browser_evaluate', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_dialog', 'browser_clear_requests', 'browser_capture_case', 'browser_batch']) {
+  for (const name of ['browser_select_tab', 'browser_activate_tab', 'browser_tabs_open', 'browser_tabs_focus', 'browser_tabs_close', 'browser_tabs_pin', 'browser_tabs_unpin', 'browser_tabs_duplicate', 'browser_tabs_move', 'browser_tabs_close_many', 'browser_tabs_group', 'browser_tabs_ungroup', 'browser_navigate', 'browser_back', 'browser_forward', 'browser_reload', 'browser_stop', 'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_fill_form', 'browser_upload', 'browser_select', 'browser_check', 'browser_type', 'browser_evaluate', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_dialog', 'browser_clear_requests', 'browser_capture_case', 'browser_batch', 'browser_watch_start', 'browser_watch_stop']) {
     assert.equal(tools.get(name).annotations.readOnlyHint, false);
   }
 });
@@ -136,6 +139,60 @@ test('tab organization tools forward pin, duplicate, move, close-many, and group
     { method: 'browser.tabs.close_many', params: { tab_ids: [7, 8] } },
     { method: 'browser.tabs.group', params: { tab_ids: [7, 8], title: 'Organize', color: 'blue' } },
   ]);
+});
+
+test('polling watcher emits DOM/network/console events and writes JSONL', async (t) => {
+  const broker = fakeBroker();
+  let snapshots = 0;
+  let networks = 0;
+  let consoles = 0;
+  broker.request = async (method) => {
+    if (method === 'browser.snapshot') {
+      snapshots += 1;
+      return { url: 'https://example.test/', title: 'Watch', text: `dom-${snapshots}` };
+    }
+    if (method === 'browser.network.list') {
+      networks += 1;
+      return [{ requestId: `r-${networks}`, url: '/api', method: 'GET', status: 200 }];
+    }
+    if (method === 'browser.console') {
+      consoles += 1;
+      return [{ timestamp: consoles, level: 'log', text: `log-${consoles}` }];
+    }
+    return { method };
+  };
+  const tools = createBrowserTools(broker);
+  const directory = await mkdtemp(path.join(tmpdir(), 'hermes-watch-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+
+  const started = await tools.get('browser_watch_start').handler({
+    tab_id: 7,
+    interval_ms: 250,
+    duration_ms: 2000,
+    output_dir: directory,
+    max_events: 100,
+  });
+  assert.equal(started.status, 'running');
+
+  const deadline = Date.now() + 2000;
+  let events = { events: [] };
+  while (Date.now() < deadline) {
+    events = await tools.get('browser_watch_events').handler({ watcher_id: started.watcher_id, limit: 100 });
+    if (events.events.some((event) => event.kind === 'dom')
+      && events.events.some((event) => event.kind === 'network')
+      && events.events.some((event) => event.kind === 'console')) break;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.ok(events.events.some((event) => event.kind === 'dom'), 'watcher did not emit a DOM event.');
+  assert.ok(events.events.some((event) => event.kind === 'network'), 'watcher did not emit a network event.');
+  assert.ok(events.events.some((event) => event.kind === 'console'), 'watcher did not emit a console event.');
+
+  const stopped = await tools.get('browser_watch_stop').handler({ watcher_id: started.watcher_id });
+  assert.equal(stopped.status, 'stopped');
+  const log = await readFile(path.join(directory, 'watch.jsonl'), 'utf8');
+  assert.match(log, /"kind":"dom"/);
+  assert.match(log, /"kind":"network"/);
+  assert.match(log, /"kind":"console"/);
 });
 
 test('navigation tool rejects privileged schemes and forwards normalized web URLs', async () => {

@@ -13,6 +13,7 @@ import {
   DEFAULT_EXTENSION_ID,
 } from './setup-status.mjs';
 import { captureCase } from './capture-case.mjs';
+import { createWatcherManager } from './watch.mjs';
 
 const tabId = z.number().int().positive().optional().describe('ID of an open Chrome tab. Omit only when a tab is selected.');
 const base = { tab_id: tabId };
@@ -67,6 +68,7 @@ export function createBrowserTools(broker, options = {}) {
   const tokenPath = () => settings.tokenPath ?? resolvePairingTokenPath({ env: settings.env, homeDirectory: settings.homeDirectory });
   const isTokenConfigured = () => settings.tokenConfigured ?? isPairingTokenConfigured({ env: settings.env, homeDirectory: settings.homeDirectory });
   const loadToken = () => settings.loadToken?.() ?? loadOrCreatePairingToken({ env: settings.env, homeDirectory: settings.homeDirectory });
+  const watchers = createWatcherManager({ broker });
   const detectExtension = (args) => settings.detectExtension?.(args)
     ?? detectLocalExtensionInstall({ ...args, roots: settings.roots, homeDirectory: settings.homeDirectory });
 
@@ -430,6 +432,40 @@ export function createBrowserTools(broker, options = {}) {
       annotations: destructiveAction,
       inputSchema: { ...base, steps: z.array(batchStep).min(1).max(20) },
       handler: async ({ tab_id, steps }) => broker.request('browser.batch', { tab_id, steps }),
+    }],
+    ['browser_watch_start', {
+      description: 'Starts a bounded polling watcher for one attached tab. It snapshots DOM/network/console state on an interval and can write watch.jsonl and screenshots to output_dir. This is polling, not a CDP event stream; page data may be sensitive.',
+      annotations: browserAction,
+      inputSchema: {
+        tab_id: z.number().int().positive(),
+        interval_ms: z.number().int().min(250).max(10000).optional().default(1000),
+        duration_ms: z.number().int().min(0).max(86400000).optional().default(0),
+        include_dom: z.boolean().optional().default(true),
+        include_network: z.boolean().optional().default(true),
+        include_console: z.boolean().optional().default(true),
+        include_screenshots: z.boolean().optional().default(false),
+        output_dir: z.string().min(1).max(4000).optional(),
+        max_events: z.number().int().min(10).max(10000).optional().default(1000),
+      },
+      handler: async (args) => watchers.start(args),
+    }],
+    ['browser_watch_stop', {
+      description: 'Stops a polling watcher and returns its final summary.',
+      annotations: browserAction,
+      inputSchema: { watcher_id: z.string().min(1).max(120) },
+      handler: async ({ watcher_id }) => watchers.stop(watcher_id),
+    }],
+    ['browser_watch_events', {
+      description: 'Returns recent events from a polling watcher. Events are bounded and may include page text, metadata, or screenshot paths.',
+      annotations: readOnly,
+      inputSchema: { watcher_id: z.string().min(1).max(120), limit: z.number().int().min(1).max(1000).optional().default(100) },
+      handler: async ({ watcher_id, limit = 100 }) => watchers.events(watcher_id, limit),
+    }],
+    ['browser_watch_status', {
+      description: 'Returns the running/stopped state and counters for a polling watcher.',
+      annotations: readOnly,
+      inputSchema: { watcher_id: z.string().min(1).max(120) },
+      handler: async ({ watcher_id }) => watchers.status(watcher_id),
     }],
   ]);
 }

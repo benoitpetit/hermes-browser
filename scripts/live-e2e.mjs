@@ -579,6 +579,33 @@ async function clickReconnect(cdp, timeoutMs = 10000) {
   return false;
 }
 
+async function submitPairing(cdp, token) {
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    await evaluateWithRetry(
+      cdp,
+      `(() => {
+        const input = document.getElementById('token');
+        const form = document.getElementById('pairing-form');
+        if (!input || !form) return 'not-ready';
+        input.value = ${JSON.stringify(token)};
+        form.requestSubmit();
+        return true;
+      })()`,
+      5,
+    );
+    await sleep(500);
+    const state = await readOptionsState(cdp);
+    if (/connected/i.test(state.bridge)) return true;
+    if (state.reconnectDisabled === false) {
+      await clickReconnect(cdp, 5000);
+      await sleep(500);
+      if (/connected/i.test((await readOptionsState(cdp)).bridge)) return true;
+    }
+  }
+  return false;
+}
+
 async function waitForConnected(cdp) {
   const deadline = Date.now() + 30000;
   let lastSetup;
@@ -633,18 +660,7 @@ async function main() {
   // options.js uses top-level await; wait until its listeners are attached.
   await sleep(1500);
 
-  await evaluateWithRetry(
-    cdp,
-    `(() => {
-      const input = document.getElementById('token');
-      const form = document.getElementById('pairing-form');
-      input.value = ${JSON.stringify(token)};
-      form.requestSubmit();
-      return 'submitted';
-    })()`,
-  );
-  await clickReconnect(cdp, 10000);
-
+  assert.ok(await submitPairing(cdp, token), 'Pairing did not complete. Options page: ' + JSON.stringify(await readOptionsState(cdp).catch(() => null)));
   const setup = await waitForConnected(cdp);
   assert.equal(setup.pairing?.tokenConfigured, true, 'The bridge did not report a configured token.');
 
@@ -759,6 +775,13 @@ async function main() {
       console.log('PASS browser_upload set two local files on the input');
 
   await callTool('browser_navigate', { url: `http://127.0.0.1:${sitePort}/comprehensive.html` });
+  let comprehensiveTab = tabList(await callTool('browser_tabs', {})).find((tab) => String(tab.url ?? '').includes('/comprehensive.html'));
+  if (!comprehensiveTab) {
+    await callTool('browser_navigate', { url: `http://127.0.0.1:${sitePort}/comprehensive.html` });
+    await sleep(500);
+    comprehensiveTab = findTab(await callTool('browser_tabs', {}), (tab) => String(tab.url ?? '').includes('/comprehensive.html'));
+  }
+  await callTool('browser_select_tab', { tab_id: comprehensiveTab.id });
   const comprehensiveSnapshot = await callTool('browser_snapshot', {});
   const comprehensiveElements = comprehensiveSnapshot.elements ?? [];
   const comprehensiveLabels = {
@@ -807,6 +830,47 @@ async function main() {
     const elements = snapshot.elements ?? [];
     return { snapshot, elements, ref: (id) => refForIn(elements, id) };
   };
+  const comprehensiveTabId = comprehensiveTab.id;
+  const watcherDir = path.join(temp, 'watcher');
+  const watcher = await callTool('browser_watch_start', {
+    tab_id: comprehensiveTabId,
+    interval_ms: 250,
+    duration_ms: 15000,
+    include_dom: true,
+    include_network: true,
+    include_console: true,
+    output_dir: watcherDir,
+    max_events: 200,
+  });
+  assert.equal(watcher.status, 'running', `Watcher did not start: ${JSON.stringify(watcher)}`);
+  await callTool('browser_scroll_to', { ref: refForComprehensive('console-btn') });
+  await callTool('browser_click', { ref: refForComprehensive('console-btn') });
+  await callTool('browser_click', { ref: refForComprehensive('fetch-btn') });
+  await callTool('browser_click', { ref: refForComprehensive('click-btn') });
+  const watcherDeadline = Date.now() + 8000;
+  let watcherEvents = { events: [] };
+  while (Date.now() < watcherDeadline) {
+    watcherEvents = await callTool('browser_watch_events', { watcher_id: watcher.watcher_id, limit: 200 });
+    if (watcherEvents.events.some((event) => event.kind === 'dom')
+      && watcherEvents.events.some((event) => event.kind === 'network')
+      && watcherEvents.events.some((event) => event.kind === 'console')) break;
+    await sleep(100);
+  }
+  assert.ok(watcherEvents.events.some((event) => event.kind === 'dom'), 'Watcher did not observe a DOM change.');
+  assert.ok(watcherEvents.events.some((event) => event.kind === 'network'), 'Watcher did not observe network metadata.');
+  assert.ok(watcherEvents.events.some((event) => event.kind === 'console'), 'Watcher did not observe a console entry.');
+  const watcherStopped = await callTool('browser_watch_stop', { watcher_id: watcher.watcher_id });
+  assert.equal(watcherStopped.status, 'stopped');
+  const watcherStatusAfterStop = await callTool('browser_watch_status', { watcher_id: watcher.watcher_id });
+  assert.equal(watcherStatusAfterStop.status, 'stopped');
+  assert.equal(watcherStatusAfterStop.event_count, watcherEvents.events.length);
+  console.log('PASS polling watcher status reports stopped');
+  const watcherLog = await readFile(path.join(watcherDir, 'watch.jsonl'), 'utf8');
+  assert.match(watcherLog, /"kind":"dom"/);
+  assert.match(watcherLog, /"kind":"network"/);
+  assert.match(watcherLog, /"kind":"console"/);
+  console.log('PASS polling watcher observed DOM/network/console events and persisted watch.jsonl');
+
   const evalValue = async (script) => {
     const result = await callTool('browser_evaluate', { script });
     return result?.result ?? result;
@@ -1058,9 +1122,9 @@ async function main() {
   console.log('PASS browser_tabs_pin/unpin/duplicate/move/close_many and colored groups organized live tabs');
 
   const statusBeforeBatch = await callTool('browser_status', {});
-  const comprehensiveTab = (statusBeforeBatch.attachedTabs ?? []).find((tab) => String(tab.url ?? '').includes('/comprehensive.html'));
-  assert.ok(comprehensiveTab, `No comprehensive tab available for the batch: ${JSON.stringify(statusBeforeBatch).slice(0, 2000)}`);
-  await callTool('browser_select_tab', { tab_id: comprehensiveTab.id });
+  const comprehensiveBatchTab = (statusBeforeBatch.attachedTabs ?? []).find((tab) => String(tab.url ?? '').includes('/comprehensive.html'));
+  assert.ok(comprehensiveBatchTab, `No comprehensive tab available for the batch: ${JSON.stringify(statusBeforeBatch).slice(0, 2000)}`);
+  await callTool('browser_select_tab', { tab_id: comprehensiveBatchTab.id });
   const batchRefs = await refreshRefs();
   const batch = await callTool('browser_batch', {
     steps: [

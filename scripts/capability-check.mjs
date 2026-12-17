@@ -14,6 +14,7 @@ const expectedTools = [
   'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_fill_form', 'browser_upload', 'browser_select', 'browser_check',
   'browser_type', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_screenshot', 'browser_dialog',
   'browser_requests', 'browser_network_list', 'browser_network_get', 'browser_clear_requests', 'browser_console', 'browser_capture_case', 'browser_downloads', 'browser_batch',
+  'browser_watch_start', 'browser_watch_stop', 'browser_watch_events', 'browser_watch_status',
 ];
 
 const hardFailures = [];
@@ -45,7 +46,7 @@ const tools = createBrowserTools(broker, {
   detectExtension: () => ({ detected: false, profiles: [], rootsScanned: 0, note: 'not checked' }),
 });
 
-check('tool registry exposes the expected 49 tools', tools.size === expectedTools.length, `found ${tools.size}`);
+check('tool registry exposes the expected 53 tools', tools.size === expectedTools.length, `found ${tools.size}`);
 check('tool names are exact and ordered', JSON.stringify([...tools.keys()]) === JSON.stringify(expectedTools));
 
 for (const name of expectedTools) {
@@ -102,12 +103,13 @@ if (unusedPermissions.length) {
 check('extension has broad host access and debugger permission', manifest.permissions?.includes('debugger') && manifest.host_permissions?.includes('<all_urls>'));
 
 const exposedAutomation = expectedTools.filter((name) => /batch|workflow|schedule|replay|record|profiler|trace|intercept|route|mock|watch/i.test(name));
-check('only bounded batch automation is exposed; no workflow/watcher/profiler/interception tool', exposedAutomation.length === 1 && exposedAutomation[0] === 'browser_batch');
-check('no continuous watcher/workflow surface in tools', !expectedTools.some((name) => /watch|workflow|schedule|replay|record|profiler|trace|intercept/i.test(name)));
+check('bounded batch and polling watcher are exposed; no workflow/replay/profiler/interception tool', exposedAutomation.length === 5 && exposedAutomation.every((name) => ['browser_batch', 'browser_watch_start', 'browser_watch_stop', 'browser_watch_events', 'browser_watch_status'].includes(name)));
+check('watcher is polling, not a CDP event stream', toolsSource.includes('browser_watch_start') && toolsSource.includes('polling') && toolsSource.includes('CDP event stream'));
 check('batch is bounded to 20 ordered steps on one tab', toolsSource.includes("z.array(batchStep).min(1).max(20)") && toolsSource.includes("one tab"));
+check('no scheduled workflow/replay/profiler/interception tool', !expectedTools.some((name) => /workflow|schedule|replay|record|profiler|trace|intercept|route|mock/i.test(name)));
 
 const missingAutomation = [
-  'Continuous capture/watcher',
+  'Continuous CDP event-stream capture',
   'Scheduled workflows',
   'Recording/replay of actions',
   'Runtime profiler/tracing',
@@ -155,7 +157,7 @@ const result = {
   },
   automation: {
     batch: 'browser_batch (20 ordered steps, one tab)',
-    watcher: false,
+    watcher: true,
     workflow: false,
     replay: false,
     profiler: false,
@@ -177,14 +179,16 @@ if (json) {
   console.log('Browser control');
   console.log('  Tabs: list/select/open/focus/close/group/ungroup; pin/unpin/duplicate/move/close-many; colored groups.');
   console.log('  Pages: snapshot/find/evaluate/accessibility, click/hover/drag/fill/form/upload/select/check/type/press/scroll/wait/screenshot/dialog.');
-  console.log('  Evidence: network metadata/bodies, console, downloads metadata, bounded point-in-time capture.');
+  console.log('  Evidence: network metadata/bodies, console, downloads metadata, bounded point-in-time capture, polling watcher.');
+  console.log('  Watcher: bounded polling for DOM/network/console/screenshots; not a CDP event stream.');
   console.log('');
   console.log('Headless / non-visual');
   console.log(`  ${headlessStatus}`);
   console.log('');
   console.log('Automation / watcher / REA');
   console.log('  browser_batch: up to 20 ordered actions on one tab; stops on failure.');
-  console.log('  No continuous watcher, scheduled workflow, action replay, profiler, or network interception is exposed.');
+  console.log('  browser_watch_start/stop/events/status: bounded polling watcher for DOM/network/console/screenshots; not an event stream.');
+  console.log('  No scheduled workflow, action replay, profiler, or network interception is exposed.');
   console.log('  Capture + REA: index/runner/report are integrated; capture is point-in-time, bounded, redacted by default, with opt-in bodies/source maps.');
   console.log('');
   console.log('Integration gaps / next steps');

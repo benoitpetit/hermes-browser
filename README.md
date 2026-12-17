@@ -88,7 +88,11 @@ The plugin controls an existing Chrome instance; it does not install or launch C
 
 Tab organization now includes pin/unpin, duplicate, move (window/index, `-1` appends), close-many, and colored tab groups. Window management, bookmarks/history, and saved tab groups are not exposed yet.
 
-Current limits: capture is point-in-time (no continuous watcher), there is no scheduled workflow/action recorder/replay, runtime profiler/tracing, or network interception/routing/mocking; browser-level permissions, cookies/storage, device emulation, and automatic extension installation/updates are not exposed.
+#### Polling watcher
+
+`browser_watch_start` takes a tab, interval, optional duration, DOM/network/console flags, optional screenshots, optional `output_dir`, and a max event count. `browser_watch_stop`, `browser_watch_events`, and `browser_watch_status` control/read the watcher. With `output_dir`, events append to `watch.jsonl` and screenshots to `screenshots/`; without it, events live only in the running server process. The watcher polls; it is not a CDP event stream and does not detect every frame or WebSocket message. Page text/network metadata/screenshot paths may be sensitive; keep output local and treat it like any other capture.
+
+Current limits: capture is point-in-time, and the watcher is bounded polling, not a CDP event stream; there is no scheduled workflow/action recorder/replay, runtime profiler/tracing, or network interception/routing/mocking; browser-level permissions, cookies/storage, device emulation, and automatic extension installation/updates are not exposed.
 
 ## MCP tools
 
@@ -143,6 +147,10 @@ Current limits: capture is point-in-time (no continuous watcher), there is no sc
 | `browser_capture_case` | Capture a bounded, redacted evidence bundle (network/console/DOM/frames/scripts/screenshots) into a new directory; bodies/source maps opt-in. |
 | `browser_downloads` | Read download metadata without local file contents. |
 | `browser_batch` | Run up to 20 ordered page actions on one tab. |
+| `browser_watch_start` | Start a bounded polling watcher (DOM/network/console/screenshots) on one tab. |
+| `browser_watch_stop` | Stop a watcher and return its final summary. |
+| `browser_watch_events` | Read recent watcher events, including DOM changes, network metadata, console entries, and screenshot paths. |
+| `browser_watch_status` | Read watcher state, counters, elapsed time, and errors. |
 
 ### Capture an evidence bundle
 

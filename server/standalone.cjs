@@ -3261,8 +3261,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path6) {
-      let input2 = path6;
+    function removeDotSegments(path7) {
+      let input2 = path7;
       const output2 = [];
       let nextSlash = -1;
       let len = 0;
@@ -3336,11 +3336,11 @@ var require_utils = __commonJS({
       }
       return output2.join("");
     }
-    function removeDotSegmentsRelative(path6) {
-      if (path6 === "" || path6[0] === "/") {
-        return removeDotSegments(path6);
+    function removeDotSegmentsRelative(path7) {
+      if (path7 === "" || path7[0] === "/") {
+        return removeDotSegments(path7);
       }
-      const segments = path6.split("/");
+      const segments = path7.split("/");
       const last = segments.length - 1;
       const output2 = [];
       let trailingDirectory = false;
@@ -3703,8 +3703,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path6 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path6 && path6 !== "/" ? path6 : void 0;
+        const path7 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path7 && path7 !== "/" ? path7 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -9561,7 +9561,7 @@ var require_websocket = __commonJS({
     var net = require("net");
     var querystring = require("querystring");
     var tls = require("tls");
-    var { randomBytes: randomBytes3, createHash: createHash2 } = require("crypto");
+    var { randomBytes: randomBytes3, createHash: createHash3 } = require("crypto");
     var { Duplex, Readable } = require("stream");
     var { URL: URL2 } = require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -10258,8 +10258,8 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest = createHash2("sha1").update(key + GUID).digest("base64");
-        if (res.headers["sec-websocket-accept"] !== digest) {
+        const digest2 = createHash3("sha1").update(key + GUID).digest("base64");
+        if (res.headers["sec-websocket-accept"] !== digest2) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
         }
@@ -10643,7 +10643,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter2 = require("events");
     var http = require("http");
     var { Duplex } = require("stream");
-    var { createHash: createHash2 } = require("crypto");
+    var { createHash: createHash3 } = require("crypto");
     var extension2 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
     var subprotocol2 = require_subprotocol();
@@ -10953,12 +10953,12 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest = createHash2("sha1").update(key + GUID).digest("base64");
+        const digest2 = createHash3("sha1").update(key + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
           "Connection: Upgrade",
-          `Sec-WebSocket-Accept: ${digest}`
+          `Sec-WebSocket-Accept: ${digest2}`
         ];
         const ws = new this.options.WebSocket(null, void 0, this.options);
         if (protocols.size) {
@@ -11041,7 +11041,7 @@ var require_websocket_server = __commonJS({
 });
 
 // server/server.mjs
-var import_node_path5 = __toESM(require("node:path"), 1);
+var import_node_path6 = __toESM(require("node:path"), 1);
 var import_node_http = require("node:http");
 
 // node_modules/zod/v3/helpers/util.js
@@ -11418,8 +11418,8 @@ function getErrorMap() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path6, errorMaps, issueData } = params;
-  const fullPath = [...path6, ...issueData.path || []];
+  const { data, path: path7, errorMaps, issueData } = params;
+  const fullPath = [...path7, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -11534,11 +11534,11 @@ var errorUtil;
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path6, key) {
+  constructor(parent, value, path7, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path6;
+    this._path = path7;
     this._key = key;
   }
   get path() {
@@ -15493,10 +15493,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path6) {
-  if (!path6)
+function getElementAtPath(obj, path7) {
+  if (!path7)
     return obj;
-  return path6.reduce((acc, key) => acc?.[key], obj);
+  return path7.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -15836,11 +15836,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path6, issues) {
+function prefixIssues(path7, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path6);
+    iss.path.unshift(path7);
     return iss;
   });
 }
@@ -16302,16 +16302,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path6 = []) => {
+  const processError = (error63, path7 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path6, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path7, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
       } else {
-        const fullpath = [...path6, ...issue2.path];
+        const fullpath = [...path7, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -16350,17 +16350,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path6 = []) => {
+  const processError = (error63, path7 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path6, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path7, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
       } else {
-        const fullpath = [...path6, ...issue2.path];
+        const fullpath = [...path7, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -16399,8 +16399,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path6 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path6) {
+  const path7 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path7) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -31951,11 +31951,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path6) {
-  if (path6.length === 0) {
+function getDotPath(path7) {
+  if (path7.length === 0) {
     return "object root";
   }
-  return path6.reduce((acc, seg, index) => {
+  return path7.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -34182,13 +34182,13 @@ function resolveRef(ref2, ctx) {
   if (!ref2.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path6 = ref2.slice(1).split("/").filter(Boolean);
-  if (path6.length === 0) {
+  const path7 = ref2.slice(1).split("/").filter(Boolean);
+  if (path7.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path6[0] === defsKey) {
-    const key = path6[1] === void 0 ? void 0 : decodeJSONPointerSegment(path6[1]);
+  if (path7[0] === defsKey) {
+    const key = path7[1] === void 0 ? void 0 : decodeJSONPointerSegment(path7[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref2}`);
     }
@@ -40697,7 +40697,7 @@ function readExistingToken(tokenFile) {
 
 // src/browser-tools.mjs
 var import_node_os3 = require("node:os");
-var import_node_path4 = __toESM(require("node:path"), 1);
+var import_node_path5 = __toESM(require("node:path"), 1);
 
 // extension/helpers.mjs
 var SECRET_PARAMETER = /(?:pass(?:word)?|token|secret|api[-_]?key|authorization|cookie|session|auth|credential|otp|code)/i;
@@ -40921,7 +40921,7 @@ async function sha256(file2) {
   return (0, import_node_crypto3.createHash)("sha256").update(content).digest("hex");
 }
 async function inventory(root) {
-  const rows = [];
+  const rows2 = [];
   async function walk(directory, relative = "") {
     for (const entry of await (0, import_promises.readdir)(directory, { withFileTypes: true })) {
       const relativePath = relative ? `${relative}/${entry.name}` : entry.name;
@@ -40930,15 +40930,15 @@ async function inventory(root) {
         await walk(fullPath, relativePath);
       } else if (entry.isFile()) {
         const info = await (0, import_promises.stat)(fullPath);
-        rows.push({ path: relativePath, size: info.size, sha256: await sha256(fullPath) });
+        rows2.push({ path: relativePath, size: info.size, sha256: await sha256(fullPath) });
       }
     }
   }
   await walk(root);
-  return rows.sort((a, b) => a.path.localeCompare(b.path));
+  return rows2.sort((a, b) => a.path.localeCompare(b.path));
 }
-function buildHar(rows) {
-  const entries = rows.map((row) => {
+function buildHar(rows2) {
+  const entries = rows2.map((row) => {
     const started = Number.isFinite(row.startedAt) ? new Date(row.startedAt).toISOString() : (/* @__PURE__ */ new Date()).toISOString();
     const headers = (headersObject) => Object.entries(headersObject ?? {}).map(([name, value]) => ({ name, value: String(value) }));
     const body = typeof row.response_body === "string" ? row.response_body : void 0;
@@ -41168,9 +41168,9 @@ async function captureCase({ broker, tabId: tabId2, outputDir, options = {} }) {
     }
     if (includes.console) {
       try {
-        const rows = (await broker.request("browser.console", { tab_id: targetTabId, level: "debug", limit: consoleLimit }) ?? []).map((row) => ({ ...row, text: redactBodyText(row.text ?? "", "text/plain", 4e3) }));
-        sections.console = rows;
-        await writeJsonFile("console.json", { tab_id: targetTabId, count: rows.length, rows });
+        const rows2 = (await broker.request("browser.console", { tab_id: targetTabId, level: "debug", limit: consoleLimit }) ?? []).map((row) => ({ ...row, text: redactBodyText(row.text ?? "", "text/plain", 4e3) }));
+        sections.console = rows2;
+        await writeJsonFile("console.json", { tab_id: targetTabId, count: rows2.length, rows: rows2 });
       } catch (error62) {
         errors.push(`console: ${error62 instanceof Error ? error62.message : String(error62)}`);
       }
@@ -41221,8 +41221,8 @@ async function captureCase({ broker, tabId: tabId2, outputDir, options = {} }) {
           };
           if (script.src) {
             if (typeof body === "string") {
-              const digest = (0, import_node_crypto3.createHash)("sha256").update(body).digest("hex").slice(0, 16);
-              const relative = `scripts/external-${digest}.js`;
+              const digest2 = (0, import_node_crypto3.createHash)("sha256").update(body).digest("hex").slice(0, 16);
+              const relative = `scripts/external-${digest2}.js`;
               await write(relative, redactText(body, script.type || "text/javascript", maxDomChars));
               entry.file = relative;
               entry.truncated = Boolean(network?.response_body_truncated) || body.length > maxDomChars;
@@ -41264,8 +41264,8 @@ async function captureCase({ broker, tabId: tabId2, outputDir, options = {} }) {
               if (!content) throw new Error("Source map response was empty.");
               if (content.length > maxSourceMapChars) throw new Error(`Source map exceeds ${maxSourceMapChars} characters.`);
               JSON.parse(content);
-              const digest = (0, import_node_crypto3.createHash)("sha256").update(content).digest("hex").slice(0, 16);
-              const relative = `scripts/sourcemaps/${digest}.map`;
+              const digest2 = (0, import_node_crypto3.createHash)("sha256").update(content).digest("hex").slice(0, 16);
+              const relative = `scripts/sourcemaps/${digest2}.map`;
               await write(relative, content);
               entry.sourceMapFile = relative;
               entry.sourceMapBytes = Buffer.byteLength(content);
@@ -41365,6 +41365,226 @@ async function captureCase({ broker, tabId: tabId2, outputDir, options = {} }) {
   }
 }
 
+// src/watch.mjs
+var import_node_crypto4 = require("node:crypto");
+var import_promises2 = require("node:fs/promises");
+var import_node_path4 = __toESM(require("node:path"), 1);
+var digest = (value) => (0, import_node_crypto4.createHash)("sha256").update(JSON.stringify(value ?? null)).digest("hex").slice(0, 16);
+var rows = (value) => Array.isArray(value) ? value : Array.isArray(value?.rows) ? value.rows : [];
+var networkKey = (row) => String(row?.requestId ?? row?.id ?? row?.url ?? JSON.stringify(row)).slice(0, 240);
+var consoleKey = (row) => `${row?.timestamp ?? ""}:${row?.level ?? ""}:${String(row?.text ?? row?.message ?? "")}`;
+function createWatcherManager({ broker, now = () => Date.now(), outputRoot = process.cwd() } = {}) {
+  if (!broker || typeof broker.request !== "function") throw new TypeError("A broker with request() is required.");
+  const watchers = /* @__PURE__ */ new Map();
+  let sequence = 0;
+  function summary(watcher) {
+    const startedAt = new Date(watcher.startedAt);
+    const endedAt = watcher.stoppedAt ? new Date(watcher.stoppedAt) : null;
+    return {
+      watcher_id: watcher.id,
+      status: watcher.running ? "running" : "stopped",
+      tab_id: watcher.tab_id,
+      interval_ms: watcher.intervalMs,
+      duration_ms: watcher.durationMs,
+      includes: {
+        dom: watcher.includeDom,
+        network: watcher.includeNetwork,
+        console: watcher.includeConsole,
+        screenshots: watcher.includeScreenshots
+      },
+      output_dir: watcher.outputDir,
+      started_at: startedAt.toISOString(),
+      stopped_at: endedAt?.toISOString() ?? null,
+      elapsed_ms: Math.max(0, (endedAt ?? now()) - watcher.startedAt),
+      event_count: watcher.eventSeq,
+      reason: watcher.reason,
+      last_error: watcher.lastError,
+      file_error: watcher.fileError,
+      overflow: watcher.overflow
+    };
+  }
+  async function emit(watcher, event) {
+    if (watcher.events.length >= watcher.maxEvents) {
+      watcher.running = false;
+      watcher.reason = "max_events";
+      return false;
+    }
+    event.id = ++watcher.eventSeq;
+    event.watcher_id = watcher.id;
+    event.at = new Date(watcher.lastTick ?? now()).toISOString();
+    watcher.events.push(event);
+    if (watcher.outputDir) {
+      try {
+        await (0, import_promises2.mkdir)(import_node_path4.default.join(watcher.outputDir, "screenshots"), { recursive: true });
+        await (0, import_promises2.appendFile)(import_node_path4.default.join(watcher.outputDir, "watch.jsonl"), `${JSON.stringify(event)}
+`);
+      } catch (error62) {
+        watcher.fileError = error62.message;
+      }
+    }
+    return true;
+  }
+  async function poll(watcher) {
+    watcher.lastTick = now();
+    let errors = 0;
+    if (watcher.includeDom) {
+      try {
+        const snapshot = await broker.request("browser.snapshot", {
+          tab_id: watcher.tab_id,
+          full: false,
+          max_chars: 2e4
+        });
+        const hash2 = digest(snapshot);
+        if (hash2 !== watcher.lastDomHash) {
+          watcher.lastDomHash = hash2;
+          const text = String(snapshot?.text ?? snapshot?.document?.text ?? "").slice(0, 2e3);
+          if (!await emit(watcher, {
+            kind: "dom",
+            url: snapshot?.url ?? null,
+            title: snapshot?.title ?? null,
+            hash: hash2,
+            text_preview: text
+          })) return;
+        }
+      } catch (error62) {
+        watcher.lastError = error62.message;
+        errors += 1;
+      }
+    }
+    if (watcher.includeNetwork) {
+      try {
+        const list = rows(await broker.request("browser.network.list", { tab_id: watcher.tab_id, limit: 500 }));
+        for (const row of list) {
+          const key = networkKey(row);
+          if (watcher.seenNetwork.has(key)) continue;
+          watcher.seenNetwork.add(key);
+          if (!await emit(watcher, { kind: "network", request: row })) return;
+        }
+      } catch (error62) {
+        watcher.lastError = error62.message;
+        errors += 1;
+      }
+    }
+    if (watcher.includeConsole) {
+      try {
+        const list = rows(await broker.request("browser.console", { tab_id: watcher.tab_id, level: "debug", limit: 500 }));
+        for (const row of list) {
+          const key = consoleKey(row);
+          if (watcher.seenConsole.has(key)) continue;
+          watcher.seenConsole.add(key);
+          if (!await emit(watcher, { kind: "console", entry: row })) return;
+        }
+      } catch (error62) {
+        watcher.lastError = error62.message;
+        errors += 1;
+      }
+    }
+    if (watcher.includeScreenshots && watcher.outputDir) {
+      try {
+        const shot = await broker.request("browser.screenshot", { tab_id: watcher.tab_id, full_page: false });
+        if (shot?.data) {
+          const file2 = `screenshots/${watcher.id}-${watcher.eventSeq + 1}.png`;
+          await (0, import_promises2.mkdir)(import_node_path4.default.join(watcher.outputDir, "screenshots"), { recursive: true });
+          await (0, import_promises2.writeFile)(import_node_path4.default.join(watcher.outputDir, file2), Buffer.from(shot.data, "base64"));
+          if (!await emit(watcher, { kind: "screenshot", path: file2, mimeType: shot.mimeType ?? "image/png" })) return;
+        }
+      } catch (error62) {
+        watcher.lastError = error62.message;
+        errors += 1;
+      }
+    }
+    watcher.errors = errors;
+    if (errors >= 5) {
+      watcher.running = false;
+      watcher.reason = "errors";
+    }
+  }
+  async function loop(watcher) {
+    watcher.running = true;
+    while (watcher.running) {
+      if (watcher.deadline && now() >= watcher.deadline) {
+        watcher.running = false;
+        watcher.reason = "duration";
+        break;
+      }
+      try {
+        await poll(watcher);
+      } catch (error62) {
+        watcher.lastError = error62.message;
+        watcher.errors += 1;
+        if (watcher.errors >= 5) {
+          watcher.running = false;
+          watcher.reason = "errors";
+        }
+      }
+      if (!watcher.running) break;
+      await new Promise((resolve) => setTimeout(resolve, watcher.intervalMs));
+    }
+    watcher.stoppedAt = now();
+  }
+  async function start2(options = {}) {
+    const tabId2 = options.tab_id;
+    if (!Number.isInteger(tabId2) || tabId2 < 1) throw new Error("browser_watch_start requires a positive tab_id.");
+    const intervalMs = options.interval_ms ?? 1e3;
+    if (!Number.isInteger(intervalMs) || intervalMs < 250 || intervalMs > 1e4) throw new Error("interval_ms must be between 250 and 10000.");
+    const durationMs = options.duration_ms ?? 0;
+    if (!Number.isInteger(durationMs) || durationMs < 0 || durationMs > 864e5) throw new Error("duration_ms must be between 0 and 86400000 (0 means until stopped).");
+    const maxEvents = options.max_events ?? 1e3;
+    if (!Number.isInteger(maxEvents) || maxEvents < 10 || maxEvents > 1e4) throw new Error("max_events must be between 10 and 10000.");
+    const outputDir = options.output_dir ? import_node_path4.default.resolve(outputRoot, options.output_dir) : null;
+    const watcher = {
+      id: `watch_${++sequence}`,
+      tab_id: tabId2,
+      intervalMs,
+      durationMs,
+      deadline: durationMs > 0 ? now() + durationMs : 0,
+      includeDom: options.include_dom ?? true,
+      includeNetwork: options.include_network ?? true,
+      includeConsole: options.include_console ?? true,
+      includeScreenshots: options.include_screenshots ?? false,
+      outputDir,
+      maxEvents,
+      events: [],
+      seenNetwork: /* @__PURE__ */ new Set(),
+      seenConsole: /* @__PURE__ */ new Set(),
+      eventSeq: 0,
+      running: false,
+      errors: 0,
+      startedAt: now(),
+      stoppedAt: null,
+      reason: null,
+      lastError: null,
+      fileError: null,
+      lastDomHash: null,
+      overflow: false
+    };
+    watchers.set(watcher.id, watcher);
+    void loop(watcher);
+    return summary(watcher);
+  }
+  function get(id) {
+    const watcher = watchers.get(String(id));
+    if (!watcher) throw new Error(`Unknown watcher_id: ${id}`);
+    return watcher;
+  }
+  async function stop(id) {
+    const watcher = get(id);
+    watcher.running = false;
+    watcher.reason ??= "stopped";
+    watcher.stoppedAt ??= now();
+    return summary(watcher);
+  }
+  function events(id, limit = 100) {
+    const watcher = get(id);
+    const count = Number.isInteger(limit) ? Math.min(watcher.events.length, Math.max(1, limit)) : Math.min(watcher.events.length, 100);
+    return { watcher_id: watcher.id, count: watcher.events.length, events: watcher.events.slice(-count) };
+  }
+  function status(id) {
+    return summary(get(id));
+  }
+  return { start: start2, stop, events, status, list: () => [...watchers.values()].map(summary) };
+}
+
 // src/browser-tools.mjs
 var tabId = external_exports.number().int().positive().optional().describe("ID of an open Chrome tab. Omit only when a tab is selected.");
 var base = { tab_id: tabId };
@@ -41405,7 +41625,7 @@ var checkWait = (params) => {
 function createBrowserTools(broker, options = {}) {
   const settings = {
     extensionId: options.extensionId ?? process.env.HERMES_BROWSER_EXTENSION_ID ?? DEFAULT_EXTENSION_ID,
-    extensionDir: options.extensionDir ?? import_node_path4.default.resolve(process.cwd(), "extension"),
+    extensionDir: options.extensionDir ?? import_node_path5.default.resolve(process.cwd(), "extension"),
     homeDirectory: options.homeDirectory ?? (0, import_node_os3.homedir)(),
     env: options.env ?? process.env,
     port: options.port ?? Number(process.env.HERMES_BROWSER_PORT ?? 8766),
@@ -41418,6 +41638,7 @@ function createBrowserTools(broker, options = {}) {
   const tokenPath = () => settings.tokenPath ?? resolvePairingTokenPath({ env: settings.env, homeDirectory: settings.homeDirectory });
   const isTokenConfigured = () => settings.tokenConfigured ?? isPairingTokenConfigured({ env: settings.env, homeDirectory: settings.homeDirectory });
   const loadToken = () => settings.loadToken?.() ?? loadOrCreatePairingToken({ env: settings.env, homeDirectory: settings.homeDirectory });
+  const watchers = createWatcherManager({ broker });
   const detectExtension = (args) => settings.detectExtension?.(args) ?? detectLocalExtensionInstall({ ...args, roots: settings.roots, homeDirectory: settings.homeDirectory });
   return /* @__PURE__ */ new Map([
     ["browser_status", {
@@ -41779,6 +42000,40 @@ function createBrowserTools(broker, options = {}) {
       annotations: destructiveAction,
       inputSchema: { ...base, steps: external_exports.array(batchStep).min(1).max(20) },
       handler: async ({ tab_id, steps }) => broker.request("browser.batch", { tab_id, steps })
+    }],
+    ["browser_watch_start", {
+      description: "Starts a bounded polling watcher for one attached tab. It snapshots DOM/network/console state on an interval and can write watch.jsonl and screenshots to output_dir. This is polling, not a CDP event stream; page data may be sensitive.",
+      annotations: browserAction,
+      inputSchema: {
+        tab_id: external_exports.number().int().positive(),
+        interval_ms: external_exports.number().int().min(250).max(1e4).optional().default(1e3),
+        duration_ms: external_exports.number().int().min(0).max(864e5).optional().default(0),
+        include_dom: external_exports.boolean().optional().default(true),
+        include_network: external_exports.boolean().optional().default(true),
+        include_console: external_exports.boolean().optional().default(true),
+        include_screenshots: external_exports.boolean().optional().default(false),
+        output_dir: external_exports.string().min(1).max(4e3).optional(),
+        max_events: external_exports.number().int().min(10).max(1e4).optional().default(1e3)
+      },
+      handler: async (args) => watchers.start(args)
+    }],
+    ["browser_watch_stop", {
+      description: "Stops a polling watcher and returns its final summary.",
+      annotations: browserAction,
+      inputSchema: { watcher_id: external_exports.string().min(1).max(120) },
+      handler: async ({ watcher_id }) => watchers.stop(watcher_id)
+    }],
+    ["browser_watch_events", {
+      description: "Returns recent events from a polling watcher. Events are bounded and may include page text, metadata, or screenshot paths.",
+      annotations: readOnly,
+      inputSchema: { watcher_id: external_exports.string().min(1).max(120), limit: external_exports.number().int().min(1).max(1e3).optional().default(100) },
+      handler: async ({ watcher_id, limit = 100 }) => watchers.events(watcher_id, limit)
+    }],
+    ["browser_watch_status", {
+      description: "Returns the running/stopped state and counters for a polling watcher.",
+      annotations: readOnly,
+      inputSchema: { watcher_id: external_exports.string().min(1).max(120) },
+      handler: async ({ watcher_id }) => watchers.status(watcher_id)
     }]
   ]);
 }
@@ -41841,7 +42096,7 @@ async function start() {
   for (const [name, tool] of createBrowserTools(broker, {
     extensionId,
     port,
-    extensionDir: import_node_path5.default.resolve(process.cwd(), "extension")
+    extensionDir: import_node_path6.default.resolve(process.cwd(), "extension")
   })) {
     mcp.registerTool(name, { description: tool.description, inputSchema: tool.inputSchema, annotations: tool.annotations }, async (args) => {
       try {
