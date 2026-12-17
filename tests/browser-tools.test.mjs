@@ -16,7 +16,7 @@ function fakeBroker(status = { connected: false, attachedTabs: [] }) {
   };
 }
 
-test('Hermes exposes 43 browser-control tools covering OpenCode’s core workflows', () => {
+test('Hermes exposes 44 browser-control tools covering OpenCode’s core workflows', () => {
   const tools = createBrowserTools(fakeBroker());
   assert.deepEqual([...tools.keys()], [
     'browser_status', 'browser_setup', 'browser_pair', 'browser_tabs', 'browser_select_tab', 'browser_activate_tab',
@@ -25,7 +25,7 @@ test('Hermes exposes 43 browser-control tools covering OpenCode’s core workflo
     'browser_frames', 'browser_find', 'browser_evaluate', 'browser_accessibility_snapshot',
     'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_fill_form', 'browser_upload', 'browser_select', 'browser_check',
     'browser_type', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_screenshot', 'browser_dialog',
-    'browser_requests', 'browser_network_list', 'browser_network_get', 'browser_clear_requests', 'browser_console', 'browser_downloads', 'browser_batch',
+    'browser_requests', 'browser_network_list', 'browser_network_get', 'browser_clear_requests', 'browser_console', 'browser_capture_case', 'browser_downloads', 'browser_batch',
   ]);
 });
 
@@ -34,7 +34,7 @@ test('read-only tools are marked for Hermes approval and actions are writes', ()
   for (const name of ['browser_status', 'browser_tabs', 'browser_snapshot', 'browser_frames', 'browser_find', 'browser_accessibility_snapshot', 'browser_screenshot', 'browser_requests', 'browser_network_list', 'browser_console', 'browser_downloads']) {
     assert.equal(tools.get(name).annotations.readOnlyHint, true);
   }
-  for (const name of ['browser_select_tab', 'browser_activate_tab', 'browser_tabs_open', 'browser_tabs_focus', 'browser_tabs_close', 'browser_tabs_group', 'browser_tabs_ungroup', 'browser_navigate', 'browser_back', 'browser_forward', 'browser_reload', 'browser_stop', 'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_fill_form', 'browser_upload', 'browser_select', 'browser_check', 'browser_type', 'browser_evaluate', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_dialog', 'browser_clear_requests', 'browser_batch']) {
+  for (const name of ['browser_select_tab', 'browser_activate_tab', 'browser_tabs_open', 'browser_tabs_focus', 'browser_tabs_close', 'browser_tabs_group', 'browser_tabs_ungroup', 'browser_navigate', 'browser_back', 'browser_forward', 'browser_reload', 'browser_stop', 'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_fill_form', 'browser_upload', 'browser_select', 'browser_check', 'browser_type', 'browser_evaluate', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_dialog', 'browser_clear_requests', 'browser_capture_case', 'browser_batch']) {
     assert.equal(tools.get(name).annotations.readOnlyHint, false);
   }
 });

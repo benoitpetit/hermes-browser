@@ -12,7 +12,7 @@
 - Navigates, clicks, hovers, drags, fills forms, selects dropdowns, checks boxes, types keyboard chords, scrolls, and waits for page conditions.
 - Runs bounded page JavaScript, takes viewport/full-page/element screenshots, and handles JavaScript dialogs.
 - Inspects bounded console and network history, with sensitive URL parameters and headers redacted. Request/response bodies are opt-in, bounded, and redacted.
-- Exposes **42 browser MCP tools**. See [the complete tool list](#mcp-tools).
+- Exposes **44 browser MCP tools**. See [the complete tool list](#mcp-tools).
 
 The extension grants broad host access to ordinary web pages so actions are not limited to the currently active tab or localhost. Chrome internal pages and other privileged browser surfaces remain inaccessible by design. `file://` access also requires enabling Chrome's **Allow access to file URLs** setting for this extension.
 
@@ -133,8 +133,15 @@ Typing into password, one-time-code, and financial-data fields is disabled by de
 | `browser_network_get` | Inspect a request and optionally its redacted body preview. |
 | `browser_clear_requests` | Clear in-memory network history for a tab. |
 | `browser_console` | Read bounded console messages and uncaught errors. |
+| `browser_capture_case` | Capture a bounded, redacted evidence bundle (network/console/DOM/frames/scripts/screenshots) into a new directory; bodies opt-in. |
 | `browser_downloads` | Read download metadata without local file contents. |
 | `browser_batch` | Run up to 20 ordered page actions on one tab. |
+
+### Capture an evidence bundle
+
+`browser_capture_case` writes a new directory containing `manifest.json`, `network.json`, `network.har`, `console.json`, `dom/`, `scripts/`, and `screenshots/`. Metadata is redacted by default; set `include_bodies` (with `include_request_body` and/or `include_response_body`) to retain bounded request/response bodies. It does not overwrite an existing directory.
+
+The bundle is a point-in-time snapshot of retained browser data, not a replayable HAR or a full page archive. Screenshots are not redacted and may contain visible sensitive data, so treat the directory as sensitive.
 
 ## Security and privacy
 
@@ -166,8 +173,6 @@ Open the extension's **Details → Extension options** page and turn on **Allow 
 
 For OMP, run it with this repository as the project directory so `.omp/mcp.json` is loaded. For Hermes, enable the plugin and start a new session. Check the MCP client's approval settings if a tool is visible but its call is denied or requires confirmation.
 
-For the current project state, see [current state](docs/current-state.md).
-
 ## Development
 
 ```bash
@@ -181,7 +186,7 @@ hermes plugins doctor . --ci
 
 `npm test` builds `server/standalone.cjs` and runs the Node.js test suite, including bridge authentication, tool registration, extension permissions, and package configuration checks.
 
-The live browser test (`npm run test:live`) rebuilds the server and then runs a real e2e in Chromium with a temporary profile and token, without `--no-sandbox`: extension loading, connection, `fill`/`click`, opening a second tab, and the « Bridge connected » state in options. It cleans up afterward and does not touch your real profile or token. It requires Chromium/Chrome and a screen (DISPLAY). `npm test` remains the unit/integration suite.
+The live browser test (`npm run test:live`) rebuilds the server and then runs a real e2e in Chromium with a temporary profile and token, without `--no-sandbox`: extension loading, connection, `fill`/`click`, opening a second tab, the « Bridge connected » state in options, and a `browser_capture_case` bundle with HAR/DOM/scripts/screenshots. It cleans up afterward and does not touch your real profile or token. It requires Chromium/Chrome and a screen (DISPLAY). `npm test` remains the unit/integration suite.
 
 ## License
 

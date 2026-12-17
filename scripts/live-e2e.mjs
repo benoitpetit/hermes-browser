@@ -130,6 +130,8 @@ writeFileSync(path.join(siteDir, 'frame-cross.html'), `<!doctype html>
 </html>
 `);
 
+writeFileSync(path.join(siteDir, 'app.js'), "window.appMarker = 'external-bundle';\n");
+
 writeFileSync(path.join(siteDir, 'comprehensive.html'), `<!doctype html>
 <html lang="fr">
 <head>
@@ -189,6 +191,7 @@ writeFileSync(path.join(siteDir, 'comprehensive.html'), `<!doctype html>
 <div id="form-result">idle</div>
 <iframe id="frame-same" src="/frame.html" title="same"></iframe>
 <iframe id="frame-cross" src="http://127.0.0.1:8798/frame-cross.html" title="cross"></iframe>
+<script src="/app.js"></script>
 <script>
   const \$ = (id) => document.getElementById(id);
   const set = (id, value) => { \$(id).textContent = value; };
@@ -1039,6 +1042,50 @@ async function main() {
   assert.equal(batch?.failed, undefined, `browser_batch failed a step: ${JSON.stringify(batch?.failed)}`);
   assert.equal(batch?.completed, 5, 'browser_batch did not complete all steps.');
   console.log('PASS browser_batch executed 5 ordered steps against the live tab');
+
+  const captureDir = path.join(temp, 'capture-case');
+  const capture = await callTool('browser_capture_case', {
+    output_dir: captureDir,
+    include_bodies: true,
+    include_request_body: true,
+    include_response_body: true,
+    maxBodies: 20,
+  });
+  assert.equal(capture.status, 'complete', `browser_capture_case did not complete: ${JSON.stringify(capture).slice(0, 4000)}`);
+  const captureManifest = JSON.parse(await readFile(path.join(captureDir, 'manifest.json'), 'utf8'));
+  assert.equal(captureManifest.status, 'complete');
+  for (const relative of [
+    'network.json',
+    'network.har',
+    'console.json',
+    'dom/document.html',
+    'scripts/manifest.json',
+    'screenshots/full-page.png',
+    'screenshots/viewport.png',
+  ]) {
+    assert.ok(captureManifest.files.some((file) => file.path === relative), `Capture manifest missed ${relative}.`);
+  }
+
+  const captureHar = JSON.parse(await readFile(path.join(captureDir, 'network.har'), 'utf8'));
+  const echoHar = captureHar.log.entries.find((entry) => entry.request.method === 'POST' && entry.request.url.includes('/api/echo'));
+  assert.ok(echoHar, 'Capture HAR did not contain the POST /api/echo request.');
+  assert.match(String(echoHar.response.content.text ?? ''), /received/, 'Capture HAR did not contain the /api/echo response body.');
+
+  const captureNetwork = JSON.parse(await readFile(path.join(captureDir, 'network.json'), 'utf8'));
+  const echoCapture = captureNetwork.rows.find((request) => String(request.url ?? '').includes('/api/echo'));
+  assert.ok(echoCapture, 'Capture network.json did not contain the POST /api/echo request.');
+  assert.match(String(echoCapture.request_body ?? ''), /hello.*hermes/, 'Capture network.json did not contain the POST request body.');
+
+  const captureScripts = JSON.parse(await readFile(path.join(captureDir, 'scripts/manifest.json'), 'utf8'));
+  const externalScript = captureScripts.scripts.find((script) => String(script.src ?? '').endsWith('/app.js'));
+  assert.ok(externalScript?.file?.startsWith('scripts/external-'), 'Capture scripts/manifest.json did not retain the external script body.');
+  const externalContent = await readFile(path.join(captureDir, externalScript.file), 'utf8');
+  assert.match(externalContent, /external-bundle/, 'Capture did not retain the external script body.');
+  assert.match(String(externalScript.file ?? ''), /^scripts\/external-[a-f0-9]{16}\.js$/, 'Capture used an unexpected external script filename.');
+
+  const captureConsole = JSON.parse(await readFile(path.join(captureDir, 'console.json'), 'utf8'));
+  assert.ok(captureConsole.rows.some((row) => /console log hermes/.test(String(row.text ?? ''))), 'Capture console.json did not retain the console log.');
+  console.log('PASS browser_capture_case wrote a redacted evidence bundle with HAR, DOM, scripts, and screenshots');
 }
 
 try {

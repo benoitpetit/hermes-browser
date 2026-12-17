@@ -3261,8 +3261,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path5) {
-      let input2 = path5;
+    function removeDotSegments(path6) {
+      let input2 = path6;
       const output2 = [];
       let nextSlash = -1;
       let len = 0;
@@ -3336,11 +3336,11 @@ var require_utils = __commonJS({
       }
       return output2.join("");
     }
-    function removeDotSegmentsRelative(path5) {
-      if (path5 === "" || path5[0] === "/") {
-        return removeDotSegments(path5);
+    function removeDotSegmentsRelative(path6) {
+      if (path6 === "" || path6[0] === "/") {
+        return removeDotSegments(path6);
       }
-      const segments = path5.split("/");
+      const segments = path6.split("/");
       const last = segments.length - 1;
       const output2 = [];
       let trailingDirectory = false;
@@ -3703,8 +3703,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path5 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path5 && path5 !== "/" ? path5 : void 0;
+        const path6 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path6 && path6 !== "/" ? path6 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -9561,7 +9561,7 @@ var require_websocket = __commonJS({
     var net = require("net");
     var querystring = require("querystring");
     var tls = require("tls");
-    var { randomBytes: randomBytes2, createHash } = require("crypto");
+    var { randomBytes: randomBytes3, createHash: createHash2 } = require("crypto");
     var { Duplex, Readable } = require("stream");
     var { URL: URL2 } = require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -10115,7 +10115,7 @@ var require_websocket = __commonJS({
         }
       }
       const defaultPort = isSecure ? 443 : 80;
-      const key = randomBytes2(16).toString("base64");
+      const key = randomBytes3(16).toString("base64");
       const request = isSecure ? https.request : http.request;
       const protocolSet = /* @__PURE__ */ new Set();
       let perMessageDeflate;
@@ -10258,7 +10258,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest = createHash("sha1").update(key + GUID).digest("base64");
+        const digest = createHash2("sha1").update(key + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -10643,7 +10643,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter2 = require("events");
     var http = require("http");
     var { Duplex } = require("stream");
-    var { createHash } = require("crypto");
+    var { createHash: createHash2 } = require("crypto");
     var extension2 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
     var subprotocol2 = require_subprotocol();
@@ -10953,7 +10953,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest = createHash("sha1").update(key + GUID).digest("base64");
+        const digest = createHash2("sha1").update(key + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -11041,7 +11041,7 @@ var require_websocket_server = __commonJS({
 });
 
 // server/server.mjs
-var import_node_path4 = __toESM(require("node:path"), 1);
+var import_node_path5 = __toESM(require("node:path"), 1);
 var import_node_http = require("node:http");
 
 // node_modules/zod/v3/helpers/util.js
@@ -11418,8 +11418,8 @@ function getErrorMap() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path5, errorMaps, issueData } = params;
-  const fullPath = [...path5, ...issueData.path || []];
+  const { data, path: path6, errorMaps, issueData } = params;
+  const fullPath = [...path6, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -11534,11 +11534,11 @@ var errorUtil;
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path5, key) {
+  constructor(parent, value, path6, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path5;
+    this._path = path6;
     this._key = key;
   }
   get path() {
@@ -15493,10 +15493,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path5) {
-  if (!path5)
+function getElementAtPath(obj, path6) {
+  if (!path6)
     return obj;
-  return path5.reduce((acc, key) => acc?.[key], obj);
+  return path6.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -15836,11 +15836,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path5, issues) {
+function prefixIssues(path6, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path5);
+    iss.path.unshift(path6);
     return iss;
   });
 }
@@ -16302,16 +16302,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path5 = []) => {
+  const processError = (error63, path6 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path5, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path6, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else {
-        const fullpath = [...path5, ...issue2.path];
+        const fullpath = [...path6, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -16350,17 +16350,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path5 = []) => {
+  const processError = (error63, path6 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path5, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path6, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path5, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else {
-        const fullpath = [...path5, ...issue2.path];
+        const fullpath = [...path6, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -16399,8 +16399,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path5 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path5) {
+  const path6 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path6) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -31951,11 +31951,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path5) {
-  if (path5.length === 0) {
+function getDotPath(path6) {
+  if (path6.length === 0) {
     return "object root";
   }
-  return path5.reduce((acc, seg, index) => {
+  return path6.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -34182,13 +34182,13 @@ function resolveRef(ref2, ctx) {
   if (!ref2.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path5 = ref2.slice(1).split("/").filter(Boolean);
-  if (path5.length === 0) {
+  const path6 = ref2.slice(1).split("/").filter(Boolean);
+  if (path6.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path5[0] === defsKey) {
-    const key = path5[1] === void 0 ? void 0 : decodeJSONPointerSegment(path5[1]);
+  if (path6[0] === defsKey) {
+    const key = path6[1] === void 0 ? void 0 : decodeJSONPointerSegment(path6[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref2}`);
     }
@@ -40697,9 +40697,11 @@ function readExistingToken(tokenFile) {
 
 // src/browser-tools.mjs
 var import_node_os3 = require("node:os");
-var import_node_path3 = __toESM(require("node:path"), 1);
+var import_node_path4 = __toESM(require("node:path"), 1);
 
 // extension/helpers.mjs
+var SECRET_PARAMETER = /(?:pass(?:word)?|token|secret|api[-_]?key|authorization|cookie|session|auth|credential|otp|code)/i;
+var SENSITIVE_BODY_KEY = /(?:password|passphrase|secret|token|authorization|cookie|session|api[-_]?key|credential|otp|one[-_]?time[-_]?code|client[-_]?secret|credit[-_ ]?card|cc[-_ ]?number|card[-_ ]?number|cvv|cvc|security[-_ ]?code|(?:^|[^a-z])pin(?:[-_]?code|[-_]?number)?(?:$|[^a-z])|(?:^|[^a-z])auth(?:$|[^a-z]))/i;
 function normalizeBrowserUrl(value) {
   const input2 = String(value ?? "").trim();
   if (input2.toLowerCase() === "about:blank") return "about:blank";
@@ -40716,6 +40718,68 @@ function normalizeBrowserUrl(value) {
   if (url2.username || url2.password) throw new TypeError("Browser URLs containing credentials are not allowed.");
   if (url2.protocol !== "file:" && !url2.hostname) throw new TypeError("Invalid browser URL.");
   return url2.toString();
+}
+function isSecretParameter(key) {
+  let decoded = key;
+  try {
+    decoded = decodeURIComponent(key.replaceAll("+", " "));
+  } catch {
+  }
+  return SECRET_PARAMETER.test(decoded);
+}
+function redactParameterList(value) {
+  return value.split("&").map((part) => {
+    const separator = part.indexOf("=");
+    if (separator < 0 || !isSecretParameter(part.slice(0, separator))) return part;
+    return `${part.slice(0, separator)}=${encodeURIComponent("[REDACTED]")}`;
+  }).join("&");
+}
+function redactUrl2(value) {
+  const input2 = String(value ?? "");
+  try {
+    const url2 = new URL(input2);
+    for (const [key] of url2.searchParams) {
+      if (isSecretParameter(key)) url2.searchParams.set(key, "[REDACTED]");
+    }
+    if (url2.username) url2.username = "[REDACTED]";
+    if (url2.password) url2.password = "[REDACTED]";
+    const hash2 = url2.hash.slice(1);
+    if (hash2) {
+      const queryIndex = hash2.indexOf("?");
+      if (queryIndex >= 0) {
+        url2.hash = `${hash2.slice(0, queryIndex + 1)}${redactParameterList(hash2.slice(queryIndex + 1))}`;
+      } else if (hash2.includes("=")) {
+        url2.hash = redactParameterList(hash2);
+      }
+    }
+    return url2.toString();
+  } catch {
+    return input2;
+  }
+}
+function redactInlineSecrets(value) {
+  return String(value).replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, "Bearer [REDACTED]").replace(/\b((?:credit[-_ ]?card(?:[-_ ]?number)?|cc[-_ ]?number|card[-_ ]?number)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|\d+(?:[ \t-]+\d+)+|[^\s&;,}]+)/gi, "$1[REDACTED]").replace(/\b((?:access[-_]?token|refresh[-_]?token|id[-_]?token|api[-_]?key|client[-_]?secret|password|passphrase|secret|authorization|auth|cookie|set[-_]?cookie|session(?:[-_]?id)?|credential|otp|one[-_]?time[-_]?code|cvv|cvc|security[-_ ]?code|pin)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s&;,}]+)/gi, "$1[REDACTED]");
+}
+function redactBodyText(body, mimeType = "", maxChars = 2e4) {
+  const limit = Math.min(2e4, Math.max(100, Number.isInteger(maxChars) ? maxChars : 2e4));
+  let value = String(body ?? "");
+  if (/json/i.test(String(mimeType))) {
+    if (value.length > limit * 10) return "[JSON body omitted because it exceeds the safe redaction limit.]";
+    try {
+      const redact = (item) => {
+        if (typeof item === "string") return redactInlineSecrets(item);
+        if (Array.isArray(item)) return item.map(redact);
+        if (!item || typeof item !== "object") return item;
+        return Object.fromEntries(Object.entries(item).map(([key, child]) => [key, SENSITIVE_BODY_KEY.test(key) ? "[REDACTED]" : redact(child)]));
+      };
+      value = JSON.stringify(redact(JSON.parse(value)));
+    } catch {
+      return "[JSON body omitted because it could not be safely redacted.]";
+    }
+  } else {
+    value = redactInlineSecrets(value);
+  }
+  return value.slice(0, limit);
 }
 
 // src/setup-status.mjs
@@ -40829,6 +40893,368 @@ function buildSetupStatus({
   };
 }
 
+// src/capture-case.mjs
+var import_node_crypto3 = require("node:crypto");
+var import_promises = require("node:fs/promises");
+var import_node_path3 = __toESM(require("node:path"), 1);
+var DEFAULT_MAX_BODY = 2e4;
+var MAX_TOTAL_BYTES = 100 * 1024 * 1024;
+function boundedInt(value, fallback, minimum, maximum) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(maximum, Math.max(minimum, Math.trunc(parsed)));
+}
+function exists(file2) {
+  return (0, import_promises.stat)(file2).then(() => true, () => false);
+}
+async function writePrivate(file2, content) {
+  await (0, import_promises.mkdir)(import_node_path3.default.dirname(file2), { recursive: true, mode: 448 });
+  await (0, import_promises.writeFile)(file2, content, { mode: 384 });
+}
+async function writeJson(file2, value) {
+  await writePrivate(file2, `${JSON.stringify(value, null, 2)}
+`);
+}
+async function sha256(file2) {
+  const content = await (0, import_promises.readFile)(file2);
+  return (0, import_node_crypto3.createHash)("sha256").update(content).digest("hex");
+}
+async function inventory(root) {
+  const rows = [];
+  async function walk(directory, relative = "") {
+    for (const entry of await (0, import_promises.readdir)(directory, { withFileTypes: true })) {
+      const relativePath = relative ? `${relative}/${entry.name}` : entry.name;
+      const fullPath = import_node_path3.default.join(directory, entry.name);
+      if (entry.isDirectory()) {
+        await walk(fullPath, relativePath);
+      } else if (entry.isFile()) {
+        const info = await (0, import_promises.stat)(fullPath);
+        rows.push({ path: relativePath, size: info.size, sha256: await sha256(fullPath) });
+      }
+    }
+  }
+  await walk(root);
+  return rows.sort((a, b) => a.path.localeCompare(b.path));
+}
+function buildHar(rows) {
+  const entries = rows.map((row) => {
+    const started = Number.isFinite(row.startedAt) ? new Date(row.startedAt).toISOString() : (/* @__PURE__ */ new Date()).toISOString();
+    const headers = (headersObject) => Object.entries(headersObject ?? {}).map(([name, value]) => ({ name, value: String(value) }));
+    const body = typeof row.response_body === "string" ? row.response_body : void 0;
+    return {
+      startedDateTime: started,
+      request: {
+        method: String(row.method ?? "GET"),
+        url: redactUrl2(row.url),
+        httpVersion: "HTTP/1.1",
+        headers: headers(row.requestHeaders),
+        queryString: [],
+        cookies: [],
+        headersSize: -1,
+        bodySize: -1
+      },
+      response: {
+        status: Number.isFinite(row.status) ? row.status : 0,
+        statusText: "",
+        httpVersion: "HTTP/1.1",
+        headers: headers(row.responseHeaders),
+        cookies: [],
+        content: body === void 0 ? { size: 0, mimeType: String(row.mimeType ?? ""), text: "" } : { size: Buffer.byteLength(body), mimeType: String(row.mimeType ?? ""), text: body, encoding: "text" },
+        redirectURL: "",
+        httpVersionOptional: "HTTP/1.1"
+      },
+      timings: { send: 0, wait: 0, receive: 0 },
+      _hermes: {
+        requestId: row.requestId,
+        type: row.type,
+        failure: row.failure,
+        responseBodyTruncated: row.response_body_truncated === true,
+        requestBodyTruncated: row.request_body_truncated === true
+      }
+    };
+  });
+  return {
+    log: {
+      version: "1.2",
+      creator: { name: "hermes-browser-capture", version: "0.1.0" },
+      entries
+    }
+  };
+}
+function redactText(value, mimeType, maxChars) {
+  return redactBodyText(value, mimeType, maxChars);
+}
+async function captureCase({ broker, tabId: tabId2, outputDir, options = {} }) {
+  if (!broker || typeof broker.request !== "function") throw new TypeError("A broker with request() is required.");
+  const includes = {
+    network: true,
+    console: true,
+    dom: true,
+    frames: true,
+    scripts: true,
+    screenshots: true,
+    ...options.includes ?? {}
+  };
+  const includeBodies = options.includeBodies === true;
+  const includeRequestBody = options.includeRequestBody === true;
+  const includeResponseBody = options.includeResponseBody === true;
+  const maxBodyChars = boundedInt(options.maxBodyChars, DEFAULT_MAX_BODY, 100, 2e4);
+  const maxBodies = boundedInt(options.maxBodies, 20, 0, 100);
+  const networkLimit = boundedInt(options.networkLimit, 200, 1, 500);
+  const consoleLimit = boundedInt(options.consoleLimit, 200, 1, 500);
+  const maxDomChars = boundedInt(options.maxDomChars, 3e4, 1e3, 1e5);
+  const caseId = options.caseId ?? (/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-");
+  const finalDir = import_node_path3.default.resolve(outputDir ?? import_node_path3.default.resolve(process.cwd(), "captures", caseId));
+  if (await exists(finalDir)) throw new Error(`Output directory already exists: ${finalDir}`);
+  const tempDir = `${finalDir}.tmp-${process.pid}-${(0, import_node_crypto3.randomBytes)(6).toString("hex")}`;
+  await (0, import_promises.mkdir)(import_node_path3.default.dirname(finalDir), { recursive: true, mode: 448 });
+  await (0, import_promises.mkdir)(tempDir, { recursive: true, mode: 448 });
+  const warnings = [];
+  const errors = [];
+  const sections = {};
+  let scriptCount = 0;
+  const write = (relative, content) => writePrivate(import_node_path3.default.join(tempDir, relative), content);
+  const writeJsonFile = (relative, value) => writeJson(import_node_path3.default.join(tempDir, relative), value);
+  try {
+    let targetTabId = Number.isInteger(tabId2) ? tabId2 : null;
+    if (targetTabId === null) {
+      const tabs = await broker.request("browser.tabs") ?? [];
+      const selected = tabs.find((tab) => tab.selected === true) ?? tabs.find((tab) => tab.active === true) ?? tabs.find((tab) => tab.controllable !== false);
+      if (!selected || !Number.isInteger(selected.id)) throw new Error("No controllable tab is available for capture.");
+      targetTabId = selected.id;
+    }
+    if (includes.frames) {
+      try {
+        const frames = await broker.request("browser.frames", { tab_id: targetTabId }) ?? [];
+        sections.frames = frames;
+        await writeJsonFile("frames.json", frames);
+        const frameSnapshots = [];
+        for (const frame of frames) {
+          if (frame.parent_id === null) continue;
+          try {
+            const snapshot = await broker.request("browser.snapshot", {
+              tab_id: targetTabId,
+              frame_id: frame.id,
+              full: true,
+              max_chars: maxDomChars
+            });
+            frameSnapshots.push({ frame_id: frame.id, snapshot });
+          } catch (error62) {
+            frameSnapshots.push({ frame_id: frame.id, error: error62 instanceof Error ? error62.message : String(error62) });
+            warnings.push(`Frame ${frame.id} could not be snapshotted: ${error62 instanceof Error ? error62.message : String(error62)}`);
+          }
+        }
+        await writeJsonFile("frames/controls.json", frameSnapshots);
+      } catch (error62) {
+        errors.push(`frames: ${error62 instanceof Error ? error62.message : String(error62)}`);
+      }
+    }
+    let networkRows = [];
+    if (includes.network) {
+      try {
+        networkRows = await broker.request("browser.network.list", { tab_id: targetTabId, limit: networkLimit }) ?? [];
+        if (includeBodies && maxBodies > 0) {
+          let bodies = 0;
+          for (const index of networkRows.keys()) {
+            if (bodies >= maxBodies) {
+              warnings.push(`Body capture stopped at ${maxBodies} requests.`);
+              break;
+            }
+            try {
+              const enriched = await broker.request("browser.network.get", {
+                tab_id: targetTabId,
+                request_id: networkRows[index].requestId,
+                include_body: includeResponseBody,
+                include_request_body: includeRequestBody,
+                max_body_chars: maxBodyChars
+              });
+              const merged = { ...networkRows[index], ...enriched };
+              if (typeof merged.response_body === "string") {
+                merged.response_body = redactBodyText(merged.response_body, networkRows[index].mimeType ?? "", maxBodyChars);
+              }
+              if (typeof merged.request_body === "string") {
+                merged.request_body = redactBodyText(merged.request_body, networkRows[index].requestMimeType ?? networkRows[index].mimeType ?? "", maxBodyChars);
+              }
+              networkRows[index] = merged;
+              bodies += 1;
+            } catch (error62) {
+              warnings.push(`Body capture skipped ${networkRows[index].requestId}: ${error62 instanceof Error ? error62.message : String(error62)}`);
+            }
+          }
+        }
+        await writeJsonFile("network.json", { tab_id: targetTabId, count: networkRows.length, rows: networkRows });
+        await writeJsonFile("network.har", buildHar(networkRows));
+      } catch (error62) {
+        errors.push(`network: ${error62 instanceof Error ? error62.message : String(error62)}`);
+      }
+    }
+    if (includes.console) {
+      try {
+        const rows = (await broker.request("browser.console", { tab_id: targetTabId, level: "debug", limit: consoleLimit }) ?? []).map((row) => ({ ...row, text: redactBodyText(row.text ?? "", "text/plain", 4e3) }));
+        sections.console = rows;
+        await writeJsonFile("console.json", { tab_id: targetTabId, count: rows.length, rows });
+      } catch (error62) {
+        errors.push(`console: ${error62 instanceof Error ? error62.message : String(error62)}`);
+      }
+    }
+    if (includes.dom) {
+      try {
+        const snapshot = await broker.request("browser.snapshot", {
+          tab_id: targetTabId,
+          full: true,
+          max_chars: maxDomChars
+        });
+        sections.dom = snapshot;
+        await writeJsonFile("dom/controls.json", snapshot);
+        const htmlResult = await broker.request("browser.evaluate", {
+          tab_id: targetTabId,
+          script: "document.documentElement.outerHTML"
+        });
+        const html = typeof htmlResult?.result === "string" ? htmlResult.result : "";
+        await write("dom/document.html", redactText(html, "text/html", maxDomChars));
+        await write("dom/text.txt", redactText(snapshot?.text ?? "", "text/plain", maxDomChars));
+      } catch (error62) {
+        errors.push(`dom: ${error62 instanceof Error ? error62.message : String(error62)}`);
+      }
+    }
+    if (includes.scripts) {
+      try {
+        const scriptResult = await broker.request("browser.evaluate", {
+          tab_id: targetTabId,
+          script: `JSON.stringify(Array.from(document.scripts).map((script, index) => ({
+            index,
+            src: script.src ?? '',
+            text: script.textContent ?? '',
+            type: script.type || '',
+            async: script.async === true,
+            defer: script.defer === true,
+            crossOrigin: script.crossOrigin === true,
+            integrity: script.integrity ?? '',
+          })))`
+        });
+        const scripts = typeof scriptResult?.result === "string" ? JSON.parse(scriptResult.result) : scriptResult?.result ?? [];
+        const manifest2 = { tab_id: targetTabId, count: scripts.length, scripts: [] };
+        for (const script of scripts) {
+          const entry = {
+            index: script.index,
+            src: redactUrl2(script.src),
+            type: script.type,
+            async: script.async,
+            defer: script.defer,
+            crossOrigin: script.crossOrigin,
+            integrity: script.integrity,
+            sourceMap: null,
+            file: null,
+            truncated: false
+          };
+          const text = redactText(script.text ?? "", "text/javascript", maxDomChars);
+          if (typeof script.text === "string" && script.text.length > text.length) entry.truncated = true;
+          if (script.src) {
+            const network = networkRows.find((row) => row.url === script.src || redactUrl2(row.url) === redactUrl2(script.src));
+            const body = includeBodies ? network?.response_body : null;
+            if (typeof body === "string") {
+              const digest = (0, import_node_crypto3.createHash)("sha256").update(body).digest("hex").slice(0, 16);
+              const relative = `scripts/external-${digest}.js`;
+              await write(relative, redactText(body, script.type || "text/javascript", maxDomChars));
+              entry.file = relative;
+              if (body.length > maxDomChars) entry.truncated = true;
+            } else {
+              entry.note = includeBodies ? "External body was not retained or body capture was limited." : "Set include_bodies to retain external script bodies.";
+            }
+          } else {
+            const relative = `scripts/inline-${String(script.index).padStart(3, "0")}.js`;
+            await write(relative, text);
+            entry.file = relative;
+          }
+          const sourceMap = /sourceMappingURL=([^\s'"]+)/.exec(text.slice(-4e3));
+          if (sourceMap) entry.sourceMap = redactUrl2(sourceMap[1]);
+          manifest2.scripts.push(entry);
+          scriptCount += 1;
+        }
+        sections.scripts = manifest2;
+        await writeJsonFile("scripts/manifest.json", manifest2);
+      } catch (error62) {
+        errors.push(`scripts: ${error62 instanceof Error ? error62.message : String(error62)}`);
+      }
+    }
+    if (includes.screenshots) {
+      try {
+        for (const [relative, fullPage] of [["viewport.png", false], ["full-page.png", true]]) {
+          const shot = await broker.request("browser.screenshot", {
+            tab_id: targetTabId,
+            full_page: fullPage,
+            format: "png"
+          });
+          if (typeof shot?.data !== "string") throw new Error("Screenshot response did not include base64 data.");
+          await write(`screenshots/${relative}`, shot.data);
+        }
+      } catch (error62) {
+        errors.push(`screenshots: ${error62 instanceof Error ? error62.message : String(error62)}`);
+      }
+    }
+    const files = await inventory(tempDir);
+    const totalBytes = files.reduce((total, file2) => total + file2.size, 0);
+    if (totalBytes > MAX_TOTAL_BYTES) throw new Error(`Capture exceeds the ${MAX_TOTAL_BYTES}-byte limit.`);
+    const status = errors.length === 0 ? "complete" : "partial";
+    const manifest = {
+      schema: "hermes-browser-capture/1",
+      caseId,
+      createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+      status,
+      tabId: targetTabId,
+      options: {
+        includes,
+        includeBodies,
+        includeRequestBody,
+        includeResponseBody,
+        maxBodyChars,
+        maxBodies,
+        networkLimit,
+        consoleLimit,
+        maxDomChars
+      },
+      sections: Object.fromEntries(Object.entries(sections).map(([name, value]) => [
+        name,
+        Array.isArray(value) ? { count: value.length } : { count: 1 }
+      ])),
+      files,
+      warnings,
+      errors,
+      limitations: [
+        "Point-in-time capture of retained browser data; network and console logs are bounded and may be incomplete.",
+        "Screenshots are not redacted and may contain visible sensitive data; treat the bundle as sensitive.",
+        "External script bodies are included only when body capture is enabled and the response is retained."
+      ],
+      redaction: {
+        policy: "standard",
+        note: "URLs, headers, network metadata, console text, DOM text, and script text are redacted where supported; screenshots are not redacted."
+      }
+    };
+    await writeJsonFile("manifest.json", manifest);
+    await (0, import_promises.rename)(tempDir, finalDir);
+    return {
+      caseId,
+      caseDir: finalDir,
+      status,
+      tabId: targetTabId,
+      counts: {
+        network: networkRows.length,
+        console: sections.console?.length ?? 0,
+        frames: sections.frames?.length ?? 0,
+        scripts: scriptCount,
+        files: files.length
+      },
+      warnings,
+      errors,
+      manifest
+    };
+  } catch (error62) {
+    await (0, import_promises.rm)(tempDir, { recursive: true, force: true }).catch(() => {
+    });
+    throw error62;
+  }
+}
+
 // src/browser-tools.mjs
 var tabId = external_exports.number().int().positive().optional().describe("ID of an open Chrome tab. Omit only when a tab is selected.");
 var base = { tab_id: tabId };
@@ -40869,7 +41295,7 @@ var checkWait = (params) => {
 function createBrowserTools(broker, options = {}) {
   const settings = {
     extensionId: options.extensionId ?? process.env.HERMES_BROWSER_EXTENSION_ID ?? DEFAULT_EXTENSION_ID,
-    extensionDir: options.extensionDir ?? import_node_path3.default.resolve(process.cwd(), "extension"),
+    extensionDir: options.extensionDir ?? import_node_path4.default.resolve(process.cwd(), "extension"),
     homeDirectory: options.homeDirectory ?? (0, import_node_os3.homedir)(),
     env: options.env ?? process.env,
     port: options.port ?? Number(process.env.HERMES_BROWSER_PORT ?? 8766),
@@ -41143,6 +41569,51 @@ function createBrowserTools(broker, options = {}) {
       inputSchema: { ...base, level: external_exports.enum(["debug", "info", "warn", "error"]).optional().default("debug"), limit: external_exports.number().int().min(1).max(500).optional().default(100) },
       handler: async ({ tab_id, level = "debug", limit = 100 } = {}) => broker.request("browser.console", { tab_id, level, limit })
     }],
+    ["browser_capture_case", {
+      description: "Captures a bounded, point-in-time evidence bundle (network, console, DOM, frames, scripts, screenshots) into a new directory. Metadata is redacted; bodies and source maps are opt-in. Does not overwrite an existing directory.",
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      inputSchema: external_exports.object({
+        tab_id: tabId,
+        output_dir: external_exports.string().min(1).max(4e3).optional(),
+        include_network: external_exports.boolean().optional().default(true),
+        include_console: external_exports.boolean().optional().default(true),
+        include_dom: external_exports.boolean().optional().default(true),
+        include_frames: external_exports.boolean().optional().default(true),
+        include_scripts: external_exports.boolean().optional().default(true),
+        include_screenshots: external_exports.boolean().optional().default(true),
+        include_bodies: external_exports.boolean().optional().default(false),
+        include_request_body: external_exports.boolean().optional().default(false),
+        include_response_body: external_exports.boolean().optional().default(false),
+        network_limit: external_exports.number().int().min(1).max(500).optional().default(200),
+        console_limit: external_exports.number().int().min(1).max(500).optional().default(200),
+        max_body_chars: external_exports.number().int().min(100).max(2e4).optional().default(2e4),
+        max_bodies: external_exports.number().int().min(0).max(100).optional().default(20),
+        max_dom_chars: external_exports.number().int().min(1e3).max(1e5).optional().default(3e4)
+      }),
+      handler: async (args = {}) => captureCase({
+        broker,
+        tabId: args.tab_id,
+        outputDir: args.output_dir,
+        options: {
+          includes: {
+            network: args.include_network,
+            console: args.include_console,
+            dom: args.include_dom,
+            frames: args.include_frames,
+            scripts: args.include_scripts,
+            screenshots: args.include_screenshots
+          },
+          includeBodies: args.include_bodies,
+          includeRequestBody: args.include_request_body,
+          includeResponseBody: args.include_response_body,
+          maxBodyChars: args.max_body_chars,
+          maxBodies: args.max_bodies,
+          networkLimit: args.network_limit,
+          consoleLimit: args.console_limit,
+          maxDomChars: args.max_dom_chars
+        }
+      })
+    }],
     ["browser_downloads", {
       description: "Lists recent Chrome downloads by metadata. It does not expose local file contents or paths.",
       annotations: readOnly,
@@ -41216,7 +41687,7 @@ async function start() {
   for (const [name, tool] of createBrowserTools(broker, {
     extensionId,
     port,
-    extensionDir: import_node_path4.default.resolve(process.cwd(), "extension")
+    extensionDir: import_node_path5.default.resolve(process.cwd(), "extension")
   })) {
     mcp.registerTool(name, { description: tool.description, inputSchema: tool.inputSchema, annotations: tool.annotations }, async (args) => {
       try {

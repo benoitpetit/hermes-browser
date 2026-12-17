@@ -12,6 +12,7 @@ import {
   detectLocalExtensionInstall,
   DEFAULT_EXTENSION_ID,
 } from './setup-status.mjs';
+import { captureCase } from './capture-case.mjs';
 
 const tabId = z.number().int().positive().optional().describe('ID of an open Chrome tab. Omit only when a tab is selected.');
 const base = { tab_id: tabId };
@@ -328,6 +329,51 @@ export function createBrowserTools(broker, options = {}) {
       annotations: readOnly,
       inputSchema: { ...base, level: z.enum(['debug', 'info', 'warn', 'error']).optional().default('debug'), limit: z.number().int().min(1).max(500).optional().default(100) },
       handler: async ({ tab_id, level = 'debug', limit = 100 } = {}) => broker.request('browser.console', { tab_id, level, limit }),
+    }],
+    ['browser_capture_case', {
+      description: 'Captures a bounded, point-in-time evidence bundle (network, console, DOM, frames, scripts, screenshots) into a new directory. Metadata is redacted; bodies and source maps are opt-in. Does not overwrite an existing directory.',
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      inputSchema: z.object({
+        tab_id: tabId,
+        output_dir: z.string().min(1).max(4000).optional(),
+        include_network: z.boolean().optional().default(true),
+        include_console: z.boolean().optional().default(true),
+        include_dom: z.boolean().optional().default(true),
+        include_frames: z.boolean().optional().default(true),
+        include_scripts: z.boolean().optional().default(true),
+        include_screenshots: z.boolean().optional().default(true),
+        include_bodies: z.boolean().optional().default(false),
+        include_request_body: z.boolean().optional().default(false),
+        include_response_body: z.boolean().optional().default(false),
+        network_limit: z.number().int().min(1).max(500).optional().default(200),
+        console_limit: z.number().int().min(1).max(500).optional().default(200),
+        max_body_chars: z.number().int().min(100).max(20000).optional().default(20000),
+        max_bodies: z.number().int().min(0).max(100).optional().default(20),
+        max_dom_chars: z.number().int().min(1000).max(100000).optional().default(30000),
+      }),
+      handler: async (args = {}) => captureCase({
+        broker,
+        tabId: args.tab_id,
+        outputDir: args.output_dir,
+        options: {
+          includes: {
+            network: args.include_network,
+            console: args.include_console,
+            dom: args.include_dom,
+            frames: args.include_frames,
+            scripts: args.include_scripts,
+            screenshots: args.include_screenshots,
+          },
+          includeBodies: args.include_bodies,
+          includeRequestBody: args.include_request_body,
+          includeResponseBody: args.include_response_body,
+          maxBodyChars: args.max_body_chars,
+          maxBodies: args.max_bodies,
+          networkLimit: args.network_limit,
+          consoleLimit: args.console_limit,
+          maxDomChars: args.max_dom_chars,
+        },
+      }),
     }],
     ['browser_downloads', {
       description: 'Lists recent Chrome downloads by metadata. It does not expose local file contents or paths.',

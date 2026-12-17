@@ -1,0 +1,385 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { redactBodyText, redactUrl } from '../extension/helpers.mjs';
+
+const DEFAULT_MAX_BODY = 20000;
+const MAX_TOTAL_BYTES = 100 * 1024 * 1024;
+
+function boundedInt(value, fallback, minimum, maximum) {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(maximum, Math.max(minimum, Math.trunc(parsed)));
+}
+
+function exists(file) {
+  return stat(file).then(() => true, () => false);
+}
+
+async function writePrivate(file, content) {
+  await mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+  await writeFile(file, content, { mode: 0o600 });
+}
+
+async function writeJson(file, value) {
+  await writePrivate(file, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+async function sha256(file) {
+  const content = await readFile(file);
+  return createHash('sha256').update(content).digest('hex');
+}
+
+async function inventory(root) {
+  const rows = [];
+  async function walk(directory, relative = '') {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const relativePath = relative ? `${relative}/${entry.name}` : entry.name;
+      const fullPath = path.join(directory, entry.name);
+      if (entry.isDirectory()) {
+        await walk(fullPath, relativePath);
+      } else if (entry.isFile()) {
+        const info = await stat(fullPath);
+        rows.push({ path: relativePath, size: info.size, sha256: await sha256(fullPath) });
+      }
+    }
+  }
+  await walk(root);
+  return rows.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+function buildHar(rows) {
+  const entries = rows.map((row) => {
+    const started = Number.isFinite(row.startedAt) ? new Date(row.startedAt).toISOString() : new Date().toISOString();
+    const headers = (headersObject) => Object.entries(headersObject ?? {}).map(([name, value]) => ({ name, value: String(value) }));
+    const body = typeof row.response_body === 'string' ? row.response_body : undefined;
+    return {
+      startedDateTime: started,
+      request: {
+        method: String(row.method ?? 'GET'),
+        url: redactUrl(row.url),
+        httpVersion: 'HTTP/1.1',
+        headers: headers(row.requestHeaders),
+        queryString: [],
+        cookies: [],
+        headersSize: -1,
+        bodySize: -1,
+      },
+      response: {
+        status: Number.isFinite(row.status) ? row.status : 0,
+        statusText: '',
+        httpVersion: 'HTTP/1.1',
+        headers: headers(row.responseHeaders),
+        cookies: [],
+        content: body === undefined
+          ? { size: 0, mimeType: String(row.mimeType ?? ''), text: '' }
+          : { size: Buffer.byteLength(body), mimeType: String(row.mimeType ?? ''), text: body, encoding: 'text' },
+        redirectURL: '',
+        httpVersionOptional: 'HTTP/1.1',
+      },
+      timings: { send: 0, wait: 0, receive: 0 },
+      _hermes: {
+        requestId: row.requestId,
+        type: row.type,
+        failure: row.failure,
+        responseBodyTruncated: row.response_body_truncated === true,
+        requestBodyTruncated: row.request_body_truncated === true,
+      },
+    };
+  });
+  return {
+    log: {
+      version: '1.2',
+      creator: { name: 'hermes-browser-capture', version: '0.1.0' },
+      entries,
+    },
+  };
+}
+
+function redactText(value, mimeType, maxChars) {
+  return redactBodyText(value, mimeType, maxChars);
+}
+
+export async function captureCase({ broker, tabId, outputDir, options = {} }) {
+  if (!broker || typeof broker.request !== 'function') throw new TypeError('A broker with request() is required.');
+  const includes = {
+    network: true,
+    console: true,
+    dom: true,
+    frames: true,
+    scripts: true,
+    screenshots: true,
+    ...(options.includes ?? {}),
+  };
+  const includeBodies = options.includeBodies === true;
+  const includeRequestBody = options.includeRequestBody === true;
+  const includeResponseBody = options.includeResponseBody === true;
+  const maxBodyChars = boundedInt(options.maxBodyChars, DEFAULT_MAX_BODY, 100, 20000);
+  const maxBodies = boundedInt(options.maxBodies, 20, 0, 100);
+  const networkLimit = boundedInt(options.networkLimit, 200, 1, 500);
+  const consoleLimit = boundedInt(options.consoleLimit, 200, 1, 500);
+  const maxDomChars = boundedInt(options.maxDomChars, 30000, 1000, 100000);
+  const caseId = options.caseId ?? new Date().toISOString().replace(/[:.]/g, '-');
+  const finalDir = path.resolve(outputDir ?? path.resolve(process.cwd(), 'captures', caseId));
+  if (await exists(finalDir)) throw new Error(`Output directory already exists: ${finalDir}`);
+  const tempDir = `${finalDir}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`;
+  await mkdir(path.dirname(finalDir), { recursive: true, mode: 0o700 });
+  await mkdir(tempDir, { recursive: true, mode: 0o700 });
+
+  const warnings = [];
+  const errors = [];
+  const sections = {};
+  let scriptCount = 0;
+  const write = (relative, content) => writePrivate(path.join(tempDir, relative), content);
+  const writeJsonFile = (relative, value) => writeJson(path.join(tempDir, relative), value);
+
+  try {
+    let targetTabId = Number.isInteger(tabId) ? tabId : null;
+    if (targetTabId === null) {
+      const tabs = await broker.request('browser.tabs') ?? [];
+      const selected = tabs.find((tab) => tab.selected === true)
+        ?? tabs.find((tab) => tab.active === true)
+        ?? tabs.find((tab) => tab.controllable !== false);
+      if (!selected || !Number.isInteger(selected.id)) throw new Error('No controllable tab is available for capture.');
+      targetTabId = selected.id;
+    }
+
+    if (includes.frames) {
+      try {
+        const frames = await broker.request('browser.frames', { tab_id: targetTabId }) ?? [];
+        sections.frames = frames;
+        await writeJsonFile('frames.json', frames);
+        const frameSnapshots = [];
+        for (const frame of frames) {
+          if (frame.parent_id === null) continue;
+          try {
+            const snapshot = await broker.request('browser.snapshot', {
+              tab_id: targetTabId,
+              frame_id: frame.id,
+              full: true,
+              max_chars: maxDomChars,
+            });
+            frameSnapshots.push({ frame_id: frame.id, snapshot });
+          } catch (error) {
+            frameSnapshots.push({ frame_id: frame.id, error: error instanceof Error ? error.message : String(error) });
+            warnings.push(`Frame ${frame.id} could not be snapshotted: ${error instanceof Error ? error.message : String(error)}`);
+          }
+        }
+        await writeJsonFile('frames/controls.json', frameSnapshots);
+      } catch (error) {
+        errors.push(`frames: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+
+    let networkRows = [];
+    if (includes.network) {
+      try {
+        networkRows = await broker.request('browser.network.list', { tab_id: targetTabId, limit: networkLimit }) ?? [];
+        if (includeBodies && maxBodies > 0) {
+          let bodies = 0;
+          for (const index of networkRows.keys()) {
+            if (bodies >= maxBodies) {
+              warnings.push(`Body capture stopped at ${maxBodies} requests.`);
+              break;
+            }
+            try {
+              const enriched = await broker.request('browser.network.get', {
+                tab_id: targetTabId,
+                request_id: networkRows[index].requestId,
+                include_body: includeResponseBody,
+                include_request_body: includeRequestBody,
+                max_body_chars: maxBodyChars,
+              });
+              const merged = { ...networkRows[index], ...enriched };
+              if (typeof merged.response_body === 'string') {
+                merged.response_body = redactBodyText(merged.response_body, networkRows[index].mimeType ?? '', maxBodyChars);
+              }
+              if (typeof merged.request_body === 'string') {
+                merged.request_body = redactBodyText(merged.request_body, networkRows[index].requestMimeType ?? networkRows[index].mimeType ?? '', maxBodyChars);
+              }
+              networkRows[index] = merged;
+              bodies += 1;
+            } catch (error) {
+              warnings.push(`Body capture skipped ${networkRows[index].requestId}: ${error instanceof Error ? error.message : String(error)}`);
+            }
+          }
+        }
+        await writeJsonFile('network.json', { tab_id: targetTabId, count: networkRows.length, rows: networkRows });
+        await writeJsonFile('network.har', buildHar(networkRows));
+      } catch (error) {
+        errors.push(`network: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+
+    if (includes.console) {
+      try {
+        const rows = (await broker.request('browser.console', { tab_id: targetTabId, level: 'debug', limit: consoleLimit }) ?? [])
+          .map((row) => ({ ...row, text: redactBodyText(row.text ?? '', 'text/plain', 4000) }));
+        sections.console = rows;
+        await writeJsonFile('console.json', { tab_id: targetTabId, count: rows.length, rows });
+      } catch (error) {
+        errors.push(`console: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+
+    if (includes.dom) {
+      try {
+        const snapshot = await broker.request('browser.snapshot', {
+          tab_id: targetTabId,
+          full: true,
+          max_chars: maxDomChars,
+        });
+        sections.dom = snapshot;
+        await writeJsonFile('dom/controls.json', snapshot);
+        const htmlResult = await broker.request('browser.evaluate', {
+          tab_id: targetTabId,
+          script: 'document.documentElement.outerHTML',
+        });
+        const html = typeof htmlResult?.result === 'string' ? htmlResult.result : '';
+        await write('dom/document.html', redactText(html, 'text/html', maxDomChars));
+        await write('dom/text.txt', redactText(snapshot?.text ?? '', 'text/plain', maxDomChars));
+      } catch (error) {
+        errors.push(`dom: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+
+    if (includes.scripts) {
+      try {
+        const scriptResult = await broker.request('browser.evaluate', {
+          tab_id: targetTabId,
+          script: `JSON.stringify(Array.from(document.scripts).map((script, index) => ({
+            index,
+            src: script.src ?? '',
+            text: script.textContent ?? '',
+            type: script.type || '',
+            async: script.async === true,
+            defer: script.defer === true,
+            crossOrigin: script.crossOrigin === true,
+            integrity: script.integrity ?? '',
+          })))`,
+        });
+        const scripts = typeof scriptResult?.result === 'string'
+          ? JSON.parse(scriptResult.result)
+          : scriptResult?.result ?? [];
+        const manifest = { tab_id: targetTabId, count: scripts.length, scripts: [] };
+        for (const script of scripts) {
+          const entry = {
+            index: script.index,
+            src: redactUrl(script.src),
+            type: script.type,
+            async: script.async,
+            defer: script.defer,
+            crossOrigin: script.crossOrigin,
+            integrity: script.integrity,
+            sourceMap: null,
+            file: null,
+            truncated: false,
+          };
+          const text = redactText(script.text ?? '', 'text/javascript', maxDomChars);
+          if (typeof script.text === 'string' && script.text.length > text.length) entry.truncated = true;
+          if (script.src) {
+            const network = networkRows.find((row) => row.url === script.src || redactUrl(row.url) === redactUrl(script.src));
+            const body = includeBodies ? network?.response_body : null;
+            if (typeof body === 'string') {
+              const digest = createHash('sha256').update(body).digest('hex').slice(0, 16);
+              const relative = `scripts/external-${digest}.js`;
+              await write(relative, redactText(body, script.type || 'text/javascript', maxDomChars));
+              entry.file = relative;
+              if (body.length > maxDomChars) entry.truncated = true;
+            } else {
+              entry.note = includeBodies ? 'External body was not retained or body capture was limited.' : 'Set include_bodies to retain external script bodies.';
+            }
+          } else {
+            const relative = `scripts/inline-${String(script.index).padStart(3, '0')}.js`;
+            await write(relative, text);
+            entry.file = relative;
+          }
+          const sourceMap = /sourceMappingURL=([^\s'"]+)/.exec(text.slice(-4000));
+          if (sourceMap) entry.sourceMap = redactUrl(sourceMap[1]);
+          manifest.scripts.push(entry);
+          scriptCount += 1;
+        }
+        sections.scripts = manifest;
+        await writeJsonFile('scripts/manifest.json', manifest);
+      } catch (error) {
+        errors.push(`scripts: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+
+    if (includes.screenshots) {
+      try {
+        for (const [relative, fullPage] of [['viewport.png', false], ['full-page.png', true]]) {
+          const shot = await broker.request('browser.screenshot', {
+            tab_id: targetTabId,
+            full_page: fullPage,
+            format: 'png',
+          });
+          if (typeof shot?.data !== 'string') throw new Error('Screenshot response did not include base64 data.');
+          await write(`screenshots/${relative}`, shot.data);
+        }
+      } catch (error) {
+        errors.push(`screenshots: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+
+    const files = await inventory(tempDir);
+    const totalBytes = files.reduce((total, file) => total + file.size, 0);
+    if (totalBytes > MAX_TOTAL_BYTES) throw new Error(`Capture exceeds the ${MAX_TOTAL_BYTES}-byte limit.`);
+    const status = errors.length === 0 ? 'complete' : 'partial';
+    const manifest = {
+      schema: 'hermes-browser-capture/1',
+      caseId,
+      createdAt: new Date().toISOString(),
+      status,
+      tabId: targetTabId,
+      options: {
+        includes,
+        includeBodies,
+        includeRequestBody,
+        includeResponseBody,
+        maxBodyChars,
+        maxBodies,
+        networkLimit,
+        consoleLimit,
+        maxDomChars,
+      },
+      sections: Object.fromEntries(Object.entries(sections).map(([name, value]) => [
+        name,
+        Array.isArray(value) ? { count: value.length } : { count: 1 },
+      ])),
+      files,
+      warnings,
+      errors,
+      limitations: [
+        'Point-in-time capture of retained browser data; network and console logs are bounded and may be incomplete.',
+        'Screenshots are not redacted and may contain visible sensitive data; treat the bundle as sensitive.',
+        'External script bodies are included only when body capture is enabled and the response is retained.',
+      ],
+      redaction: {
+        policy: 'standard',
+        note: 'URLs, headers, network metadata, console text, DOM text, and script text are redacted where supported; screenshots are not redacted.',
+      },
+    };
+    await writeJsonFile('manifest.json', manifest);
+    await rename(tempDir, finalDir);
+    return {
+      caseId,
+      caseDir: finalDir,
+      status,
+      tabId: targetTabId,
+      counts: {
+        network: networkRows.length,
+        console: sections.console?.length ?? 0,
+        frames: sections.frames?.length ?? 0,
+        scripts: scriptCount,
+        files: files.length,
+      },
+      warnings,
+      errors,
+      manifest,
+    };
+  } catch (error) {
+    await rm(tempDir, { recursive: true, force: true }).catch(() => {});
+    throw error;
+  }
+}
