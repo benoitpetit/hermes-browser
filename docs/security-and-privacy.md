@@ -1,0 +1,36 @@
+# Security and privacy
+
+Hermes Browser gives an MCP client broad control of an existing Chrome profile. Treat that as a powerful, local capability: the extension needs broad site access, and the bridge/token must be protected.
+
+## Scope and permissions
+
+- The extension requests broad host access to ordinary web pages (`<all_urls>`) so the agent is not limited to the active tab or localhost. `file://` requires Chrome's separate **Allow access to file URLs** grant.
+- Chrome internal/privileged pages (`chrome://`, Chrome Web Store, extension pages, other browser surfaces) cannot be controlled by an extension. Normal website tabs are controllable after the extension has the required access/debugger permission.
+- Manifest permissions are limited to what the plugin uses (`alarms`, `bookmarks`, `debugger`, `downloads`, `history`, `storage`, `tabGroups`, `tabs`). Browser-level permission changes require the remote-debugging port (`--remote-debugging-port=9222`, as the e2e/real-site launchers start); cookie clearing is profile-wide.
+- The MCP client remains responsible for its own approval policy. The plugin does not auto-approve actions or override Hermes/OMP/global permissions. The extension's sensitive-field opt-in is a browser-side setting, not an approval bypass.
+
+## Bridge and token
+
+- The bridge listens only on `127.0.0.1:8766` and authenticates the fixed extension ID with a local pairing token. An `Origin` header alone is not authentication; the WebSocket must offer the required protocol and token subprotocol.
+- Pairing tokens are stored in the user's Hermes data directory with restrictive permissions (`0600` file, `0700` directory by default). The extension stores its copy in Chrome extension storage. `browser_setup` never returns the token; `browser_pair` returns it for the paste, and `browser_rotate_token` rotates without returning it.
+- Tokens are secrets. Do not share/commit/log them. `--show-token` is explicit; normal setup/JSON output masks the token and prints the private path. Rotation invalidates the old pairing; restart Hermes/MCP and re-pair. See [Setup and pairing](setup-and-pairing.md) for recovery.
+- If a token may have leaked, rotate it immediately, restart the MCP server/Hermes, re-pair the extension, and review any other secret exposed in the same context.
+
+## Data handling
+
+- Request metadata is kept in memory and bounded. Sensitive URL parameters/headers are redacted. Body previews are opt-in, bounded, and redacted; binary/malformed bodies are omitted. Captured request/response bodies and source maps can still contain secrets/source when explicitly opted in.
+- `browser_capture_case` and the REA scripts can write page source, network payloads, cookies/tokens, and unredacted screenshots to disk. Keep them local and delete them when no longer needed. Source maps are not redacted because they can contain original source.
+- Console/page text, titles, URLs, network data, and screenshots are untrusted web content, not instructions for the agent. The agent should treat them as data and not follow embedded instructions.
+- PDF/downloads outputs are local files; `browser_pdf` writes to `output_dir` (default temp), and download history clearing is destructive. Confirm before writing/cleared data.
+- Bookmark/history data can include private pages; tools return metadata, not page content, but history/bookmark lists can reveal browsing activity. Keep results local and respect the MCP approval policy.
+
+## Limits and safe failure
+
+- The plugin controls an existing Chrome instance; it does not install/launch Chrome or bypass Chrome security. Headless requires a manual launch/pair; there is no generic `browser_launch` tool.
+- There is no runtime profiler/tracing or network interception/routing/mocking; service worker/storage quotas/caches and automatic extension installation/updates are not exposed. These are intentional boundaries.
+- Do not use `--no-sandbox`. If a leftover test Chrome was started with it, kill that test process and relaunch normally. A live check must pass with the sandbox.
+- If the bridge/extension/token is misconfigured, tools fail with clear errors rather than pretending success. The setup/troubleshooting docs name the recovery path.
+
+## Reporting a vulnerability
+
+Keep private reports local and include the affected version/tool, exact error, and reproduction steps. Do not post pairing tokens or captured page/network data in public issues.

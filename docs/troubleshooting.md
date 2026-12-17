@@ -1,0 +1,58 @@
+# Troubleshooting
+
+Start with the current state: `browser_setup` (read-only) and `browser_status`/`browser_tabs` in Hermes, or `node /path/to/hermes-browser/scripts/setup-bridge.mjs --check` from a shell. Use `--json` for machine-readable output. Do not paste tokens into logs/tickets.
+
+## Bridge/port
+
+- The bridge uses **127.0.0.1:8766**. A WebSocket `404` on `8765` means another HTTP service answered there; confirm the extension URL, CSP, and `HERMES_BROWSER_PORT` all use 8766. Do not kill an unrelated process that owns 8765.
+- If the extension shows a « ! »/offline badge, start Hermes or the hermes-browser MCP server. After an MCP server restart, the extension may take up to ~30 s (Chrome alarm minimum) to reconnect; poll before declaring failure. The options page shows bridge state and a Reconnect button.
+- If the MCP server cannot bind 8766 (EADDRINUSE), another server/process owns it. Identify the owner before stopping it; a second standalone server can conflict with Hermes' server.
+- After changing server/src files, rebuild (`npm run build`) and restart/redeploy the plugin/MCP client. After changing extension files, reload the unpacked extension in `chrome://extensions`. An old server/extension pair can cause confusing errors.
+
+## Extension not detected / not connected
+
+- Load the unpacked extension from the plugin/repo `extension/` via `chrome://extensions` → **Developer mode** → **Load unpacked**; enable **Allow access to all sites** (and **Allow access to file URLs** only if needed); reload it.
+- Confirm the extension ID is the pinned `fljmlgmegdhccacggimenpjgpghifmoh`. A different unpacked path/ID will not match the bridge allowlist. Set `HERMES_BROWSER_EXTENSION_ID` consistently if you intentionally use another ID.
+- The extension may be registered but not connected: enable/reload it, confirm the bridge is listening, and re-pair if needed. Standard profile scans may not cover portable/snap/flatpak installs; check those manually.
+- Chrome's first debugger attachment may show a native warning; that is Chrome's permission boundary, not a Hermes failure.
+
+## No tabs / actions fail
+
+- Check `browser_tabs`; if the target is a privileged page, it will not be controllable. Use a normal website tab.
+- Ensure the extension is enabled/paired and the bridge sees it connected. Select/attach the tab with `browser_select_tab`; input actions activate it and report `activated: true`.
+- Refs expire after DOM changes; take a fresh `browser_snapshot` and reuse frame-scoped refs. Do not blind-retry a generic click; check the exact tool error/state.
+- File uploads require Chrome and the MCP server on the same machine; `file://` requires the file-url grant.
+
+## Sensitive fields / permissions
+
+- Password/one-time-code/financial fields are blocked by default. Enable **Allow the agent to fill sensitive fields** in the extension options for the profile only when needed. This does not bypass the MCP approval policy.
+- Browser-level permission/network/emulation/cookie tools may require `--remote-debugging-port=9222` (browser-level CDP). Without it, they return a clear CDP-unavailable error. Cookie clearing is profile-wide and requires `all: true`.
+
+## Tools missing / setup command not found
+
+- Open a new Hermes session after installing/updating the plugin; check the MCP client/approval settings. `hermes plugins validate . --json` / `hermes plugins doctor . --ci` can validate a checkout.
+- A Hermes plugin installation does not provide npm scripts. In Hermes, use `browser_setup`/`browser_pair`/`browser_rotate_token`. From a shell, use the direct Node script (no npm required) or `npm run setup` in a source checkout. The `hermes-browser-setup` bin exists only if the package was installed/npm-linked/global.
+- Find the installed plugin script with `hermes plugins show hermes-browser` or `find ~/.hermes/plugins -maxdepth 3 -name setup-bridge.mjs`; run `node /path/to/scripts/setup-bridge.mjs --help`.
+- If `npm run setup` says the standalone bundle is stale, run `npm run build` (or `npm test`, which builds/checks). Do not commit stale generated bundles.
+
+## Token missing/invalid/not private
+
+See [Setup and pairing](setup-and-pairing.md) for the full table. Short version:
+
+- Missing token: run setup or `browser_pair`; it creates a private token.
+- Invalid token / non-private store: `browser_rotate_token` (Hermes) or `node scripts/setup-bridge.mjs --rotate-token --show-token` (CLI), restart Hermes/MCP, then `browser_pair`/re-pair. Rotation refuses if `HERMES_BROWSER_TOKEN` is set; unset it or use `HERMES_BROWSER_TOKEN_FILE`. Rotation normalizes the token directory to `0700` and replaces the file with `0600` when possible; if the path is a symlink/directory or permissions cannot change, fix that first.
+- The running MCP server loads the token at startup; restart it after rotation/env changes, then pair with the new token. The old pairing stops working once the new token is active.
+- If the token leaked, rotate immediately, restart, re-pair, and review other exposed secrets.
+
+## PDF/downloads
+
+- `browser_pdf` writes a local file; check `output_dir`/permissions and read the returned path/bytes. It uses the attached tab and `Page.printToPDF`; a privileged/non-attached tab will fail.
+- `browser_downloads_cancel` only affects active downloads; completed downloads cannot be cancelled. `browser_downloads_clear` is destructive and requires `all: true`; verify with `browser_downloads` afterward. `browser_downloads_show` opens the OS file manager, so it is not a reliable headless assertion.
+
+## Headless
+
+Start Chrome manually with `--headless=new --load-extension=<extension>` and a paired profile/bridge; there is no generic launch tool. Window focus may be a no-op; verify with readbacks. Do not use `--no-sandbox`; if a leftover test Chrome was started with it, kill that test process and relaunch normally. Use `npm run test:live:headless` and `capture-real-site --headless` when appropriate.
+
+## Updates/reloads
+
+After a plugin update: `hermes plugins update hermes-browser`, open a new Hermes session, reload the unpacked extension, and re-run setup/status. The installed plugin copy is separate from the source repo; rebuild/redeploy the server after source changes. Keep the extension ID/bridge port/token configuration consistent across profiles.

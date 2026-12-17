@@ -8,6 +8,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  renameSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -92,6 +93,91 @@ export function loadOrCreatePairingToken({ env = process.env, homeDirectory = ho
 
   createTokenFile(tokenFile);
   return readExistingToken(tokenFile);
+}
+
+function prepareTokenDirectory(directory) {
+  let directoryStat;
+  try {
+    directoryStat = lstatSync(directory);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    chmodSync(directory, 0o700);
+    return { directoryCreated: true, permissionsNormalized: false };
+  }
+  if (!directoryStat.isDirectory() || directoryStat.isSymbolicLink()) {
+    throw new Error('The bridge token directory must be a real directory.');
+  }
+  let permissionsNormalized = false;
+  if ((directoryStat.mode & 0o077) !== 0) {
+    try {
+      chmodSync(directory, 0o700);
+      permissionsNormalized = true;
+    } catch {
+      throw new Error('The bridge token directory is not private and could not be set to 0700. Fix its permissions, then rotate the token again.');
+    }
+  }
+  return { directoryCreated: false, permissionsNormalized };
+}
+
+function assertRegularTokenFile(tokenFile) {
+  let fileStat;
+  try {
+    fileStat = lstatSync(tokenFile);
+  } catch (error) {
+    if (error.code === 'ENOENT') return;
+    throw error;
+  }
+  if (!fileStat.isFile() || fileStat.isSymbolicLink()) {
+    throw new Error('The bridge token file must be a regular file, not a symlink or directory. Replace it before rotating.');
+  }
+}
+
+/**
+ * Replace the local pairing token with a new one. The old token is invalid as soon as the
+ * replacement is renamed into place; callers must restart the MCP server/bridge and re-pair
+ * the extension before using the new token.
+ */
+export function rotatePairingToken({ env = process.env, homeDirectory = homedir() } = {}) {
+  if (Object.hasOwn(env, 'HERMES_BROWSER_TOKEN')) {
+    throw new Error('Cannot rotate while HERMES_BROWSER_TOKEN is set; unset it or use a token file.');
+  }
+  const tokenFile = resolvePairingTokenPath({ env, homeDirectory });
+  if (!tokenFile) throw new Error('No token file is available for rotation.');
+  const { directoryCreated, permissionsNormalized } = prepareTokenDirectory(path.dirname(tokenFile));
+  assertRegularTokenFile(tokenFile);
+
+  const temporaryFile = `${tokenFile}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
+  const token = randomBytes(32).toString('hex');
+  const descriptor = openSync(temporaryFile, 'wx', 0o600);
+  try {
+    writeFileSync(descriptor, `${token}\n`, 'utf8');
+    fsyncSync(descriptor);
+  } catch (error) {
+    closeSync(descriptor);
+    unlinkSync(temporaryFile);
+    throw error;
+  }
+  closeSync(descriptor);
+
+  try {
+    renameSync(temporaryFile, tokenFile);
+    chmodSync(tokenFile, 0o600);
+  } catch (error) {
+    try {
+      unlinkSync(temporaryFile);
+    } catch {
+      // Best effort: the temporary file must not be left behind.
+    }
+    throw error;
+  }
+
+  return {
+    token,
+    tokenPath: tokenFile,
+    directoryCreated,
+    directoryPermissionsNormalized: permissionsNormalized,
+  };
 }
 
 function createTokenFile(tokenFile) {

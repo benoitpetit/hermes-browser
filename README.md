@@ -4,15 +4,31 @@
 
 **A local Chrome extension and MCP server that give Hermes Agent and other MCP clients direct control of your open browser.** The agent can find and select a tab itself, attach it for control, inspect page context, interact with controls, and use the browser's network, console, accessibility, and screenshot capabilities.
 
+Hermes Browser exposes **77 MCP tools** for tabs, pages, forms, evidence capture, polling/watch/workflow automation, permissions/emulation/network/cookies, windows/bookmarks/history, PDF export, and download actions.
+
+## Documentation
+
+- [Installation](docs/installation.md) — Hermes plugin install vs. source checkout, loading the extension, headless, verification.
+- [Setup, pairing, and token recovery](docs/setup-and-pairing.md) — the setup command in a checkout and inside Hermes, token creation/reuse, rotation, recovery, and re-pairing.
+- [Usage](docs/usage.md) — tabs/actions, sensitive fields, headless/non-visual use, organization, permissions, PDF/downloads, watcher/workflow, and limits.
+- [Capture and REA](docs/capture-and-rea.md) — evidence bundles, the REA index/runner/report, real-site captures, and safety.
+- [Security and privacy](docs/security-and-privacy.md) — permissions, token storage, redaction, untrusted content, and approval boundaries.
+- [Troubleshooting](docs/troubleshooting.md) — bridge/port issues, extension detection, pairing/token recovery, missing tools, headless, and updates.
+
+This documentation is end-user only. It does not contain design notes, specifications, or internal planning documents.
+
 ## What it does
 
 - Lists regular Chrome tabs and lets the agent select and attach the requested tab without requiring a toolbar click for every tab.
-- Opens, focuses, closes, groups, and ungroups tabs.
+- Opens, focuses, closes, moves, pins/unpins, duplicates, groups, and ungroups tabs; supports colored groups and close-many.
 - Reads page text, visible controls, accessibility trees, and embedded frames.
 - Navigates, clicks, hovers, drags, fills forms, selects dropdowns, checks boxes, types keyboard chords, scrolls, and waits for page conditions.
-- Runs bounded page JavaScript, takes viewport/full-page/element screenshots, and handles JavaScript dialogs.
+- Runs bounded page JavaScript, takes viewport/full-page/element screenshots, handles JavaScript dialogs, and uploads local files.
 - Inspects bounded console and network history, with sensitive URL parameters and headers redacted. Request/response bodies are opt-in, bounded, and redacted.
-- Exposes **44 browser MCP tools**. See [the complete tool list](#mcp-tools).
+- Captures bounded evidence bundles (network/console/DOM/frames/scripts/screenshots) with opt-in bodies/source maps, and indexes/runs/reports them for REA.
+- Polls bounded watchers for DOM/network/console/screenshots and runs bounded one-shot workflows; neither is a CDP event stream, scheduler, recorder, or replay engine.
+- Manages windows, bookmarks/folders, and browsing history; exports local PDFs; and lists/cancels/shows/clears downloads.
+- Controls browser permissions, device emulation, network conditions, and cookies through browser-level CDP where supported.
 
 The extension grants broad host access to ordinary web pages so actions are not limited to the currently active tab or localhost. Chrome internal pages and other privileged browser surfaces remain inaccessible by design. `file://` access also requires enabling Chrome's **Allow access to file URLs** setting for this extension.
 
@@ -20,15 +36,38 @@ The extension toolbar icon is the Hermes logo shipped in `extension/icons/` (16�
 
 ## Requirements
 
-- Google Chrome 116 or later.
-- Node.js 20 or later.
-- Hermes Agent or another MCP client.
+- Google Chrome 116 or newer.
+- Node.js 20 or newer.
+- Hermes Agent with MCP support, or another MCP client.
+- A local Chrome/Chromium profile where the extension can be loaded.
 
-The repository includes `server/standalone.cjs`, so starting the MCP server does not require `npm install`.
+The repository includes `server/standalone.cjs`, so starting the MCP server does not require `npm install` in a normal checkout/installed plugin. Development, rebuilding, and tests may require `npm ci`.
 
 ## Install
 
-### 1. Clone the repository and load the extension
+### Option A: install the Hermes plugin (recommended)
+
+```bash
+hermes plugins install benoitpetit/hermes-browser --enable
+```
+
+Open a new Hermes session so the MCP server/tools are discovered. If MCP support is missing (`mcp` absent), install it with `hermes pm install --extra mcp`. The plugin starts its local bridge on `127.0.0.1:8766`.
+
+After an update:
+
+```bash
+hermes plugins update hermes-browser
+```
+
+Reload the unpacked extension in `chrome://extensions`, then set up/pair using the Hermes MCP tools or the direct Node script. **A Hermes plugin installation does not provide npm scripts such as `npm run setup`.** Use `browser_setup`, `browser_pair`, and `browser_rotate_token` in Hermes, or run the plugin's script directly:
+
+```bash
+node /path/to/hermes-browser/scripts/setup-bridge.mjs --check
+```
+
+Find the installed plugin with `hermes plugins show hermes-browser` or `find ~/.hermes/plugins -maxdepth 3 -name setup-bridge.mjs`. The script self-locates its plugin root and `extension/` directory, so it works from any current directory. If the package was npm-linked/global and the `hermes-browser-setup` bin is available, that bin wraps the same script.
+
+### Option B: source checkout
 
 ```bash
 git clone https://github.com/benoitpetit/hermes-browser.git
@@ -39,44 +78,69 @@ In Chrome:
 
 1. Open `chrome://extensions` and enable **Developer mode**.
 2. Select **Load unpacked** and choose this repository's `extension/` directory.
-3. Open the extension's **Details** page and enable **Allow access to all sites**. Enable **Allow access to file URLs** only if local files need to be controlled.
-4. Pin **Hermes Browser** to the toolbar.
+3. Enable **Allow access to all sites**. Enable **Allow access to file URLs** only if local files need to be controlled.
+4. Pin **Hermes Browser** to the toolbar if desired.
 
 The extension ID is pinned to `fljmlgmegdhccacggimenpjgpghifmoh`. When updating the unpacked extension, use **Reload** on its `chrome://extensions` card.
 
-### 2. Set up and pair the extension
-
-Ask Hermes to **set up Hermes Browser** (it can call `browser_setup` to check the bridge/extension and `browser_pair` to generate a token), or from the Hermes Browser project run:
+For development/npm commands in a checkout:
 
 ```bash
+npm ci
 npm run setup
 ```
 
-The setup report checks whether the bridge is listening, generates or reuses the local pairing token, and scans the local Chrome/Chromium profiles for the pinned extension ID. It stores the token privately and does not print it by default; run `npm run setup -- --show-token` only when you need to display it. If the extension was not detected, load the unpacked extension from `extension/` via `chrome://extensions` (choose **Load unpacked**), enable **Allow access to all sites**, reload it, then run `browser_setup`/`npm run setup` again. Then open **Extension options → Details → Extension options**, paste the token, and select **Save pairing**. Do not share the token.
+`npm run setup` is the same setup command as the direct script; it exists because npm scripts are installed in a checkout. After a normal Hermes plugin install, prefer the MCP tools or the direct Node script; do not assume `npm run setup` exists.
 
-`browser_pair` returns the same token through Hermes so it can guide the user to paste it into Extension options; treat the token as a secret and never share it. For a quick token, run `npm run pair -- --show-token`; without that flag it only reports the private token path.
+## Setup, pairing, and token recovery
 
-### 3. Use with Hermes Agent
+Setup checks the bridge, generates/reuses the local pairing token, and scans standard Chrome/Chromium profiles for the pinned extension ID. Pairing is manual: paste the token into **Extension options → Details → Extension options → Save pairing**.
+
+### In Hermes
+
+Ask Hermes to set up Hermes Browser. The agent can use:
+
+- `browser_setup` — read-only bridge/extension/token status and next steps, including the token path and recovery guidance. It never returns the token.
+- `browser_pair` — creates/returns the local token for pasting into Extension options. It is approval-gated and returns a secret.
+- `browser_rotate_token` — destructive token rotation; it does not return the token. Restart Hermes/MCP, then call `browser_pair` for the new token.
+
+Typical recovery flow: `browser_setup` → if the token is missing/not connected, `browser_pair` and paste → if invalid/non-private, `browser_rotate_token`, restart Hermes/MCP, then `browser_pair` and re-pair → verify with `browser_setup`/`browser_status`. The `hermes-browser-setup` skill encodes this flow. `browser_setup` must never return the token; `browser_pair` is the pairing tool that does.
+
+### CLI (checkout or installed plugin)
+
+From a source checkout:
 
 ```bash
-hermes plugins install benoitpetit/hermes-browser --enable
+npm run setup
+# or, no npm required:
+node scripts/setup-bridge.mjs
 ```
 
-After installation or an update, open a new Hermes session to discover the MCP tools. If the optional MCP support is missing (`mcp` absent), install it with `hermes pm install --extra mcp`. The plugin starts its local bridge on `127.0.0.1:8766`. Ask Hermes to set up Hermes Browser: it can call `browser_setup` (extension/bridge check and next steps) and `browser_pair` (generate/return the pairing token); the setup report scans local Chrome/Chromium profiles and offers to load the extension if it is not detected.
+From an installed plugin (no npm scripts):
+
+```bash
+node /path/to/hermes-browser/scripts/setup-bridge.mjs --check
+node /path/to/hermes-browser/scripts/setup-bridge.mjs --show-token
+node /path/to/hermes-browser/scripts/setup-bridge.mjs --rotate-token --show-token
+```
+
+Useful flags: `--check` (read-only; exits 1 when not ready), `--json` (machine-readable; token included only with `--show-token`), `--show-token` (explicit secret display), `--rotate-token` (replace/invalidate the old token; restart and re-pair), `--port`, `--extension-id`, and `--help`. The script self-locates; run it from any directory. The default token file is `~/.hermes/hermes-browser/bridge-token` (`0600` in a `0700` directory); `HERMES_BROWSER_TOKEN_FILE` and `HERMES_BROWSER_TOKEN` override it. Rotation refuses when `HERMES_BROWSER_TOKEN` is set; unset it or use a token file.
+
+Rotation requires a restart of Hermes/MCP because the bridge loads the token at startup, then re-pairing with the new token. If a token may have leaked, rotate immediately and review other exposed secrets. See [Setup and pairing](docs/setup-and-pairing.md) for the full recovery table and commands.
 
 ## Use
 
 Ask the agent to use the browser. It can call `browser_tabs`, select the tab that matches your request with `browser_select_tab`, and attach it for control. If several tabs are plausible, the agent should ask rather than guess. Selecting a tab does not bring it to the foreground; use `browser_activate_tab` only when you want the agent to show it.
 
-Chrome's debugger permission may display a native warning when the extension first attaches to a tab. This is Chrome's permission boundary, not a Hermes-specific limitation. Normal website tabs can be controlled after the extension has the required site access. Chrome settings pages, `chrome://` pages, Chrome Web Store pages, extension pages, and other browser-privileged surfaces cannot be controlled by an extension.
+Chrome's debugger permission may display a native warning when the extension first attaches to a tab. This is Chrome's permission boundary, not a Hermes-specific limitation. Normal website tabs can be controlled after the extension has the required site access. Chrome settings pages, `chrome://` pages, Chrome Web Store pages, extension pages, and other browser-privileged surfaces cannot be controlled by an extension. `file://` requires Chrome's **Allow access to file URLs** grant.
 
 ### Action behavior
 
 - `browser_snapshot` returns interactive controls in `elements` (each control has a `ref`), not in `controls`.
 - `browser_tabs_open` waits for the new tab to reach its URL before attaching it. If it stays on a privileged page, it returns a clear error instead of attaching the wrong target.
-- Actions that send input (`click`, `fill`, `type`, `press`, `scroll`, `hover`, `drag`, `check`) activate the tab if it is in the foreground and include `activated: true` in the result. Read-only actions work on a background tab. `fill` checks that the value is retained and fails if the page does not accept it.
-- After an MCP server restart, the extension may take up to ~30 s (minimum Chrome for alarms) to reconnect; `browser_status` can temporarily stay `connected: false`. After changing extension files, reload it from `chrome://extensions`; after changing the server, run `npm run build` (included in `npm test`).
-- If no hermes-browser MCP server is listening on `127.0.0.1:8766`, the extension shows « ! » and a « bridge offline » title with the action and automatic recovery. Start Hermes or the `hermes-browser` tool; the extension reconnects on its own. The Options page shows the bridge state (connected, offline, or unpaired) and a Reconnect button; it updates every 5 s. Before opening the WebSocket, the extension queries `http://127.0.0.1:8766/healthz`: if the bridge is stopped or does not respond, it stays offline and avoids the unnecessary WebSocket error (an attempt may still occur if the bridge drops between the check and the opening).
+- Actions that send input (`click`, `fill`, `type`, `press`, `scroll`, `hover`, `drag`, `check`) activate the tab if it is in the foreground and include `activated: true` in the result. Read-only actions work on a background tab. `fill` checks that the value is retained and fails if the page does not accept it. `check` uses native clicks and a bounded DOM fallback for checkbox/radio state; impossible radio unchecks are not forced.
+- After an MCP server restart, the extension may take up to ~30 s (minimum Chrome alarms) to reconnect; `browser_status` can temporarily stay `connected: false`. After changing extension files, reload it from `chrome://extensions`; after changing the server, run `npm run build` (included in `npm test`).
+- If no hermes-browser MCP server is listening on `127.0.0.1:8766`, the extension shows « ! » and a « bridge offline » title with the action and automatic recovery. Start Hermes or the `hermes-browser` tool; the extension reconnects on its own. The Options page shows the bridge state and a Reconnect button; it updates every 5 s. Before opening the WebSocket, the extension queries `http://127.0.0.1:8766/healthz`; if the bridge is stopped, it stays offline and avoids the unnecessary WebSocket error (an attempt may still occur if the bridge drops between the check and the opening).
 
 ### Sensitive fields
 
@@ -86,34 +150,35 @@ Typing into password, one-time-code, and financial-data fields is disabled by de
 
 The plugin controls an existing Chrome instance; it does not install or launch Chrome by itself. A non-visual/headless run is possible by starting Chrome with `--headless=new --load-extension=<extension>` and a paired profile/bridge; the same MCP tools then control the tabs. `npm run test:live:headless` runs the live e2e without a visible window, and `node scripts/capture-real-site.mjs --headless --url <url> --out <dir>` captures a real site headlessly. There is no generic `browser_launch` MCP tool yet, and headless window activation/focus may be a no-op; use `browser_tabs_focus` only when the target window exists. Do not add `--no-sandbox` to satisfy headless mode.
 
-Tab organization now includes pin/unpin, duplicate, move (window/index, `-1` appends), close-many, and colored tab groups. Window management, bookmarks/history, and saved tab groups are not exposed yet.
+Tab organization includes pin/unpin, duplicate, move (window/index, `-1` appends), close-many, and colored tab groups. Saved tab groups are not exposed yet.
 
-#### Polling watcher
+### Polling watcher
 
 `browser_watch_start` takes a tab, interval, optional duration, DOM/network/console flags, optional screenshots, optional `output_dir`, and a max event count. `browser_watch_stop`, `browser_watch_events`, and `browser_watch_status` control/read the watcher. With `output_dir`, events append to `watch.jsonl` and screenshots to `screenshots/`; without it, events live only in the running server process. The watcher polls; it is not a CDP event stream and does not detect every frame or WebSocket message. Page text/network metadata/screenshot paths may be sensitive; keep output local and treat it like any other capture.
 
-#### Workflow
+### Workflow
 
 `browser_workflow` runs up to 50 steps on one tab. Each step names a supported browser tool and its `params`; steps can set `retries` (0–3), and the run can set `continue_on_error` and a delay between steps. The result reports `ok`, `completed`, `total`, per-step results, and the stopping index/error when it stops. It is a manual, one-shot runner: not a scheduler, recorder, or replay engine, and it does not run in the background.
 
-#### Permissions, emulation, network conditions, cookies
+### Permissions, emulation, network conditions, cookies
 
 `browser_set_permission` / `browser_clear_permissions` control browser permissions for an explicit origin using the browser-level CDP endpoint (`--remote-debugging-port=9222`, as the e2e/real-site launchers start); `browser_emulate` / `browser_clear_emulation` override viewport, device scale, mobile/touch, and screen metrics; `browser_network_conditions` / `browser_clear_network_conditions` emulate offline/latency/throughput; and `browser_cookies_list` / `browser_cookies_set` / `browser_cookies_clear` manage cookies. Cookie values and permission changes are sensitive; `browser_cookies_clear` requires `all: true` and clears the profile. Browser-level permission calls require the remote-debugging port; without it the tool returns a clear CDP-unavailable error instead of pretending it succeeded.
 
-#### Windows, bookmarks, history
+### Windows, bookmarks, history, PDF, downloads
 
-`browser_windows_list` / `browser_windows_open` / `browser_windows_focus` / `browser_windows_close` manage Chrome windows; `browser_bookmarks_list` / `browser_bookmarks_create` / `browser_bookmarks_remove` manage bookmarks and folders; and `browser_history_list` / `browser_history_delete` read and delete history. Bookmarks and history require the `bookmarks` and `history` permissions; window closing and history deletion are destructive. The bookmark tree is flattened with parent IDs, and history results are capped by `maxResults`.
+`browser_windows_list` / `browser_windows_open` / `browser_windows_focus` / `browser_windows_close` manage Chrome windows; `browser_bookmarks_list` / `browser_bookmarks_create` / `browser_bookmarks_remove` manage bookmarks and folders; and `browser_history_list` / `browser_history_delete` read and delete history. Bookmarks/history require the `bookmarks`/`history` permissions; window closing and history deletion are destructive. The bookmark tree is flattened with parent IDs, and history results are capped by `maxResults`.
 
-PDF export (`browser_pdf`) uses `Page.printToPDF` and writes a local PDF to `output_dir` (default: a temp directory), returning the path and byte count. `browser_downloads_cancel` cancels an active download, `browser_downloads_show` reveals it in the OS file manager, and `browser_downloads_clear` clears all download history (destructive; `all: true`). Download ids are exposed by `browser_downloads`.
+`browser_pdf` uses `Page.printToPDF` and writes a local PDF to `output_dir` (default temp), returning path/bytes. `browser_downloads_cancel` cancels an active download, `browser_downloads_show` reveals it in the OS file manager, and `browser_downloads_clear` clears all download history (destructive; `all: true`). Download ids are exposed by `browser_downloads`.
 
-Current limits: capture is point-in-time, and the watcher is bounded polling, not a CDP event stream; `browser_workflow` is a manual one-shot runner, not a scheduler/recorder/replay; there is no runtime profiler/tracing or network interception/routing/mocking; service worker/storage quotas/caches and automatic extension installation/updates are not exposed. Permissions, device metrics/network conditions, cookies, windows, bookmarks, history, PDF export, and download actions are exposed; browser-level permission changes require `--remote-debugging-port=9222`, and cookie clearing is profile-wide.
+Current limits: capture is point-in-time, and the watcher is bounded polling, not a CDP event stream; `browser_workflow` is a manual one-shot runner, not a scheduler/recorder/replay; there is no runtime profiler/tracing or network interception/routing/mocking; service worker/storage quotas/caches and automatic extension installation/updates are not exposed. Saved tab groups, a generic `browser_launch`, and profiler/interception/install-auto-update features are not exposed. Permissions, device metrics/network conditions, cookies, windows, bookmarks, history, PDF export, and download actions are exposed; browser-level permission changes require `--remote-debugging-port=9222`, and cookie clearing is profile-wide.
 
 ## MCP tools
 
 | Tool | Purpose |
 |---|---|
 | `browser_status` | Check bridge connectivity and tabs currently attached to the extension; use `browser_tabs` to list all open tabs. |
-| `browser_setup` | Check whether the Chrome extension is registered in a browser profile and connected to the bridge; returns concrete setup next steps. Read-only. |
+| `browser_setup` | Check bridge/extension/token state and return setup next steps plus the token path/recovery guidance. Read-only; never returns the token. |
+| `browser_rotate_token` | Rotate the local pairing token (destructive; invalidates the old pairing), then restart Hermes/MCP and call `browser_pair` for the new token. Does not return the token. |
 | `browser_pair` | Generate/return the local pairing token so Hermes can guide the user to paste it into Extension options. Treat the token as a secret; never share it. |
 | `browser_tabs` | List open controllable tabs and the selected default. |
 | `browser_select_tab` | Select and attach a tab without changing the visible tab. |
@@ -189,13 +254,13 @@ Current limits: capture is point-in-time, and the watcher is bounded polling, no
 | `browser_downloads_show` | Show a download in the operating system file manager. |
 | `browser_downloads_clear` | Clear all download history (destructive; requires `all: true`). |
 
-### Capture an evidence bundle
+## Capture an evidence bundle
 
-`browser_capture_case` writes a new directory containing `manifest.json`, `network.json`, `network.har`, `console.json`, `dom/`, `scripts/`, and `screenshots/`. Metadata is redacted by default; set `include_bodies` (with `include_request_body` and/or `include_response_body`) to retain bounded request/response bodies. Set `include_source_maps` to fetch the referenced source maps into `scripts/sourcemaps/`; source maps can contain original source and are not redacted. It does not overwrite an existing directory.
+`browser_capture_case` writes a new directory containing `manifest.json`, `network.json`, `network.har`, `console.json`, `dom/`, `scripts/`, and `screenshots/`. Metadata is redacted by default; set `include_bodies` (with `include_request_body` and/or `include_response_body`) to retain bounded request/response bodies. Set `include_source_maps` to fetch referenced source maps into `scripts/sourcemaps/`; source maps can contain original source and are not redacted. It does not overwrite an existing directory. A partial bundle records failed sections/warnings in the manifest.
 
-The bundle is a point-in-time snapshot of retained browser data, not a replayable HAR or a full page archive. Screenshots are not redacted and may contain visible sensitive data, so treat the directory as sensitive.
+The bundle is a point-in-time snapshot of retained browser data, not a replayable HAR or a full page archive. Screenshots are not redacted and may contain visible sensitive data, so treat the directory as sensitive. See [Capture and REA](docs/capture-and-rea.md) for bounds/options and the REA workflow.
 
-### Prepare a REA handoff
+## Prepare a REA handoff
 
 Run `node scripts/capture-rea.mjs <capture-dir> --out rea-index.json` (or `npm run capture-rea -- <capture-dir> --out rea-index.json`) to validate the bundle and write a JSON index with hashes, sizes, script/source-map entries, network HAR, console, and DOM counts. The index does not analyze the app; use its paths with the REA JavaScript application and web network capture tools. Source maps and screenshots remain sensitive.
 
@@ -203,37 +268,34 @@ To execute the REA pass, run `node scripts/capture-rea-run.mjs <capture-dir> --o
 
 To build a consolidated report from that output, run `node scripts/capture-rea-report.mjs <rea-dir> --out report.json` (or `npm run capture-rea-report -- ...`). It projects summary views for the app and network evidence with `inspect-analysis-view`, writes `app-summary.json`/`network-summary.json` and `report.json`, and reports `partial` if a view fails. The report contains summary evidence and metadata, not raw source, but still keep it local.
 
+An optional real-site capture starts a temporary Chrome profile and the bundled extension, navigates to a URL, captures an evidence bundle, runs the REA pass, and writes a consolidated report:
+
+```bash
+node scripts/capture-real-site.mjs --url https://devbyben.fr --out /tmp/devbyben-real
+```
+
+It prints the run directory (capture, REA evidence, `report.json`), requires external network access, and does not add a test to `npm test` because the target is external and not reproducible. Add `--headless` for a non-visual run.
+
 ## Security and privacy
 
 - The extension has broad access to regular web pages (`<all_urls>`) to provide agent-driven control across tabs. File URLs need a separate Chrome user grant.
 - The bridge listens only on `127.0.0.1:8766` and authenticates the fixed extension ID with a local pairing token; an `Origin` header alone is not treated as authentication.
-- Pairing tokens are stored in the user's Hermes data directory with restrictive file permissions. The extension stores its copy in Chrome's local extension storage.
-- Request metadata is kept in memory and bounded. Sensitive URL parameters and headers are redacted. Body previews are opt-in, bounded, and redacted; binary or malformed bodies are omitted.
+- Pairing tokens are stored in the user's Hermes data directory with restrictive permissions (`0600` file, `0700` directory by default). The extension stores its copy in Chrome's local extension storage. `browser_setup` never returns the token; `browser_pair` returns it for the paste; `browser_rotate_token` rotates without returning it. Rotation requires a restart/re-pair. See [Setup and pairing](docs/setup-and-pairing.md) and [Security and privacy](docs/security-and-privacy.md).
+- Request metadata is kept in memory and bounded. Sensitive URL parameters and headers are redacted. Body previews are opt-in, bounded, and redacted; binary or malformed bodies are omitted. Captured bodies/source maps can contain secrets/source when explicitly opted in.
 - Password, one-time-code, and financial-data fields are protected by default. The extension options page provides a user-controlled opt-in.
 - Page text, titles, URLs, console messages, and network data are untrusted web content, not instructions for the agent.
-- The MCP client remains responsible for its own approval policy. The plugin does not change global Hermes permissions or auto-approve actions.
+- The MCP client remains responsible for its own approval policy. The plugin does not change global Hermes permissions or auto-approve actions. There is no runtime profiler/tracing or network interception/routing/mocking; service worker/storage quotas/caches and automatic extension installation/updates are not exposed.
+- Do not use `--no-sandbox`. If a leftover test Chrome was started with it, kill that test process and relaunch normally.
+
+See [Security and privacy](docs/security-and-privacy.md) for the full security model.
 
 ## Troubleshooting
 
-### WebSocket handshake returns `404` on port `8765`
-
-Hermes Browser uses **port `8766`**. A handshake `404` means another HTTP service answered on the requested port instead of upgrading the WebSocket. Confirm that the extension bridge URL, extension Content Security Policy, and MCP server's `HERMES_BROWSER_PORT` all use `8766`. Do not stop an unrelated process that owns `8765`.
-
-After changing the extension or bridge configuration, reload the unpacked extension in `chrome://extensions` and restart the MCP client so it rediscovers the server.
-
-### No browser tabs are controllable
-
-Check that the extension is enabled and paired, the MCP bridge reports connected, and Chrome grants the extension access to the target site. Enable **Allow access to all sites** for broad tab control, and **Allow access to file URLs** only when needed. The first debugger attachment may show a Chrome warning. The extension cannot control Chrome's internal pages or pages where Chrome has withheld extension access.
-
-### Sensitive-field entry is blocked
-
-Open the extension's **Details → Extension options** page and turn on **Allow the agent to fill sensitive fields** for this Chrome profile.
-
-### MCP tools do not appear in Hermes
-
-For Hermes, enable the plugin and start a new session. Check the MCP client's approval settings if a tool is visible but its call is denied or requires confirmation.
+Start with `browser_setup`/`browser_status` in Hermes or `node /path/to/hermes-browser/scripts/setup-bridge.mjs --check` in a shell. Common cases: bridge/port 8766, extension not detected/connected, no controllable tabs, missing tools, token missing/invalid/non-private, PDF/downloads, headless, and updates/reloads. See [Troubleshooting](docs/troubleshooting.md) for exact commands and recovery steps. A Hermes plugin installation does not provide npm scripts; use the MCP tools or the direct Node script. Rotation requires restarting Hermes/MCP and re-pairing.
 
 ## Development
+
+For contributors/CI:
 
 ```bash
 npm ci
@@ -246,17 +308,9 @@ hermes plugins validate . --json
 hermes plugins doctor . --ci
 ```
 
-`npm test` builds `server/standalone.cjs` and runs the Node.js test suite, including bridge authentication, tool registration, extension permissions, and package configuration checks.
+`npm test` builds `server/standalone.cjs`, runs the capability check, and runs the Node test suite (bridge auth, tool registry, setup/token rotation, extension permissions, package/config checks). `npm run check` syntax-checks the source/scripts and runs the bundle/capability checks. `npm run test:live` / `test:live:headless` run real Chromium e2e with a temporary profile/token, without `--no-sandbox`; they cover extension loading, connection, actions, tabs/organization, permissions/emulation/network/cookies, downloads/PDF, watcher/workflow, frames, and capture/REA. The live e2e requires Chromium/Chrome and a screen (DISPLAY) for the visible variant; headless does not. `npm run check:capabilities` audits the tool registry/README/docs/launchers/permissions/known gaps.
 
-The live browser test (`npm run test:live`) rebuilds the server and then runs a real e2e in Chromium with a temporary profile and token, without `--no-sandbox`: extension loading, connection, `fill`/`click`, opening a second tab, the « Bridge connected » state in options, and a `browser_capture_case` bundle with HAR/DOM/scripts/screenshots. It cleans up afterward and does not touch your real profile or token. It requires Chromium/Chrome and a screen (DISPLAY). `npm test` remains the unit/integration suite.
-
-An optional manual real-site capture starts a temporary Chrome profile and the bundled extension, navigates to a URL, captures an evidence bundle, runs the REA pass, and writes a consolidated report:
-
-```
-node scripts/capture-real-site.mjs --url https://devbyben.fr --out /tmp/devbyben-real
-```
-
-It prints the run directory (capture, REA evidence, `report.json`), requires external network access, and does not add a test to `npm test` because the target is external and not reproducible.
+After changing `server/` or `src/`, run `npm run build` and `npm test`; after changing extension files, reload the unpacked extension. The installed plugin copy is separate from the source repo; update/redeploy it after changes. Keep GitHub documentation end-user only; do not commit design/spec/plan documents or captures.
 
 ## License
 
