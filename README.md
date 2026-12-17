@@ -52,9 +52,9 @@ Ask Hermes to **set up Hermes Browser** (it can call `browser_setup` to check th
 npm run setup
 ```
 
-The setup report checks whether the bridge is listening, generates or reuses the local pairing token, and scans the local Chrome/Chromium profiles for the pinned extension ID. It prints the token and the next action. If the extension was not detected, load the unpacked extension from `extension/` via `chrome://extensions` (choose **Load unpacked**), enable **Allow access to all sites**, reload it, then run `browser_setup`/`npm run setup` again. Then open **Extension options → Details → Extension options**, paste the token, and select **Save pairing**. Do not share the token.
+The setup report checks whether the bridge is listening, generates or reuses the local pairing token, and scans the local Chrome/Chromium profiles for the pinned extension ID. It stores the token privately and does not print it by default; run `npm run setup -- --show-token` only when you need to display it. If the extension was not detected, load the unpacked extension from `extension/` via `chrome://extensions` (choose **Load unpacked**), enable **Allow access to all sites**, reload it, then run `browser_setup`/`npm run setup` again. Then open **Extension options → Details → Extension options**, paste the token, and select **Save pairing**. Do not share the token.
 
-`browser_pair` returns the same token through Hermes; `browser_setup` reports whether the extension is registered and connected plus concrete next steps. For a quick token only, run `npm run pair` (or `node scripts/pair-bridge.mjs`).
+`browser_pair` returns the same token through Hermes so it can guide the user to paste it into Extension options; treat the token as a secret and never share it. For a quick token, run `npm run pair -- --show-token`; without that flag it only reports the private token path.
 
 ### 3. Use with Hermes Agent
 

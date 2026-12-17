@@ -846,6 +846,11 @@ async function main() {
     ],
   });
   await callTool('browser_click', { ref: formSubmitRef });
+  await callTool('browser_wait', {
+    condition: 'text',
+    text: 'comp|comp@example.com|banana|true',
+    timeout_ms: 2000,
+  });
   assert.equal(
     await evalValue("document.getElementById('form-result').textContent"),
     'comp|comp@example.com|banana|true',

@@ -7,6 +7,7 @@ import {
 } from '../src/bridge-auth.mjs';
 import { DEFAULT_EXTENSION_ID, detectLocalExtensionInstall } from '../src/setup-status.mjs';
 
+const showToken = process.argv.includes('--show-token');
 const extensionId = process.env.HERMES_BROWSER_EXTENSION_ID ?? DEFAULT_EXTENSION_ID;
 const extensionDir = path.resolve(process.cwd(), 'extension');
 const port = Number(process.env.HERMES_BROWSER_PORT ?? 8766);
@@ -33,7 +34,11 @@ console.log(`Extension registration: ${extension.detected ? 'found' : 'not found
 for (const profile of extension.profiles) {
   console.log(`  - ${profile.profile}${profile.path ? ` -> ${profile.path}` : ''}`);
 }
-console.log(`Pairing token: ${token}`);
+if (showToken) {
+  console.log(`Pairing token: ${token}`);
+} else {
+  console.log(`Pairing token: stored at ${tokenPath ?? 'environment'} (mode 0600). Use --show-token to display it.`);
+}
 console.log(`Token source: ${process.env.HERMES_BROWSER_TOKEN ? 'HERMES_BROWSER_TOKEN' : tokenPath ?? 'unknown'}`);
 console.log('');
 if (!bridgeListening) {
@@ -45,4 +50,4 @@ if (!extension.detected) {
   console.log('The extension appears registered. If it is not connected, enable or reload it in chrome://extensions and confirm the bridge is running.');
 }
 console.log('Then ask Hermes to run browser_setup/browser_status (or call browser_status) to verify the connection.');
-if (!tokenConfigured) console.log('No token existed before this run; the token above was generated and stored.');
+if (!tokenConfigured) console.log('No token existed before this run; a new token was generated and stored. Use --show-token to display it.');

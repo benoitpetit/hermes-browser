@@ -92,8 +92,10 @@ check('HAR entries include required size fields', captureSource.includes('header
 check('capture supports opt-in source maps and bounded bodies', ['include_source_maps', 'max_source_maps', 'include_bodies', 'max_bodies', 'max_dom_chars'].every((flag) => toolsSource.includes(flag)));
 check('REA index/runner/report scripts are wired to npm', ['capture-rea', 'capture-rea-run', 'capture-rea-report'].every((script) => packageJson.scripts?.[script]));
 
-const unusedPermissions = ['webRequest', 'webNavigation', 'scripting'].filter((permission) => !background.includes(`chrome.${permission}.`));
-check('debugger, downloads, tabs, tab groups, storage, and alarms are used', ['debugger', 'downloads', 'tabs', 'tabGroups', 'storage', 'alarms'].every((permission) => background.includes(`chrome.${permission}.`)));
+const usedPermissions = ['debugger', 'downloads', 'tabs', 'tabGroups', 'storage', 'alarms'].filter((permission) => background.includes(`chrome.${permission}.`));
+const unusedPermissions = [...new Set(manifest.permissions ?? [])].filter((permission) => !usedPermissions.includes(permission));
+check('manifest declares only used permissions', unusedPermissions.length === 0, unusedPermissions.join(', '));
+check('debugger, downloads, tabs, tab groups, storage, and alarms are used', usedPermissions.length === 6);
 if (unusedPermissions.length) {
   warn('unused browser permissions', `These manifest permissions are not exercised by the current background code: ${unusedPermissions.join(', ')}. Prune them if they are not planned, or document the future capability.`);
 }
@@ -124,8 +126,9 @@ check('headless status is accurate', headlessStatus.startsWith('Headless launch 
 const e2eUncovered = expectedTools.filter((name) => !e2eNames.includes(name));
 if (e2eUncovered.length) warn('not exercised by live e2e', e2eUncovered.join(', '));
 
-const tokenPrint = /console\.log\([^\n]*token|process\.stdout\.write\(`?\$\{loadOrCreatePairingToken/.test(`${await read('scripts/setup-bridge.mjs')}\n${await read('scripts/pair-bridge.mjs')}`);
-if (tokenPrint) warn('pairing token output', 'setup/pair print the local token by design for manual pasting. Keep terminal output private; never commit it. A masked or file-only flow would reduce accidental exposure.');
+const pairSource = await read('scripts/pair-bridge.mjs');
+const setupSource = await read('scripts/setup-bridge.mjs');
+check('pairing CLIs hide the token by default and support --show-token', /--show-token/.test(pairSource) && /--show-token/.test(setupSource) && !/process\.stdout\.write\(`\$\{loadOrCreatePairingToken\}/.test(pairSource));
 
 const json = process.argv.includes('--json');
 const result = {
@@ -190,7 +193,7 @@ if (json) {
   console.log('Security');
   console.log(`  Permissions used: ${['debugger', 'downloads', 'tabs', 'tabGroups', 'storage', 'alarms'].filter((permission) => background.includes(`chrome.${permission}.`)).join(', ')}.`);
   if (unusedPermissions.length) console.log(`  Unused/possible: ${unusedPermissions.join(', ')}.`);
-  if (tokenPrint) console.log('  Pairing token is printed by setup/pair by design; keep terminal output private and never commit it.');
+  console.log('  Pairing tokens are hidden by default; --show-token is explicit and terminal output should stay private.');
   console.log('');
   console.log(`Result: ${hardFailures.length === 0 ? 'PASS' : 'FAIL'} (${hardFailures.length} hard failure(s), ${warnings.length} warning(s)).`);
   for (const warning of warnings) console.log(`WARN ${warning.name}: ${warning.detail}`);

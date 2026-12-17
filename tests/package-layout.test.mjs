@@ -18,7 +18,7 @@ test('Chrome manifest uses a stable extension ID and grants agent-driven browser
   assert.equal(manifest.manifest_version, 3);
   assert.equal(extensionIdFromKey(manifest.key), 'fljmlgmegdhccacggimenpjgpghifmoh');
   assert.deepEqual([...manifest.host_permissions].sort(), ['<all_urls>', 'file:///*']);
-  assert.deepEqual([...manifest.permissions].sort(), ['activeTab', 'alarms', 'debugger', 'downloads', 'scripting', 'storage', 'tabGroups', 'tabs', 'webNavigation', 'webRequest']);
+  assert.deepEqual([...manifest.permissions].sort(), ['alarms', 'debugger', 'downloads', 'storage', 'tabGroups', 'tabs']);
   assert.equal(manifest.background.service_worker, 'background.js');
   assert.equal(manifest.action.default_popup, undefined);
 });

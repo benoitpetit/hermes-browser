@@ -226,7 +226,7 @@ test('negotiates only the non-secret bridge protocol', () => {
   assert.equal(selectBridgeProtocol(new Set([`hb.${'a'.repeat(64)}`])), false);
 });
 
-test('pairing CLI prints the stored token and honors HERMES_BROWSER_TOKEN_FILE', (t) => {
+test('pairing CLI hides the token by default and prints it with --show-token', (t) => {
   const directory = mkdtempSync(path.join(tmpdir(), 'hermes-browser-cli-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const tokenFile = path.join(directory, 'private', 'bridge-token');
@@ -236,26 +236,32 @@ test('pairing CLI prints the stored token and honors HERMES_BROWSER_TOKEN_FILE',
 
   const first = spawnSync(process.execPath, [script], { env, encoding: 'utf8' });
   const second = spawnSync(process.execPath, [script], { env, encoding: 'utf8' });
+  const shown = spawnSync(process.execPath, [script, '--show-token'], { env, encoding: 'utf8' });
 
   assert.equal(first.status, 0, first.stderr);
   assert.equal(second.status, 0, second.stderr);
-  assert.match(first.stdout.trim(), /^[0-9a-f]{64}$/);
+  assert.equal(shown.status, 0, shown.stderr);
+  assert.doesNotMatch(first.stdout.trim(), /^[0-9a-f]{64}$/);
+  assert.match(first.stdout, /--show-token/);
   assert.equal(second.stdout, first.stdout);
-  assert.equal(readFileSync(tokenFile, 'utf8').trim(), first.stdout.trim());
+  assert.equal(shown.stdout.trim(), readFileSync(tokenFile, 'utf8').trim());
   assert.equal(statSync(path.dirname(tokenFile)).mode & 0o777, 0o700);
   assert.equal(statSync(tokenFile).mode & 0o777, 0o600);
 });
 
-test('pairing CLI prints a validated HERMES_BROWSER_TOKEN', (t) => {
+test('pairing CLI validates HERMES_BROWSER_TOKEN without printing it by default', (t) => {
   const token = 'c'.repeat(64);
   const script = fileURLToPath(new URL('../scripts/pair-bridge.mjs', import.meta.url));
   const env = { ...process.env, HERMES_BROWSER_TOKEN: token };
   delete env.HERMES_BROWSER_TOKEN_FILE;
 
-  const result = spawnSync(process.execPath, [script], { env, encoding: 'utf8' });
+  const hidden = spawnSync(process.execPath, [script], { env, encoding: 'utf8' });
+  const shown = spawnSync(process.execPath, [script, '--show-token'], { env, encoding: 'utf8' });
 
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stdout, `${token}\n`);
+  assert.equal(hidden.status, 0, hidden.stderr);
+  assert.equal(shown.status, 0, shown.stderr);
+  assert.doesNotMatch(hidden.stdout, new RegExp(token));
+  assert.equal(shown.stdout, `${token}\n`);
 });
 
 test('refuses a second browser socket without replacing the connected socket', () => {
