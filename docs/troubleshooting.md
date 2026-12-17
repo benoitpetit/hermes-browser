@@ -47,7 +47,7 @@ See [Setup and pairing](setup-and-pairing.md) for the full table. Quick summary:
 ## PDF/downloads
 
 - `browser_pdf` writes a local file; check `output_dir`/permissions and read the returned path/bytes. It uses the attached tab and `Page.printToPDF`; a privileged/non-attached tab will fail.
-- `browser_downloads_cancel` only affects active downloads; completed downloads cannot be cancelled. `browser_downloads_clear` is destructive and requires `all: true`; verify with `browser_downloads` afterward. `browser_downloads_show` opens the OS file manager, so it is not a reliable headless assertion.
+- `browser_downloads_cancel` only affects active downloads; completed downloads cannot be cancelled. `browser_downloads_clear` is destructive and requires `all: true`; verify with `browser_downloads` afterward. `browser_downloads_show` opens the OS file manager, so it is not a reliable headless assertion; the live E2E avoids that call and verifies listing/cancel/clear instead.
 
 ## Headless
 

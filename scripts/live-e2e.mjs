@@ -1082,10 +1082,7 @@ async function main() {
   const downloadBytes = downloadEntry.total_bytes ?? downloadEntry.received_bytes ?? downloadEntry.bytesReceived;
   assert.ok(typeof downloadBytes === 'number', 'The download entry does not expose byte counts.');
   console.log('PASS browser_downloads listed the /download.txt download');
-  const shown = await callTool('browser_downloads_show', { download_id: String(downloadEntry.id) });
-  assert.equal(shown.download_id, String(downloadEntry.id), 'browser_downloads_show did not echo the download id.');
-  assert.equal(shown.shown, true, 'browser_downloads_show did not report the download as shown.');
-  console.log('PASS browser_downloads_show reveals the test download');
+  // Avoid the OS file-manager side effect in the automated suite; browser_downloads_show is a manual side-effect tool.
   const cancelled = await callTool('browser_downloads_cancel', { download_id: String(downloadEntry.id) });
   assert.equal(cancelled.download_id, String(downloadEntry.id), 'browser_downloads_cancel did not echo the download id.');
   const cleared = await callTool('browser_downloads_clear', { all: true });
