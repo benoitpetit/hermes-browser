@@ -7,6 +7,12 @@ description: Set up and pair the Hermes Browser Chrome extension; use the intera
 
 Use this workflow when installing, pairing, or verifying the local Chrome extension behind the Hermes Browser MCP plugin, or when recovering/rotating the pairing token.
 
+## Default runtime and approval
+
+This setup enables `hermes-browser` in the CLI platform toolsets (`platform_toolsets.cli`), so a default Hermes session exposes `mcp__hermes_browser__*` without needing `-t hermes-browser`. Verify with `hermes tools list` and a default chat. The plugin is untrusted; approve write-capable tool calls once in an interactive session. `--yolo` bypasses approvals for the whole run and is only for controlled tests; do not make it the default. The bridge starts with the MCP server and stops with the session; it is not a persistent daemon.
+
+Before a live check, ensure no orphaned `standalone.cjs` is holding 8766 or 8776; the isolated live suite uses 8776 and a stale 8766 can confuse port/pairing checks. Check `ss -ltnp | grep -E ':8766|:8776'` and stop only the known hermes-browser process.
+
 ## Hermes commands (preferred after plugin install)
 
 A Hermes plugin installation does not provide npm scripts such as `npm run setup`. Use the MCP tools:

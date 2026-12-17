@@ -9,6 +9,18 @@ Use this workflow when the user asks the agent to inspect or control Chrome thro
 
 For installation, pairing, token creation/recovery/rotation, use the `hermes-browser-setup` skill; it covers the Hermes MCP tools (`mcp_hermes_browser_browser_setup`, `mcp_hermes_browser_browser_pair`, `mcp_hermes_browser_browser_rotate_token`) and the no-npm CLI.
 
+## Default runtime and approval
+
+This setup enables `hermes-browser` in the CLI platform toolsets (`platform_toolsets.cli`), so a default Hermes session exposes `mcp__hermes_browser__*` without needing `-t hermes-browser`. Verify with `hermes tools list` and a default chat; if the tools are missing, add `hermes-browser` to `platform_toolsets.cli` or start with `-t hermes-browser`.
+
+The plugin is declared untrusted, so Hermes may prompt before write-capable tool calls. Approve once in an interactive session. `--yolo` bypasses approvals for the whole run and is only for controlled tests; do not make it the default. The bridge starts with the MCP server and stops with the session; it is not a persistent daemon.
+
+## Full checkup
+
+1. `hermes mcp test hermes-browser` should report 77 tools.
+2. A default chat (no `-t`) should call `mcp__hermes_browser__browser_navigate` and read a real page title.
+3. `npm run test:live:headless` should pass the full 33-check live suite. Ensure no orphaned `standalone.cjs` is holding 8766 first; the isolated suite uses 8776. Check `ss -ltnp | grep -E ':8766|:8776'` and stop only the known hermes-browser process if one is stale.
+
 ## Choose and attach a target tab
 
 1. Call `mcp_hermes_browser_browser_status`, then `mcp_hermes_browser_browser_tabs` to verify the bridge and list controllable Chrome tabs.

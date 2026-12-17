@@ -2,6 +2,10 @@
 
 This page covers everyday browser control. The authoritative list of all **77 MCP tools** is the tool table in the main [README](../README.md); use the tool names there when calling Hermes directly.
 
+## Default runtime and approval
+
+This setup enables `hermes-browser` in the CLI platform toolsets (`platform_toolsets.cli`), so a default Hermes session exposes `mcp__hermes_browser__*` without needing `-t hermes-browser`. Verify with `hermes tools list` and a default chat. The plugin is untrusted; approve write-capable tool calls once in an interactive session. `--yolo` bypasses approvals for the whole run and is only for controlled tests; do not make it the default. The bridge starts with the MCP server and stops with the session; it is not a persistent daemon.
+
 ## Choose and control a tab
 
 1. Ask the agent to call `browser_status` (bridge/attached tabs) and `browser_tabs` (all controllable tabs).

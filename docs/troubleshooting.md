@@ -56,3 +56,7 @@ Start Chrome manually with `--headless=new --load-extension=<extension>` and a p
 ## Updates/reloads
 
 After a plugin update: `hermes plugins update hermes-browser`, open a new Hermes session, reload the unpacked extension, and re-run setup/status. The installed plugin copy is separate from the source repo. Keep the extension ID/bridge port/token configuration consistent across profiles.
+
+## Live E2E / stale bridge
+
+The isolated live suite uses `127.0.0.1:8776`, while the normal bridge uses 8766. If a standalone server is orphaned after a Hermes session, it can hold 8766 and confuse port/pairing checks; the live suite passed 33/33 after clearing a stale 8766 process. Check `ss -ltnp | grep -E ':8766|:8776'` before a live run and stop only the known hermes-browser standalone, not an unrelated service.
