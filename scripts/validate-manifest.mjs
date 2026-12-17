@@ -9,7 +9,7 @@ const manifestPath = path.join(root, 'extension', 'manifest.json');
 const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
 assert.equal(manifest.manifest_version, 3, 'Chrome Manifest V3 is required.');
 assert.deepEqual([...manifest.host_permissions].sort(), ['<all_urls>', 'file:///*'], 'The extension must have broad page access for user-requested browser control.');
-assert.deepEqual([...manifest.permissions].sort(), ['activeTab', 'alarms', 'debugger', 'downloads', 'scripting', 'storage', 'tabGroups', 'tabs', 'webNavigation', 'webRequest'], 'Browser-control permissions are incomplete or unexpected.');
+assert.deepEqual([...manifest.permissions].sort(), ['alarms', 'bookmarks', 'debugger', 'downloads', 'history', 'storage', 'tabGroups', 'tabs'], 'Browser-control permissions are incomplete or unexpected.');
 assert.equal(manifest.background?.service_worker, 'background.js', 'Service worker is missing.');
 assert.equal(manifest.background?.type, 'module', 'The service worker must be a module.');
 assert.equal(manifest.action?.default_popup, undefined, 'The extension must not require a popup.');
