@@ -9,6 +9,7 @@ import {
 import { bridgeListening } from './setup-command.mjs';
 import { DEFAULT_EXTENSION_ID, detectLocalExtensionInstall } from './setup-status.mjs';
 import {
+  copyToClipboard,
   detectBrowser,
   extensionOptionsUrl,
   installSuggestion,
@@ -21,9 +22,10 @@ export const WIZARD_HELP = `Hermes Browser interactive setup
 Usage:
   hermes-browser-setup [--no-install] [--no-open]
 
-Checks Chrome/Chromium (installing only after confirmation), loads/verifies the
-Hermes Browser extension, creates or reuses the local pairing token, and opens
-the extension options page. The token is shown once so you can paste it.
+Checks Chrome/Chromium (installing only after confirmation), asks whether to
+install the bundled Hermes Browser extension, creates or reuses the local
+pairing token, copies the extension folder/token to the clipboard, opens the
+options page, and can wait until the extension connects.
 
 Options:
   --no-install   Propose browser installation but do not run an installer.
@@ -44,6 +46,23 @@ export function parseWizardOptions(argv) {
     else throw new Error(`Unknown option: ${argument}`);
   }
   return options;
+}
+
+async function waitForBridgeConnection({ port, timeoutMs = 60000, fetchImpl = fetch, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetchImpl(`http://127.0.0.1:${port}/healthz`, { signal: AbortSignal.timeout(1500) });
+      if (response.ok) {
+        const payload = await response.json();
+        if (payload?.connected === true) return true;
+      }
+    } catch {
+      // The bridge may not be listening yet or may be restarting.
+    }
+    await sleep(500);
+  }
+  return false;
 }
 
 function describeProfile(profile) {
@@ -71,6 +90,10 @@ export async function runSetupWizard({
   allowInstall = true,
   openOptions = true,
   showToken = true,
+  copyText = null,
+  waitForConnection = false,
+  waitForConnected = waitForBridgeConnection,
+  connectionTimeoutMs = 60000,
 } = {}) {
   if (typeof ask !== 'function') throw new Error('ask is required for the interactive wizard.');
   if (!pluginRoot) throw new Error('pluginRoot is required.');
@@ -112,22 +135,29 @@ export async function runSetupWizard({
   });
   if (!extension.detected) {
     log('The Hermes Browser extension was not found in the scanned browser profiles.');
-    log(`Load the unpacked extension from: ${extensionDir}`);
-    log('In Chrome/Chromium: open chrome://extensions, enable Developer mode, choose Load unpacked, select that folder, then enable Allow access to all sites.');
-    const answer = await ask('Open chrome://extensions now? [y/N] ');
-    if (/^(y|yes)$/i.test(answer)) {
-      const opened = await openUrl({ url: 'chrome://extensions', browser });
-      if (!opened) log('Could not open chrome://extensions; open it manually.');
-      await ask('Load the extension, then press Enter when done. ');
-      extension = detectExtension({
-        extensionId,
-        homeDirectory,
-        suggestedPath: extensionDir,
-      });
+    log(`Extension folder: ${extensionDir}`);
+    log('Chrome/Chromium install is a one-time manual step: chrome://extensions → Load unpacked → select the extension folder → enable Allow access to all sites.');
+    const answer = await ask('Installer l’extension Hermes Browser dans Chrome maintenant ? [Y/n] ');
+    if (/^(n|no)$/i.test(answer)) {
+      log('Installation skipped. Load the extension later with chrome://extensions → Load unpacked, then run hermes-browser-setup again.');
+      return { exitCode: 1, browser, extension, token: null, tokenPath: null, openedOptions: false, connected: false };
     }
+    if (copyText) {
+      const copied = await copyText({ text: extensionDir });
+      if (copied) log('Extension folder path copied to the clipboard.');
+    }
+    const opened = await openUrl({ url: 'chrome://extensions', browser });
+    if (!opened) log('Could not open chrome://extensions; open it manually.');
+    log(`1) Enable Developer mode. 2) Click Load unpacked. 3) Paste or select: ${extensionDir}`);
+    await ask('Load the extension, then press Enter when done. ');
+    extension = detectExtension({
+      extensionId,
+      homeDirectory,
+      suggestedPath: extensionDir,
+    });
     if (!extension.detected) {
       log('The extension is still not detected. Make sure it is enabled and loaded from this plugin/repo extension folder; standard profile scans may miss portable/snap/flatpak installs.');
-      return { exitCode: 1, browser, extension, token: null, tokenPath: null, openedOptions: false };
+      return { exitCode: 1, browser, extension, token: null, tokenPath: null, openedOptions: false, connected: false };
     }
     log(`Extension found: ${describeProfile(extension.profiles?.[0])}`);
   } else {
@@ -180,8 +210,10 @@ export async function runSetupWizard({
     return { exitCode: 2, browser, extension, token: null, tokenPath, openedOptions: false };
   }
   log(rotatedToken ? 'Pairing token: rotated' : tokenConfiguredBefore ? 'Pairing token: reused' : 'Pairing token: created');
+  const tokenCopied = copyText ? await copyText({ text: token }) : false;
   if (showToken) log(token);
   else log(`Token file: ${tokenPath ?? 'environment'} (not displayed).`);
+  if (tokenCopied) log('Pairing token copied to the clipboard.');
 
   let openedOptions = false;
   if (openOptions) {
@@ -189,8 +221,19 @@ export async function runSetupWizard({
     openedOptions = await openUrl({ url, browser });
     if (openedOptions) log(`Opened Extension options: ${url}`);
     else log(`Open this page manually: ${url}`);
+    log('In Extension options: paste the token (Ctrl+V), click Save pairing.');
+    if (waitForConnection) {
+      log(`Waiting for the extension to connect on 127.0.0.1:${port} ...`);
+      const connected = await waitForConnected({ port, timeoutMs: connectionTimeoutMs });
+      if (connected) {
+        log('Extension connected. Setup complete.');
+        return { exitCode: 0, browser, extension, token, tokenPath, openedOptions, connected: true };
+      }
+      log('The extension is not connected yet. Check that the bridge is running, the token is saved in Options, then run browser_status in Hermes.');
+      return { exitCode: 1, browser, extension, token, tokenPath, openedOptions, connected: false };
+    }
   }
 
-  log('Next: paste the token into Extension options, click Save pairing, then verify with browser_setup/browser_status/browser_tabs in Hermes.');
-  return { exitCode: 0, browser, extension, token, tokenPath, openedOptions };
+  log('Next: confirm with browser_setup/browser_status/browser_tabs in Hermes.');
+  return { exitCode: 0, browser, extension, token, tokenPath, openedOptions, connected: null };
 }

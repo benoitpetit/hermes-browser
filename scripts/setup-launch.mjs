@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import createInterface from 'node:readline/promises';
 import { WIZARD_HELP, parseWizardOptions, runSetupWizard } from '../src/setup-wizard.mjs';
+import { copyToClipboard } from '../src/setup-browser.mjs';
 
 const parsed = (() => {
   try {
@@ -29,14 +30,17 @@ if (!process.stdin.isTTY || !process.stdout.isTTY) {
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const rl = createInterface({ input: process.stdin, output: process.stdout });
 const ask = async (question) => (await rl.question(question)).trim();
+console.log('Hermes Browser: one-command setup (Chrome/Chromium, extension install prompt, token, pairing).');
 
 try {
   const result = await runSetupWizard({
     pluginRoot,
     extensionDir: path.join(pluginRoot, 'extension'),
     ask,
+    copyText: copyToClipboard,
     allowInstall: !parsed.noInstall,
     openOptions: !parsed.noOpen,
+    waitForConnection: !parsed.noOpen,
   });
   process.exitCode = result.exitCode;
 } finally {

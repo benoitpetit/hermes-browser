@@ -103,6 +103,9 @@ export function buildSetupStatus({
   if (!tokenConfigured) {
     nextSteps.push('No pairing token is configured yet. Ask Hermes to generate one, or run the setup/pairing command in the Hermes Browser project, then paste it into Extension options.');
   }
+  if (!connected) {
+    nextSteps.push('Fastest path: run hermes-browser-setup in a terminal; it checks Chrome, asks before installing the bundled extension, copies the token, and waits for pairing.');
+  }
 
   return {
     ready: connected,

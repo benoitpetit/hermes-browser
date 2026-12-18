@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { detectBrowser, suggestBrowserInstall } from '../src/setup-browser.mjs';
+import { copyToClipboard, detectBrowser, suggestBrowserInstall } from '../src/setup-browser.mjs';
 import { parseWizardOptions, runSetupWizard } from '../src/setup-wizard.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -108,6 +108,51 @@ test('wizard loads the extension, reuses the token, and opens options', async ()
   assert.ok(lines.some((line) => line.includes('chrome-extension://fljmlgmegdhccacggimenpjgpghifmoh/options.html')));
   assert.ok(lines.some((line) => line === 'b'.repeat(64)));
   assert.ok(lines.some((line) => line.includes('Pairing token: reused')));
+});
+
+test('copyToClipboard uses a platform helper and reports success', () => {
+  const calls = [];
+  const spawn = (command, args) => {
+    calls.push([command, ...args]);
+    return { status: command === 'wl-copy' ? 1 : 0 };
+  };
+  assert.equal(copyToClipboard({ text: 'abc', platform: 'linux', spawn }), true);
+  assert.deepEqual(calls[0], ['wl-copy']);
+  assert.deepEqual(calls[1], ['xclip', '-selection', 'clipboard']);
+  assert.equal(copyToClipboard({ text: '', platform: 'linux', spawn }), false);
+  assert.equal(copyToClipboard({ text: 'abc', platform: 'darwin', spawn: () => ({ status: 0 }) }), true);
+  assert.equal(copyToClipboard({ text: 'abc', platform: 'win32', spawn: () => ({ status: 0 }) }), true);
+});
+
+test('wizard copies the extension path and token and waits for connection', async () => {
+  const lines = [];
+  const copied = [];
+  let extensionCalls = 0;
+  const result = await runSetupWizard({
+    pluginRoot: process.cwd(),
+    extensionDir: '/tmp/hermes-extension',
+    env: { ...process.env, HERMES_BROWSER_TOKEN: 'a'.repeat(64) },
+    homeDirectory: '/tmp/hermes-home',
+    detectBrowser: () => ({ installed: true, name: 'Google Chrome', executable: '/usr/bin/google-chrome' }),
+    detectExtension: () => {
+      extensionCalls += 1;
+      return extensionState(extensionCalls > 1);
+    },
+    bridgeCheck: async () => true,
+    loadToken: async () => 'b'.repeat(64),
+    copyText: async ({ text }) => { copied.push(text); return true; },
+    openUrl: async ({ url }) => { lines.push(`OPEN ${url}`); return true; },
+    waitForConnection: true,
+    waitForConnected: async () => true,
+    ask: answers(['y', '']),
+    log: (line) => lines.push(line),
+  });
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.connected, true);
+  assert.deepEqual(copied, ['/tmp/hermes-extension', 'b'.repeat(64)]);
+  assert.ok(lines.some((line) => line.includes('Extension folder path copied')));
+  assert.ok(lines.some((line) => line.includes('Pairing token copied')));
+  assert.ok(lines.some((line) => line.includes('Extension connected')));
 });
 
 test('wizard can install a missing browser before continuing', async () => {

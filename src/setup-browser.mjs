@@ -211,3 +211,26 @@ export async function installSuggestion({
 export function extensionOptionsUrl(extensionId) {
   return `chrome-extension://${extensionId}/options.html`;
 }
+
+export function copyToClipboard({
+  text,
+  platform = process.platform,
+  spawn: spawnFn = spawnSync,
+} = {}) {
+  const value = String(text ?? '');
+  if (!value) return false;
+  const commands = platform === 'darwin'
+    ? [['pbcopy', []]]
+    : platform === 'win32'
+      ? [['clip.exe', []]]
+      : [['wl-copy', []], ['xclip', ['-selection', 'clipboard']], ['xsel', ['--clipboard', '--input']]];
+  for (const [command, args] of commands) {
+    try {
+      const result = spawnFn(command, args, { input: value, stdio: ['pipe', 'ignore', 'ignore'] });
+      if (result?.status === 0) return true;
+    } catch {
+      // Try the next platform clipboard helper.
+    }
+  }
+  return false;
+}

@@ -55,6 +55,14 @@ hermes plugins install benoitpetit/hermes-browser --enable
 
 Open a new Hermes session so the MCP server/tools are discovered. If MCP support is missing (`mcp` absent), install it with `hermes pm install --extra mcp`. The plugin starts its local bridge on `127.0.0.1:8766` by default; set `HERMES_BROWSER_PORT` for the server and the matching **Local bridge port** in the extension Options page to use another loopback port.
 
+Then run the one-command onboarding (usually `hermes-browser-setup`; from a checkout use `node scripts/setup-launch.mjs`):
+
+```bash
+hermes-browser-setup
+```
+
+It checks Chrome/Chromium, asks whether to install the bundled extension (opens `chrome://extensions` and copies the extension folder path), creates/reuses the private pairing token, copies the token to the clipboard, opens Extension options, and waits for the extension to connect. The only manual steps are Chrome's own **Load unpacked** folder selection and clicking **Save pairing** with the copied token.
+
 After an update:
 
 ```bash
@@ -67,7 +75,7 @@ Reload the unpacked extension in `chrome://extensions`, then set up/pair using t
 node /path/to/hermes-browser/scripts/setup-bridge.mjs --check
 ```
 
-Find the installed plugin with `hermes plugins show hermes-browser` or `find ~/.hermes/plugins -maxdepth 3 -name setup-bridge.mjs`. The script self-locates its plugin root and `extension/` directory, so it works from any current directory. If the package was npm-linked/global and the `hermes-browser-setup` bin is available, that bin is the interactive setup wizard: it detects Chrome/Chromium, offers installation/loading the extension, creates/reuses the token, and opens Extension options. The direct `setup-bridge.mjs` remains for `--check`, `--json`, `--show-token`, and automation.
+Find the installed plugin with `hermes plugins show hermes-browser` or `find ~/.hermes/plugins -maxdepth 3 -name setup-bridge.mjs`. The script self-locates its plugin root and `extension/` directory, so it works from any current directory. If the package was npm-linked/global and the `hermes-browser-setup` bin is available, that bin is the interactive setup wizard: it detects Chrome/Chromium, asks before installing the bundled unpacked extension, copies the extension path/token, opens Extension options, and waits for the extension to connect. In a checkout run `node scripts/setup-launch.mjs`. The direct `setup-bridge.mjs` remains for `--check`, `--json`, `--show-token`, and automation.
 
 ### Option B: source checkout
 
