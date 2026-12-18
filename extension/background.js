@@ -231,6 +231,27 @@ function summarizeTraceEvents(events) {
   return { event_count: events.length, top_events };
 }
 
+const SAVED_GROUPS_KEY = 'savedTabGroups';
+
+async function loadSavedTabGroups() {
+  const stored = await chrome.storage.local.get(SAVED_GROUPS_KEY).catch(() => ({}));
+  return Array.isArray(stored[SAVED_GROUPS_KEY]) ? stored[SAVED_GROUPS_KEY] : [];
+}
+
+async function writeSavedTabGroups(groups) {
+  await chrome.storage.local.set({ [SAVED_GROUPS_KEY]: groups.slice(0, 50) });
+}
+
+function summarizeSavedGroup(group) {
+  return {
+    saved_id: group.id,
+    name: group.name,
+    color: group.color,
+    tabs_count: Array.isArray(group.tabs) ? group.tabs.length : 0,
+    created_at: group.createdAt,
+  };
+}
+
 function safeStringify(value) {
   return JSON.stringify(value).replace(/[\u2028\u2029]/g, (char) => char === '\u2028' ? '\\u2028' : '\\u2029');
 }
@@ -1011,6 +1032,72 @@ async function handleRequest(message) {
       }
     }
     throw new Error('browser_trace action must be start, stop, or status.');
+  }
+
+  if (method === 'browser.tab_groups') {
+    const action = params.action ?? 'list';
+    if (action === 'list') {
+      const groups = await loadSavedTabGroups();
+      return { groups: groups.map(summarizeSavedGroup) };
+    }
+    if (action === 'save') {
+      let groupId = Number.isInteger(params.group_id) ? params.group_id : null;
+      if (groupId === null) {
+        const tabId = await resolveTabId(params.tab_id);
+        const tab = await chrome.tabs.get(tabId);
+        if (!Number.isInteger(tab.groupId) || tab.groupId < 0) throw new Error('The selected tab is not in a tab group.');
+        groupId = tab.groupId;
+      }
+      const group = await chrome.tabGroups.get(groupId);
+      const rows = await chrome.tabs.query({ groupId });
+      const tabs = [];
+      for (const tab of rows) {
+        let url;
+        try { url = normalizeBrowserUrl(tab.url); } catch { continue; }
+        tabs.push({ url: String(url).slice(0, 4000), title: String(tab.title ?? '').slice(0, 300) });
+        if (tabs.length >= 100) break;
+      }
+      if (!tabs.length) throw new Error('The tab group has no restorable http(s) or file tabs.');
+      const groups = await loadSavedTabGroups();
+      if (groups.length >= 50) throw new Error('At most 50 saved tab groups can be stored; delete one first.');
+      const saved = {
+        id: `group_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`,
+        name: String(group.title ?? '').slice(0, 80),
+        color: String(group.color ?? 'blue').slice(0, 20),
+        tabs,
+        createdAt: Date.now(),
+      };
+      groups.push(saved);
+      await writeSavedTabGroups(groups);
+      return { saved_id: saved.id, ...summarizeSavedGroup(saved) };
+    }
+    if (action === 'restore') {
+      const groups = await loadSavedTabGroups();
+      const saved = groups.find((group) => group.id === String(params.saved_id ?? ''));
+      if (!saved) throw new Error('Saved tab group not found.');
+      const tabIds = [];
+      for (const entry of saved.tabs ?? []) {
+        let url;
+        try { url = normalizeBrowserUrl(entry.url); } catch { continue; }
+        const tab = await chrome.tabs.create({ url, active: false });
+        if (Number.isInteger(tab.id)) tabIds.push(tab.id);
+        if (tabIds.length >= 100) break;
+      }
+      if (!tabIds.length) throw new Error('The saved tab group has no valid tabs to restore.');
+      const groupId = await chrome.tabs.group({ tabIds });
+      const color = ['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'].includes(saved.color) ? saved.color : 'blue';
+      await chrome.tabGroups.update(groupId, { title: String(saved.name || 'Restored group').slice(0, 80), color }).catch(() => {});
+      return { saved_id: saved.id, group_id: groupId, opened: tabIds.length, tab_ids: tabIds, name: saved.name, color };
+    }
+    if (action === 'delete') {
+      const savedId = String(params.saved_id ?? '');
+      const groups = await loadSavedTabGroups();
+      const next = groups.filter((group) => group.id !== savedId);
+      if (next.length === groups.length) throw new Error('Saved tab group not found.');
+      await writeSavedTabGroups(next);
+      return { saved_id: savedId, deleted: true };
+    }
+    throw new Error('browser_tab_groups action must be save, list, restore, or delete.');
   }
 
   if (method === 'browser.network_intercept') {

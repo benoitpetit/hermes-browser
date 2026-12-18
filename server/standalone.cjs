@@ -43294,6 +43294,17 @@ function createBrowserTools(broker, options = {}) {
       });
     }
   });
+  tools.set("browser_tab_groups", {
+    description: "Saves, lists, restores, and deletes named Chrome tab groups (title/color/URLs) in local extension storage. Restoring opens the saved tabs in a new group; saved URLs may contain sensitive query strings.",
+    annotations: browserAction,
+    inputSchema: {
+      ...base,
+      action: external_exports.enum(["save", "list", "restore", "delete"]).optional().default("list"),
+      group_id: external_exports.number().int().min(1).optional(),
+      saved_id: external_exports.string().min(1).max(120).optional()
+    },
+    handler: async (args) => broker.request("browser.tab_groups", args)
+  });
   const scheduler = createScheduler({
     runWorkflow: (job) => recorder.suppress(() => workflow.run({
       tab_id: job.tab_id,

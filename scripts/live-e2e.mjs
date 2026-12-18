@@ -1320,6 +1320,22 @@ async function main() {
   assert.equal(recurringDeleted.deleted, true);
   console.log('PASS workflow scheduler ran a one-shot job and cancelled/deleted jobs');
 
+  const savedGroupCreated = await callTool('browser_tabs_group', { tab_ids: [workflowTabId], title: 'e2e-saved-group', color: 'blue' });
+  const savedGroup = await callTool('browser_tab_groups', { action: 'save', group_id: savedGroupCreated.group_id });
+  assert.ok(savedGroup.saved_id, 'browser_tab_groups save returned no saved_id.');
+  assert.equal(savedGroup.tabs_count, 1);
+  const savedGroupsList = await callTool('browser_tab_groups', { action: 'list' });
+  assert.ok(savedGroupsList.groups.some((item) => item.saved_id === savedGroup.saved_id));
+  const restoredGroup = await callTool('browser_tab_groups', { action: 'restore', saved_id: savedGroup.saved_id });
+  assert.ok(restoredGroup.opened >= 1);
+  assert.ok(Number.isInteger(restoredGroup.group_id));
+  assert.equal(restoredGroup.name, 'e2e-saved-group');
+  await callTool('browser_tabs_close_many', { tab_ids: restoredGroup.tab_ids });
+  await callTool('browser_tabs_ungroup', { tab_ids: [workflowTabId] });
+  const savedGroupDeleted = await callTool('browser_tab_groups', { action: 'delete', saved_id: savedGroup.saved_id });
+  assert.equal(savedGroupDeleted.deleted, true);
+  console.log('PASS saved tab groups saved, listed, restored, and deleted');
+
   const frames = await callTool('browser_frames', {});
   const frameRows = Array.isArray(frames) ? frames : Array.isArray(frames?.frames) ? frames.frames : [];
   const sameFrame = frameRows.find((frame) => frame.name === 'frame-same' || String(frame.url ?? '').endsWith('/frame.html'));
