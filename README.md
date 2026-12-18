@@ -76,7 +76,7 @@ npm ci
 npm run setup
 ```
 
-The extension is shipped unpacked in `extension/` for Chrome 116+. Load that folder from `chrome://extensions` with Developer mode enabled; allow all-sites access, and enable file-URL access only if needed. The toolbar icon can be pinned. The extension ID is pinned to `fljmlgmegdhccacggimenpjgpghifmoh`; reload it after changes.
+The bundled extension is loaded unpacked from `extension/`; the [Installation](docs/installation.md) guide has the Chrome steps and the pinned extension ID (`fljmlgmegdhccacggimenpjgpghifmoh`).
 
 `npm run setup` is the non-interactive setup logic in a checkout, where npm scripts exist. For the guided wizard, use `hermes-browser-setup` when available or `node scripts/setup-launch.mjs`. For a plugin install, do not assume npm scripts exist; use the MCP tools or the script by path.
 
