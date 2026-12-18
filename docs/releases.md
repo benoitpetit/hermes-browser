@@ -29,10 +29,10 @@ npm run release -- patch
 Then review the diff, commit, push, and tag:
 
 ```bash
-git commit -am "release: v0.2.1"
+git commit -am "release: vX.Y.Z"
 git push origin main
-git tag -a v0.2.1 -m "v0.2.1"
-git push origin v0.2.1
+git tag -a vX.Y.Z -m "vX.Y.Z"
+git push origin vX.Y.Z
 ```
 
 The `Release` workflow runs verification, builds the assets, checks checksums, and creates the GitHub release. Do not tag a commit that is not green on `main`; the release workflow runs unit/static checks, while the `Checks` workflow runs the live E2E on pushes to `main`.
@@ -65,7 +65,7 @@ The repository is private. Downloading assets requires GitHub access; the instal
 From a checkout with `npm` dependencies available:
 
 ```bash
-node scripts/install-release.mjs --version 0.2.4 --apply
+node scripts/install-release.mjs --version <version> --apply
 # or the latest GitHub release:
 node scripts/install-release.mjs --apply
 ```

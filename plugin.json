@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "hermes-browser",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "Local Chrome extension and browser-control MCP tools for Hermes Agent.",
   "homepage": "https://github.com/benoitpetit/hermes-browser",
   "repository": "https://github.com/benoitpetit/hermes-browser",

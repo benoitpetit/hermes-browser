@@ -4,15 +4,17 @@
 
 Hermes Browser is a local Chrome extension and MCP server that gives Hermes Agent and other MCP clients direct control of an open Chrome browser. The agent can find and select a tab, attach it for control, read page context, interact with controls, and use network, console, accessibility, screenshot, evidence, and automation capabilities.
 
-Current release: 0.2.0. The plugin exposes 86 MCP tools. Chrome 116+ and Node.js 20+ are required.
+The plugin exposes 86 MCP tools. Chrome 116+ and Node.js 20+ are required.
 
 > Local-first: the bridge listens on loopback and requires a pairing token. Chrome internal and privileged pages cannot be controlled by an extension.
 
 ## What it does
 
 ### Browser control
-- Tabs: list, select/attach, open, focus, close, pin/unpin, duplicate, move, close-many, group/ungroup (including colored groups), and save/restore named tab groups.
+- Tabs: list, select/attach, activate, open, focus, close, pin/unpin, duplicate, move, close-many, group/ungroup (including colored groups), and save/list/restore/delete named tab groups.
 - Pages: snapshot text, controls, accessibility trees, and frames; navigate/back/forward/reload/stop; click/hover/drag/fill/select/check/type/press/scroll/wait; bounded page JavaScript; screenshots; JavaScript dialogs; file uploads.
+
+Screenshots are returned as image content for Hermes vision. When Chrome is attached, prefer these MCP tools for navigation and screenshots over a separate Puppeteer/Playwright script.
 
 ![Browser control: tabs, navigation, interactions, accessibility and screenshots](assets/readme/browser-control.webp)
 
@@ -27,7 +29,7 @@ Current release: 0.2.0. The plugin exposes 86 MCP tools. Chrome 116+ and Node.js
 
 ### Browser-level and system
 - Permissions, device emulation, network conditions, cookies, Fetch interception, runtime tracing, and storage inspection/clearing.
-- Windows, bookmarks/folders, history, PDF export, and download actions.
+- Windows, bookmarks/folders, history list/delete, PDF export, and download metadata/cancel/show/clear.
 - Isolated Chrome launch, extension status/reload, and native REA handoff.
 
 ## Requirements
@@ -62,11 +64,7 @@ Update latest:
 ```bash
 hermes plugins update hermes-browser
 ```
-For a versioned install/update/rollback, use the release commit and pinned commands, or the installer from a checkout:
-```bash
-node scripts/install-release.mjs --version 0.2.4 --apply
-```
-See [Releases and updates](#releases-and-updates). Then open a new session, reload the unpacked extension, and re-check. A plugin install provides no npm scripts; use the MCP tools or the setup script by path. Find the plugin with `hermes plugins show hermes-browser` or `find ~/.hermes/plugins -maxdepth 3 -name setup-bridge.mjs`.
+For a versioned install/update/rollback, see [Releases and updates](#releases-and-updates). Then open a new session, reload the unpacked extension, and re-check. A plugin install provides no npm scripts; use the MCP tools or the setup script by path. Find the plugin with `hermes plugins show hermes-browser` or `find ~/.hermes/plugins -maxdepth 3 -name setup-bridge.mjs`.
 
 ### Option B: source checkout
 ```bash
@@ -87,7 +85,7 @@ The bundled extension is loaded unpacked from `extension/`; the [Installation](d
 - Full recovery table and commands: [Setup and pairing](docs/setup-and-pairing.md).
 
 ## Releases and updates
-Latest release: [GitHub Releases](https://github.com/benoitpetit/hermes-browser/releases/latest). From a checkout, `node scripts/install-release.mjs --version 0.2.4 --apply` installs/updates the plugin, skills, and extension zip with checksum verification (dry run without `--apply`). Pinned plugin installs use `--ref <commit>`; skills use a commit-pinned tap; the extension has a versioned zip. Rollback uses the previous release/commit. See [Releases and versioned installs](docs/releases.md).
+Latest release: [GitHub Releases](https://github.com/benoitpetit/hermes-browser/releases/latest). For versioned installs/updates, pinned commits, skills/extension assets, checksums, and rollback, see [Releases and versioned installs](docs/releases.md). The installer is a dry run without `--apply`.
 
 ## Configuration
 

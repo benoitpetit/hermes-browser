@@ -46,9 +46,13 @@ The plugin is declared untrusted, so Hermes may prompt before write-capable tool
 - For non-visual work, use the `mcp_hermes_browser_browser_launch` MCP tool (start/status/stop, isolated temporary profile, optional pairing, no `--no-sandbox`) or the launcher CLI `node scripts/launch-chrome.mjs --headless --profile <dir> --debug-port 9222`. Headless window focus may be a no-op.
 - Use `mcp_hermes_browser_browser_extension` for extension identity/version status and consent-gated `open_page`/`reload` actions (`consent: true` required); reload briefly drops the bridge.
 - `mcp_hermes_browser_browser_tabs_open` waits for the new tab to reach its URL before attaching it; if the tab stays on a privileged page, it returns a clear error instead of attaching the wrong target.
-- Use `mcp_hermes_browser_browser_screenshot` when visual state matters. Screenshots are returned as image content.
+- Use `mcp_hermes_browser_browser_screenshot` when visual state matters. It returns image content that Hermes can inspect directly with vision. Prefer `full_page: false` for visual checks; full-page captures can be slow or large on big pages and may hit the bridge timeout. Use `max_width` to limit width, and retry with a viewport/`full_page: false` first if a full-page attempt fails. Do not fall back to a separate browser automation script just to get a screenshot while the plugin is connected.
 - Use `mcp_hermes_browser_browser_console` and `mcp_hermes_browser_browser_network_list`/`mcp_hermes_browser_browser_network_get` for diagnostics. Request bodies are opt-in and redacted; never infer that absent body data was inspected.
 - Confirm downloads or tab changes using the corresponding read tools when the result matters.
+
+## Prefer Hermes Browser over Puppeteer/Playwright
+
+When Chrome is attached and the plugin is available, use `mcp__hermes_browser__*` for navigation, page inspection, actions, and screenshots. Do not launch a separate Chrome/Puppeteer/Playwright/CDP context for normal work: it bypasses the attached tab, extension state, and the context the user is looking at, and it can produce different results. Use Puppeteer/Playwright only when the task explicitly requires a browser context or tooling that Hermes Browser cannot control (different browser/profile, raw CDP, or a script that must run outside Chrome), or when the plugin is genuinely unavailable; state why you fell back. If the MCP tools are missing, check the plugin/toolset/session first; do not switch to Puppeteer as a silent workaround.
 
 ## Safety and permissions
 

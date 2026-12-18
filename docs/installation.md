@@ -43,8 +43,10 @@ Open a new session, reload the unpacked extension in `chrome://extensions`, and 
 Latest release: [GitHub Releases](https://github.com/benoitpetit/hermes-browser/releases/latest). From a checkout, the installer installs/updates the plugin, skills, and extension with checksum verification:
 
 ```bash
-node scripts/install-release.mjs --version 0.2.4 --apply
+node scripts/install-release.mjs --apply
 ```
+
+For a specific version, pass `--version <version>`; for pinned commits and rollback, see [Releases](releases.md).
 
 Without `--apply` it only prints the plan. It fetches `release.json`/assets/checksums (preferring authenticated `gh` for this private repo), verifies SHA-256, installs the plugin pinned to the release commit, re-pins the skills tap, extracts the extension zip, and verifies the installed names. Use `--release-dir <dir>` for a downloaded release, or `--skip-plugin`/`--skip-skills`/`--skip-extension` to limit steps.
 

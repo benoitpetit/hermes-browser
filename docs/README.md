@@ -27,4 +27,4 @@ The plugin exposes 86 MCP tools. Start with the main [README](../README.md) for 
 3. Load the bundled extension in Chrome if needed, then paste the token into **Extension options → Save pairing**.
 4. Ask the agent to use the browser; start with `browser_setup`/`browser_status` if anything is offline.
 
-After an update: `hermes plugins update hermes-browser`, open a new session, reload the unpacked extension, and re-check with `browser_setup`/`browser_status`. For a versioned install/update/rollback, use `node scripts/install-release.mjs --version 0.2.4 --apply` from a checkout (or the pinned commands in [Releases](releases.md)).
+After an update: `hermes plugins update hermes-browser`, open a new session, reload the unpacked extension, and re-check with `browser_setup`/`browser_status`. For a versioned install/update/rollback, use `node scripts/install-release.mjs --apply` from a checkout (or the pinned commands in [Releases](releases.md)).

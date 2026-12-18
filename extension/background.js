@@ -901,6 +901,14 @@ async function waitForCondition(tabId, params = {}) {
   return { condition, met: false, timed_out: true };
 }
 
+function screenshotClip(content, maxWidth) {
+  const width = Number(content?.width);
+  const height = Number(content?.height);
+  if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) return null;
+  const scale = maxWidth === null ? 1 : Math.min(1, maxWidth / width);
+  return { x: 0, y: 0, width, height, scale };
+}
+
 async function captureScreenshot(tabId, params = {}) {
   const format = ['png', 'jpeg', 'webp'].includes(params.format) ? params.format : 'png';
   const quality = Math.min(100, Math.max(1, Number(params.quality) || 85));
@@ -908,15 +916,20 @@ async function captureScreenshot(tabId, params = {}) {
   const options = { format, captureBeyondViewport: params.full_page === true, fromSurface: true };
   if (params.full_page === true || maxWidth !== null && !params.ref) {
     const metrics = await chrome.debugger.sendCommand({ tabId }, 'Page.getLayoutMetrics');
-    const content = params.full_page === true ? metrics.cssContentSize ?? metrics.contentSize : metrics.cssLayoutViewport ?? metrics.cssVisualViewport;
-    if (content) {
-      const scale = maxWidth === null ? 1 : Math.min(1, maxWidth / content.width);
-      options.clip = { x: 0, y: 0, width: content.width, height: content.height, scale };
-    }
+    const visual = metrics.cssVisualViewport;
+    const content = params.full_page === true
+      ? metrics.cssContentSize ?? metrics.contentSize
+      : metrics.cssLayoutViewport && Number.isFinite(metrics.cssLayoutViewport.width) && Number.isFinite(metrics.cssLayoutViewport.height)
+        ? metrics.cssLayoutViewport
+        : visual ? { width: visual.clientWidth, height: visual.clientHeight } : metrics.cssLayoutViewport ?? visual;
+    // Some CDP responses expose a viewport with width but no height; never emit an
+    // incomplete clip object, which Page.captureScreenshot rejects as an invalid binding.
+    const clip = screenshotClip(content, maxWidth);
+    if (clip) options.clip = clip;
   } else if (params.ref) {
     const target = await targetMetrics(tabId, params.ref);
-    const scale = maxWidth === null ? 1 : Math.min(1, maxWidth / target.rect.width);
-    options.clip = { ...target.rect, scale };
+    const clip = screenshotClip(target?.rect, maxWidth);
+    if (clip) options.clip = clip;
   }
   if (format !== 'png') options.quality = quality;
   const result = await chrome.debugger.sendCommand({ tabId }, 'Page.captureScreenshot', options);

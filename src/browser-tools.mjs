@@ -366,10 +366,10 @@ export function createBrowserTools(broker, options = {}) {
       handler: async (params = {}) => broker.request('browser.wait', checkWait(params)),
     }],
     ['browser_screenshot', {
-      description: 'Captures a viewport, full-page, or element screenshot. The result is returned to the MCP client as image content.',
+      description: 'Captures a viewport, full-page, or element screenshot and returns image content. Prefer full_page false for visual checks; full_page can be slow or large on big pages. Use max_width to limit width.',
       annotations: readOnly,
       inputSchema: { ...base, ref: z.string().max(40).optional(), full_page: z.boolean().optional().default(false), format: z.enum(['png', 'jpeg', 'webp']).optional().default('png'), quality: z.number().int().min(1).max(100).optional().default(85), max_width: z.number().int().min(100).max(4000).optional() },
-      handler: async ({ tab_id, ref, full_page = false, format = 'png', quality = 85, max_width }) => broker.request('browser.screenshot', { tab_id, ref, full_page, format, quality, max_width }),
+      handler: async ({ tab_id, ref, full_page = false, format = 'png', quality = 85, max_width }) => broker.request('browser.screenshot', { tab_id, ref, full_page, format, quality, max_width }, full_page ? 30000 : 15000),
     }],
     ['browser_dialog', {
       description: 'Inspects or accepts/dismisses a JavaScript alert, confirm, or prompt dialog.',

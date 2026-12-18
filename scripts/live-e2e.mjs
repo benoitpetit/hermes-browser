@@ -1386,6 +1386,15 @@ async function main() {
   assert.ok(typeof screenshot.data === 'string' || typeof screenshot.data !== 'undefined' || Array.isArray(screenshot.content), 'browser_screenshot returned an unexpected payload shape.');
   console.log('PASS browser_screenshot returned a viewport screenshot');
 
+  const viewportMaxWidth = await callToolRaw('browser_screenshot', { full_page: false, max_width: 400 });
+  const viewportMaxWidthImage = viewportMaxWidth?.content?.find((item) => item?.type === 'image');
+  assert.ok(viewportMaxWidthImage?.data, 'browser_screenshot with max_width did not return image content.');
+  assert.equal(viewportMaxWidthImage.mimeType, 'image/png');
+  const png = Buffer.from(viewportMaxWidthImage.data, 'base64');
+  const capturedWidth = png.readUInt32BE(16);
+  assert.ok(capturedWidth > 0 && capturedWidth <= 400, `browser_screenshot max_width did not scale the viewport (width ${capturedWidth}).`);
+  console.log('PASS browser_screenshot viewport with max_width returned a scaled image');
+
   await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/comprehensive.html` });
   const tabsForGroup = await callTool('browser_tabs', {});
   assert.ok(tabsForGroup.length >= 3, 'browser_tabs_open did not add the expected tabs.');

@@ -54,6 +54,19 @@ All notable changes to this project are documented here.
 
 - Updated release examples to 0.2.4.
 
+## [0.2.5]
+
+### Fixed
+
+- Fixed `browser_screenshot` viewport scaling with `max_width`: CDP viewport metrics may expose only the visual viewport dimensions, which previously produced an incomplete `clip` and a `Failed to deserialize` error. The tool now scales from the visual viewport and returns a valid image.
+- Increased the full-page screenshot bridge timeout to 30s so large full-page captures are less likely to fail at the default 15s.
+
+### Documentation
+
+- README no longer pins a current release or versioned install examples; release/install details stay in `docs/releases.md`.
+- Agent skill now prefers Hermes Browser navigation and screenshots over Puppeteer/Playwright, and documents image-content screenshots for Hermes vision.
+- Live E2E covers viewport plus `max_width` image output and dimensions.
+
 ## [Unreleased]
 
 ## [0.2.0]

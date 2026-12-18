@@ -42773,10 +42773,10 @@ function createBrowserTools(broker, options = {}) {
       handler: async (params = {}) => broker.request("browser.wait", checkWait(params))
     }],
     ["browser_screenshot", {
-      description: "Captures a viewport, full-page, or element screenshot. The result is returned to the MCP client as image content.",
+      description: "Captures a viewport, full-page, or element screenshot and returns image content. Prefer full_page false for visual checks; full_page can be slow or large on big pages. Use max_width to limit width.",
       annotations: readOnly,
       inputSchema: { ...base, ref: external_exports.string().max(40).optional(), full_page: external_exports.boolean().optional().default(false), format: external_exports.enum(["png", "jpeg", "webp"]).optional().default("png"), quality: external_exports.number().int().min(1).max(100).optional().default(85), max_width: external_exports.number().int().min(100).max(4e3).optional() },
-      handler: async ({ tab_id, ref: ref2, full_page = false, format = "png", quality = 85, max_width }) => broker.request("browser.screenshot", { tab_id, ref: ref2, full_page, format, quality, max_width })
+      handler: async ({ tab_id, ref: ref2, full_page = false, format = "png", quality = 85, max_width }) => broker.request("browser.screenshot", { tab_id, ref: ref2, full_page, format, quality, max_width }, full_page ? 3e4 : 15e3)
     }],
     ["browser_dialog", {
       description: "Inspects or accepts/dismisses a JavaScript alert, confirm, or prompt dialog.",
@@ -43966,7 +43966,7 @@ async function start() {
 `);
   }).catch(() => {
   });
-  const mcp = new McpServer({ name: "hermes-browser", version: "0.2.0" });
+  const mcp = new McpServer({ name: "hermes-browser", version: "0.2.5" });
   for (const [name, tool] of createBrowserTools(broker, {
     extensionId,
     port,
