@@ -65,7 +65,7 @@ The repository is private. Downloading assets requires GitHub access; the instal
 From a checkout with `npm` dependencies available:
 
 ```bash
-node scripts/install-release.mjs --version 0.2.2 --apply
+node scripts/install-release.mjs --version 0.2.3 --apply
 # or the latest GitHub release:
 node scripts/install-release.mjs --apply
 ```

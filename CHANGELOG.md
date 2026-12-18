@@ -34,6 +34,16 @@ All notable changes to this project are documented here.
 
 - Updated release examples to 0.2.2 and documented that 0.2.1 is superseded for plugin installs by 0.2.2.
 
+## [0.2.3]
+
+### Fixed
+
+- Fixed `scripts/install-release.mjs` remote release path (missing `mkdtemp` import); published 0.2.2 assets now install with the fixed script. 0.2.3 includes the fix.
+
+### Documentation
+
+- Updated release examples to 0.2.3.
+
 ## [Unreleased]
 
 ## [0.2.0]

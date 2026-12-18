@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Hermes Browser",
   "short_name": "Hermes Browser",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Local Chrome control for Hermes Agent through an MCP plugin.",
   "icons": {
     "16": "icons/icon16.png",
