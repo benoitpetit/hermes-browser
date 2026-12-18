@@ -76,7 +76,7 @@ npm ci
 npm run setup
 ```
 
-Load the extension: open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select `extension/`. Enable **Allow access to all sites**; enable **Allow access to file URLs** only if needed. Pin the toolbar icon if desired. The extension ID is pinned to `fljmlgmegdhccacggimenpjgpghifmoh`; reload it after changes.
+The extension is shipped unpacked in `extension/` for Chrome 116+. Load that folder from `chrome://extensions` with Developer mode enabled; allow all-sites access, and enable file-URL access only if needed. The toolbar icon can be pinned. The extension ID is pinned to `fljmlgmegdhccacggimenpjgpghifmoh`; reload it after changes.
 
 `npm run setup` is the non-interactive setup logic in a checkout, where npm scripts exist. For the guided wizard, use `hermes-browser-setup` when available or `node scripts/setup-launch.mjs`. For a plugin install, do not assume npm scripts exist; use the MCP tools or the script by path.
 
