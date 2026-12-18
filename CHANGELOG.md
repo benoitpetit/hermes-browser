@@ -6,7 +6,7 @@ All notable changes to this project are documented here.
 
 ### Fixed
 
-- CI live E2E now uses a non-branded Chrome for Testing build (cached, checksum-verified) when system Chrome cannot load the extension, selects a build that starts DevTools and exposes the extension pairing form, and uses a free debug port instead of a hardcoded one.
+- CI live E2E now forces Chrome's setuid sandbox helper when the runner blocks user namespaces, selects a build that starts DevTools and exposes the extension pairing form, and uses a free debug port instead of a hardcoded one.
 
 ## [0.2.0]
 

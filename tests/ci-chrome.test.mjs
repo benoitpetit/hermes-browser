@@ -64,6 +64,34 @@ test('ci-chrome probes report a Chrome that exits before DevTools', async () => 
   }
 });
 
+test('ci-chrome passes extra Chrome arguments', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ci-chrome-fake-'));
+  const record = path.join(dir, 'args.txt');
+  const fake = path.join(dir, 'fake-chrome');
+  writeFileSync(
+    fake,
+    `#!/usr/bin/env node
+require('node:fs').writeFileSync(process.env.RECORD_ARGS, process.argv.slice(2).join(' '));
+`,
+  );
+  chmodSync(fake, 0o755);
+  const previousRecord = process.env.RECORD_ARGS;
+  const previousExtra = process.env.CHROME_EXTRA_ARGS;
+  process.env.RECORD_ARGS = record;
+  process.env.CHROME_EXTRA_ARGS = '--disable-namespace-sandbox --flag=value';
+  try {
+    const result = await probeChrome({ chromePath: fake, extensionId: DEFAULT_EXTENSION_ID, timeoutMs: 2000 });
+    assert.equal(result.ok, false);
+    assert.match(readFileSync(record, 'utf8'), /--disable-namespace-sandbox --flag=value/);
+  } finally {
+    if (previousRecord === undefined) delete process.env.RECORD_ARGS;
+    else process.env.RECORD_ARGS = previousRecord;
+    if (previousExtra === undefined) delete process.env.CHROME_EXTRA_ARGS;
+    else process.env.CHROME_EXTRA_ARGS = previousExtra;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('ci-chrome probes reject a browser that does not load the extension', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'ci-chrome-fake-'));
   const fake = path.join(dir, 'fake-chrome');

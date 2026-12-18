@@ -162,9 +162,10 @@ export async function probeChrome(options = {}) {
   } = options;
   const port = debugPort ?? await freePort();
   const profile = await mkdtemp(path.join(tmpdir(), 'hermes-ci-chrome-'));
+  const extraArgs = (process.env.CHROME_EXTRA_ARGS ?? '').split(/\s+/).filter(Boolean);
   const child = spawn(
     chromePath,
-    buildChromeArgs({ profile, extension, debugPort: port, headless: true, url: 'about:blank' }),
+    [...buildChromeArgs({ profile, extension, debugPort: port, headless: true, url: 'about:blank' }), ...extraArgs],
     { detached: true, stdio: ['ignore', 'pipe', 'pipe'] },
   );
 

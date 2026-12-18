@@ -43695,12 +43695,17 @@ async function launchChrome({
 } = {}) {
   if (!profile) throw new Error("profile is required");
   await (0, import_promises4.mkdir)(profile, { recursive: true });
-  const child = (0, import_node_child_process2.spawn)(chromePath, buildChromeArgs({ profile, extension: extension2, debugPort, headless, url: url2 }), {
-    cwd: import_node_path7.default.dirname(profile),
-    env,
-    stdio: ["ignore", "pipe", "pipe"],
-    detached: true
-  });
+  const extraArgs = (env.CHROME_EXTRA_ARGS ?? "").split(/\s+/).filter(Boolean);
+  const child = (0, import_node_child_process2.spawn)(
+    chromePath,
+    [...buildChromeArgs({ profile, extension: extension2, debugPort, headless, url: url2 }), ...extraArgs],
+    {
+      cwd: import_node_path7.default.dirname(profile),
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: true
+    }
+  );
   let log = "";
   const appendLog = (chunk) => {
     log += chunk;

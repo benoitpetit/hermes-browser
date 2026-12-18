@@ -287,12 +287,17 @@ export async function launchChrome({
   if (!profile) throw new Error('profile is required');
 
   await mkdir(profile, { recursive: true });
-  const child = spawn(chromePath, buildChromeArgs({ profile, extension, debugPort, headless, url }), {
-    cwd: path.dirname(profile),
-    env,
-    stdio: ['ignore', 'pipe', 'pipe'],
-    detached: true,
-  });
+  const extraArgs = (env.CHROME_EXTRA_ARGS ?? '').split(/\s+/).filter(Boolean);
+  const child = spawn(
+    chromePath,
+    [...buildChromeArgs({ profile, extension, debugPort, headless, url }), ...extraArgs],
+    {
+      cwd: path.dirname(profile),
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: true,
+    },
+  );
 
   let log = '';
   const appendLog = (chunk) => {
