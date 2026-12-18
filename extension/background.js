@@ -47,6 +47,7 @@ const requestLogs = new Map();
 const eventStreamTabs = new Set();
 const interceptRules = new Map();
 const interceptEnabled = new Set();
+const traceSessions = new Map();
 const controlRefs = new Map();
 const isolatedContexts = new Map();
 const dialogState = new Map();
@@ -199,6 +200,35 @@ async function handleFetchPaused(tabId, params) {
   } catch {
     await chrome.debugger.sendCommand({ tabId }, 'Fetch.continueRequest', { requestId }).catch(() => {});
   }
+}
+
+function summarizeCpuProfile(profile) {
+  const nodes = new Map((profile.nodes ?? []).map((node) => [node.id, node]));
+  const totals = new Map();
+  for (const node of profile.nodes ?? []) {
+    const frame = node.callFrame ?? {};
+    const key = `${String(frame.functionName || '(anonymous)')}\u0000${String(frame.url || '')}\u0000${String(frame.lineNumber ?? '')}`;
+    const entry = totals.get(key) ?? { function: String(frame.functionName || '(anonymous)').slice(0, 200), url: redactUrl(String(frame.url || '')).slice(0, 500), line: Number(frame.lineNumber ?? 0), hits: 0 };
+    entry.hits += Number(node.hitCount ?? 0);
+    totals.set(key, entry);
+  }
+  const top_functions = [...totals.values()].sort((a, b) => b.hits - a.hits).slice(0, 20);
+  return {
+    samples_count: Array.isArray(profile.samples) ? profile.samples.length : 0,
+    node_count: nodes.size,
+    top_functions,
+  };
+}
+
+function summarizeTraceEvents(events) {
+  const counts = new Map();
+  for (const event of events) {
+    const name = String(event?.name ?? '').slice(0, 120);
+    if (!name) continue;
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const top_events = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([name, count]) => ({ name, count }));
+  return { event_count: events.length, top_events };
 }
 
 function safeStringify(value) {
@@ -398,6 +428,7 @@ function removeAttachedTab(tabId) {
   eventStreamTabs.delete(tabId);
   interceptRules.delete(tabId);
   interceptEnabled.delete(tabId);
+  traceSessions.delete(tabId);
   controlRefs.delete(tabId);
   isolatedContexts.delete(tabId);
   dialogState.delete(tabId);
@@ -911,6 +942,75 @@ async function handleRequest(message) {
     const tabId = await resolveTabId(params.tab_id);
     eventStreamTabs.delete(tabId);
     return { tab_id: tabId, mode: 'events', streaming: false };
+  }
+
+  if (method === 'browser.trace') {
+    const tabId = await resolveTabId(params.tab_id);
+    const action = params.action ?? 'status';
+    if (action === 'status') {
+      const session = traceSessions.get(tabId);
+      if (!session) return { tab_id: tabId, active: false };
+      return { tab_id: tabId, active: true, mode: session.mode, started_at: session.startedAt, events: session.mode === 'trace' ? session.chunks.length : undefined };
+    }
+    if (action === 'start') {
+      if (traceSessions.has(tabId)) throw new Error('A trace is already active for this tab. Stop it before starting another.');
+      const mode = params.mode === 'trace' ? 'trace' : 'cpu';
+      const session = { mode, startedAt: Date.now(), chunks: [], complete: false, waiters: [] };
+      traceSessions.set(tabId, session);
+      try {
+        if (mode === 'cpu') {
+          await chrome.debugger.sendCommand({ tabId }, 'Profiler.enable');
+          const interval = Math.min(1000000, Math.max(100, Math.round(Number(params.sampling_interval_us ?? 1000))));
+          await chrome.debugger.sendCommand({ tabId }, 'Profiler.setSamplingInterval', { interval });
+          await chrome.debugger.sendCommand({ tabId }, 'Profiler.start');
+        } else {
+          const categories = String(params.categories ?? 'devtools.timeline,v8.execute').slice(0, 500);
+          session.categories = categories;
+          await chrome.debugger.sendCommand({ tabId }, 'Tracing.start', { categories, transferMode: 'ReportEvents' });
+        }
+      } catch (error) {
+        traceSessions.delete(tabId);
+        throw error;
+      }
+      return { tab_id: tabId, active: true, mode, started_at: session.startedAt };
+    }
+    if (action === 'stop') {
+      const session = traceSessions.get(tabId);
+      if (!session) throw new Error('No active trace for this tab. Start one with browser_trace action start.');
+      const durationMs = Date.now() - session.startedAt;
+      if (session.mode === 'cpu') {
+        try {
+          const { profile } = await chrome.debugger.sendCommand({ tabId }, 'Profiler.stop');
+          await chrome.debugger.sendCommand({ tabId }, 'Profiler.disable').catch(() => {});
+          const summary = summarizeCpuProfile(profile ?? {});
+          return { tab_id: tabId, mode: 'cpu', active: false, duration_ms: durationMs, ...summary };
+        } finally {
+          traceSessions.delete(tabId);
+        }
+      }
+      try {
+        await chrome.debugger.sendCommand({ tabId }, 'Tracing.end');
+        if (!session.complete) {
+          await new Promise((resolve) => {
+            const timer = setTimeout(resolve, 5000);
+            session.waiters.push(() => { clearTimeout(timer); resolve(); });
+          });
+        }
+        const summary = summarizeTraceEvents(session.chunks);
+        return {
+          tab_id: tabId,
+          mode: 'trace',
+          active: false,
+          duration_ms: durationMs,
+          completed: session.complete,
+          categories: session.categories,
+          ...summary,
+        };
+      } finally {
+        traceSessions.delete(tabId);
+      }
+    }
+    throw new Error('browser_trace action must be start, stop, or status.');
   }
 
   if (method === 'browser.network_intercept') {
@@ -1531,6 +1631,25 @@ chrome.debugger.onEvent.addListener((source, method, params = {}) => {
   if (!Number.isInteger(tabId) || !attachedTabs.has(tabId)) return;
   if (method === 'Fetch.requestPaused') {
     void handleFetchPaused(tabId, params);
+    return;
+  }
+  if (method === 'Tracing.dataCollected') {
+    const session = traceSessions.get(tabId);
+    if (session?.mode === 'trace') {
+      for (const item of params.value ?? []) {
+        if (session.chunks.length >= 50000) break;
+        session.chunks.push(item);
+      }
+    }
+    return;
+  }
+  if (method === 'Tracing.tracingComplete') {
+    const session = traceSessions.get(tabId);
+    if (session?.mode === 'trace') {
+      session.complete = true;
+      const waiters = session.waiters.splice(0);
+      for (const resolve of waiters) resolve();
+    }
     return;
   }
   if (method === 'Page.frameNavigated' && !params.frame?.parentId) {

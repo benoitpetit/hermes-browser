@@ -17,6 +17,7 @@ import {
 import { captureCase } from './capture-case.mjs';
 import { createWatcherManager } from './watch.mjs';
 import { createWorkflowRunner } from './workflow.mjs';
+import { createRuntimeTracer } from './runtime-trace.mjs';
 
 const tabId = z.number().int().positive().optional().describe('ID of an open Chrome tab. Omit only when a tab is selected.');
 const base = { tab_id: tabId };
@@ -73,6 +74,7 @@ export function createBrowserTools(broker, options = {}) {
   const isTokenConfigured = () => settings.tokenConfigured ?? isPairingTokenConfigured({ env: settings.env, homeDirectory: settings.homeDirectory });
   const loadToken = () => settings.loadToken?.() ?? loadOrCreatePairingToken({ env: settings.env, homeDirectory: settings.homeDirectory });
   const watchers = createWatcherManager({ broker });
+  const tracer = createRuntimeTracer();
   const detectExtension = (args) => settings.detectExtension?.(args)
     ?? detectLocalExtensionInstall({ ...args, roots: settings.roots, homeDirectory: settings.homeDirectory });
 
@@ -603,6 +605,28 @@ export function createBrowserTools(broker, options = {}) {
     annotations: browserAction,
     inputSchema: { ...base },
     handler: async (args) => broker.request('browser.clear_network_conditions', args),
+  });
+
+  tools.set('browser_trace', {
+    description: 'Starts, stops, or reports a bounded per-tab runtime trace: CPU profile summary or CDP tracing event summary via the Chrome remote-debugging endpoint (--remote-debugging-port=9222). Trace data stays bounded and may contain page metadata; stop to release it.',
+    annotations: browserAction,
+    inputSchema: {
+      ...base,
+      action: z.enum(['start', 'stop', 'status']).optional().default('status'),
+      mode: z.enum(['cpu', 'trace']).optional().default('cpu'),
+      sampling_interval_us: z.number().int().min(100).max(1000000).optional(),
+      categories: z.string().min(1).max(500).optional(),
+    },
+    handler: async (args) => {
+      const tabs = await broker.request('browser.tabs', {});
+      const tab = Array.isArray(tabs)
+        ? (args.tab_id ? tabs.find((item) => item.id === args.tab_id) : tabs.find((item) => item.selected) ?? tabs[0])
+        : null;
+      if (!tab) throw new Error('Tab not found. Call browser_tabs and choose a current tab_id.');
+      if (args.action === 'start') return tracer.start({ ...args, tab_id: tab.id, tab });
+      if (args.action === 'stop') return tracer.stop({ tab_id: tab.id });
+      return tracer.status({ tab_id: tab.id });
+    },
   });
 
   tools.set('browser_network_intercept', {

@@ -1232,6 +1232,26 @@ async function main() {
   assert.equal(interceptClear.enabled, false);
   console.log('PASS network interception mocked, blocked, listed, and cleared Fetch rules');
 
+  const cpuStart = await callTool('browser_trace', { tab_id: workflowTabId, action: 'start', mode: 'cpu' });
+  assert.equal(cpuStart.active, true);
+  await callTool('browser_evaluate', { tab_id: workflowTabId, script: '(() => { let total = 0; for (let i = 0; i < 200000; i += 1) total += i; return total; })()' });
+  const cpuStop = await callTool('browser_trace', { tab_id: workflowTabId, action: 'stop' });
+  assert.equal(cpuStop.mode, 'cpu');
+  assert.equal(cpuStop.active, false);
+  assert.ok(Array.isArray(cpuStop.top_functions));
+  const cpuStatus = await callTool('browser_trace', { tab_id: workflowTabId, action: 'status' });
+  assert.equal(cpuStatus.active, false);
+  const traceStart = await callTool('browser_trace', { tab_id: workflowTabId, action: 'start', mode: 'trace', categories: 'toplevel,v8.execute,devtools.timeline' });
+  assert.equal(traceStart.active, true);
+  await callTool('browser_evaluate', { tab_id: workflowTabId, script: '(() => { let total = 0; for (let i = 0; i < 50000; i += 1) total += i * 2; return total; })()' });
+  const traceStop = await callTool('browser_trace', { tab_id: workflowTabId, action: 'stop' });
+  assert.equal(traceStop.mode, 'trace');
+  assert.equal(traceStop.active, false);
+  assert.ok(Array.isArray(traceStop.top_events));
+  const traceStatus = await callTool('browser_trace', { tab_id: workflowTabId, action: 'status' });
+  assert.equal(traceStatus.active, false);
+  console.log('PASS runtime CPU profiler and CDP tracing started, summarized, and stopped');
+
   const frames = await callTool('browser_frames', {});
   const frameRows = Array.isArray(frames) ? frames : Array.isArray(frames?.frames) ? frames.frames : [];
   const sameFrame = frameRows.find((frame) => frame.name === 'frame-same' || String(frame.url ?? '').endsWith('/frame.html'));

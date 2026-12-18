@@ -16,7 +16,7 @@ const expectedTools = [
   'browser_requests', 'browser_network_list', 'browser_network_get', 'browser_clear_requests', 'browser_console', 'browser_capture_case', 'browser_downloads', 'browser_batch',
   'browser_watch_start', 'browser_watch_stop', 'browser_watch_events', 'browser_watch_status', 'browser_workflow',
   'browser_set_permission', 'browser_clear_permissions', 'browser_emulate', 'browser_clear_emulation',
-  'browser_network_conditions', 'browser_clear_network_conditions', 'browser_network_intercept', 'browser_cookies_list', 'browser_cookies_set', 'browser_cookies_clear',
+  'browser_network_conditions', 'browser_clear_network_conditions', 'browser_trace', 'browser_network_intercept', 'browser_cookies_list', 'browser_cookies_set', 'browser_cookies_clear',
   'browser_windows_list', 'browser_windows_open', 'browser_windows_focus', 'browser_windows_close',
   'browser_bookmarks_list', 'browser_bookmarks_create', 'browser_bookmarks_remove',
   'browser_history_list', 'browser_history_delete',
@@ -53,7 +53,7 @@ const tools = createBrowserTools(broker, {
   detectExtension: () => ({ detected: false, profiles: [], rootsScanned: 0, note: 'not checked' }),
 });
 
-check('tool registry exposes the expected 79 tools', tools.size === expectedTools.length, `found ${tools.size}`);
+check('tool registry exposes the expected 80 tools', tools.size === expectedTools.length, `found ${tools.size}`);
 check('tool names are exact and ordered', JSON.stringify([...tools.keys()]) === JSON.stringify(expectedTools));
 
 for (const name of expectedTools) {
@@ -67,6 +67,7 @@ const manifest = await readJson('extension/manifest.json');
 const background = await read('extension/background.js');
 const toolsSource = await read('src/browser-tools.mjs');
 const watchSource = await read('src/watch.mjs');
+const runtimeTraceSource = await read('src/runtime-trace.mjs');
 const captureSource = await read('src/capture-case.mjs');
 const liveE2e = await read('scripts/live-e2e.mjs');
 const captureReal = await read('scripts/capture-real-site.mjs');
@@ -80,7 +81,7 @@ check('README documents every tool', expectedTools.every((name) => readme.includ
 const docsFiles = ['docs/README.md', 'docs/installation.md', 'docs/setup-and-pairing.md', 'docs/usage.md', 'docs/capture-and-rea.md', 'docs/security-and-privacy.md', 'docs/troubleshooting.md'];
 const docs = await Promise.all(docsFiles.map((file) => read(file)));
 check('user docs exist and cover install, setup/token recovery, usage, capture, security, and troubleshooting', docsFiles.every((_, index) => docs[index].length > 0) && docs.join('\n').includes('--rotate-token') && docs.join('\n').includes('browser_rotate_token') && docs.join('\n').includes('token recovery') && docs.join('\n').includes('does not provide npm scripts'));
-check('README reflects 79 tools and the non-npm/Hermes setup flow', /79 .*tools/.test(readme) && readme.includes('browser_rotate_token') && /--rotate-token/.test(readme) && /no npm scripts|no npm required/i.test(readme) && !/44 browser MCP tools/.test(readme) && !/pins\/uns/.test(readme));
+check('README reflects 80 tools and the non-npm/Hermes setup flow', /80 .*tools/.test(readme) && readme.includes('browser_rotate_token') && /--rotate-token/.test(readme) && /no npm scripts|no npm required/i.test(readme) && !/44 browser MCP tools/.test(readme) && !/pins\/uns/.test(readme));
 check('package exposes the setup bin and checks the setup command modules', ['scripts/setup-launch.mjs', 'scripts/setup-bridge.mjs'].includes(packageJson.bin?.['hermes-browser-setup']) && /src\/setup-command\.mjs/.test(packageJson.scripts?.check ?? '') && /src\/setup-wizard\.mjs/.test(packageJson.scripts?.check ?? '') && /scripts\/setup-launch\.mjs/.test(packageJson.scripts?.check ?? ''));
 
 const tabTools = expectedTools.filter((name) => name.startsWith('browser_tabs_'));
@@ -120,8 +121,9 @@ if (unusedPermissions.length) {
 check('extension has broad host access and debugger permission', manifest.permissions?.includes('debugger') && manifest.host_permissions?.includes('<all_urls>'));
 
 const exposedAutomation = expectedTools.filter((name) => /batch|workflow|schedule|replay|record|profiler|trace|intercept|route|mock|watch/i.test(name));
-check('bounded batch, polling watcher, sequential workflow, and network interception are exposed', exposedAutomation.length === 7 && exposedAutomation.every((name) => ['browser_batch', 'browser_watch_start', 'browser_watch_stop', 'browser_watch_events', 'browser_watch_status', 'browser_workflow', 'browser_network_intercept'].includes(name)));
+check('bounded batch, polling watcher, sequential workflow, tracing, and network interception are exposed', exposedAutomation.length === 8 && exposedAutomation.every((name) => ['browser_batch', 'browser_watch_start', 'browser_watch_stop', 'browser_watch_events', 'browser_watch_status', 'browser_workflow', 'browser_trace', 'browser_network_intercept'].includes(name)));
 check('network interception uses bounded CDP Fetch rules', background.includes('Fetch.enable') && background.includes('Fetch.requestPaused') && background.includes('Fetch.fulfillRequest') && background.includes('Fetch.failRequest') && background.includes('rules.length > 20'));
+check('runtime tracing uses bounded CDP Profiler/Tracing', runtimeTraceSource.includes('Profiler.enable') && runtimeTraceSource.includes('Profiler.stop') && runtimeTraceSource.includes('Tracing.start') && runtimeTraceSource.includes('Tracing.end') && runtimeTraceSource.includes('50000'));
 check('watcher supports polling and bounded CDP event-stream modes', toolsSource.includes('browser_watch_start') && toolsSource.includes("z.enum(['polling', 'events'])") && watchSource.includes('browser_event') && watchSource.includes('browser.watch.events_start'));
 check('batch is bounded to 20 ordered steps on one tab', toolsSource.includes("z.array(batchStep).min(1).max(20)") && toolsSource.includes("one tab"));
 check('workflow is a manual one-shot runner, not a scheduler/recorder/replay', toolsSource.includes('browser_workflow') && toolsSource.includes('not a scheduler, recorder, or replay engine'));
@@ -129,7 +131,6 @@ check('workflow is a manual one-shot runner, not a scheduler/recorder/replay', t
 const missingAutomation = [
   'Scheduled workflows',
   'Recording/replay of actions',
-  'Runtime profiler/tracing',
   'Service worker/storage quotas/caches',
   'Automatic extension installation or store updates',
 ].filter((item) => !exposedAutomation.some((name) => item.toLowerCase().includes(name.split(' ')[0].toLowerCase())));
@@ -226,11 +227,12 @@ if (json) {
   console.log('  browser_watch_start/stop/events/status: bounded polling or optional CDP event-stream mode for DOM/network/console/screenshots.');
   console.log('  browser_workflow: bounded one-shot sequential runner (up to 50 steps, retries/continue_on_error); not a scheduler, recorder, or replay engine.');
   console.log('  browser_network_intercept: bounded per-tab CDP Fetch interception (mock/block/redirect/continue); clear rules to stop.');
-  console.log('  No scheduler, action recorder/replay, or profiler is exposed.');
+  console.log('  browser_trace: bounded per-tab CPU profiler or CDP tracing summaries; stop to release.');
+  console.log('  No scheduler or action recorder/replay is exposed.');
   console.log('  Capture + REA: index/runner/report are integrated; capture is point-in-time, bounded, redacted by default, with opt-in bodies/source maps.');
   console.log('');
   console.log('Integration gaps / next steps');
-  console.log('  Missing high-value capabilities: recorder/scheduler, runtime profiling, service worker/storage quotas/caches, automatic extension installation/updates.');
+  console.log('  Missing high-value capabilities: recorder/scheduler, service worker/storage quotas/caches, automatic extension installation/updates.');
   console.log('');
   console.log('Security');
   console.log(`  Permissions used: ${['debugger', 'downloads', 'tabs', 'tabGroups', 'storage', 'alarms', 'bookmarks', 'history'].filter((permission) => background.includes(`chrome.${permission}.`)).join(', ')}.`);

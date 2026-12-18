@@ -102,8 +102,8 @@ async function isolatedMcpDiscovery() {
       HERMES_HOME: directory,
     });
     const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
-    if (!/Tools discovered:\s*79/.test(output)) {
-      console.error('\nFULL CHECKUP: FAIL at MCP discovery — expected 79 tools.');
+    if (!/Tools discovered:\s*80/.test(output)) {
+      console.error('\nFULL CHECKUP: FAIL at MCP discovery — expected 80 tools.');
       process.exit(1);
     }
   } finally {

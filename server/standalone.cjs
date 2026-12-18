@@ -7704,9 +7704,9 @@ var require_permessage_deflate = __commonJS({
        * @private
        */
       _decompress(data, fin, callback) {
-        const endpoint = this._isServer ? "client" : "server";
+        const endpoint2 = this._isServer ? "client" : "server";
         if (!this._inflate) {
-          const key = `${endpoint}_max_window_bits`;
+          const key = `${endpoint2}_max_window_bits`;
           const windowBits = typeof this.params[key] !== "number" ? zlib.Z_DEFAULT_WINDOWBITS : this.params[key];
           this._inflate = zlib.createInflateRaw({
             ...this._options.zlibInflateOptions,
@@ -7737,7 +7737,7 @@ var require_permessage_deflate = __commonJS({
           } else {
             this._inflate[kTotalLength] = 0;
             this._inflate[kBuffers] = [];
-            if (fin && this.params[`${endpoint}_no_context_takeover`]) {
+            if (fin && this.params[`${endpoint2}_no_context_takeover`]) {
               this._inflate.reset();
             }
           }
@@ -7753,9 +7753,9 @@ var require_permessage_deflate = __commonJS({
        * @private
        */
       _compress(data, fin, callback) {
-        const endpoint = this._isServer ? "server" : "client";
+        const endpoint2 = this._isServer ? "server" : "client";
         if (!this._deflate) {
-          const key = `${endpoint}_max_window_bits`;
+          const key = `${endpoint2}_max_window_bits`;
           const windowBits = typeof this.params[key] !== "number" ? zlib.Z_DEFAULT_WINDOWBITS : this.params[key];
           this._deflate = zlib.createDeflateRaw({
             ...this._options.zlibDeflateOptions,
@@ -7781,7 +7781,7 @@ var require_permessage_deflate = __commonJS({
           this._deflate[kCallback] = null;
           this._deflate[kTotalLength] = 0;
           this._deflate[kBuffers] = [];
-          if (fin && this.params[`${endpoint}_no_context_takeover`]) {
+          if (fin && this.params[`${endpoint2}_no_context_takeover`]) {
             this._deflate.reset();
           }
           callback(null, data2);
@@ -40808,10 +40808,10 @@ var import_node_path5 = __toESM(require("node:path"), 1);
 // src/browser-remote.mjs
 var DEFAULT_ENDPOINT = process.env.HERMES_BROWSER_REMOTE_DEBUG_URL ?? "http://127.0.0.1:9222";
 async function callBrowserCdp(method, params = {}, { timeoutMs = 1e4 } = {}) {
-  const endpoint = DEFAULT_ENDPOINT.replace(/\/+$/, "");
+  const endpoint2 = DEFAULT_ENDPOINT.replace(/\/+$/, "");
   let url2;
   try {
-    const response = await fetch(`${endpoint}/json/version`, { signal: AbortSignal.timeout(3e3) });
+    const response = await fetch(`${endpoint2}/json/version`, { signal: AbortSignal.timeout(3e3) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
     if (typeof payload.webSocketDebuggerUrl !== "string") throw new Error("missing webSocketDebuggerUrl");
@@ -41840,6 +41840,227 @@ function createWorkflowRunner({
   return { run };
 }
 
+// src/runtime-trace.mjs
+var endpoint = () => (process.env.HERMES_BROWSER_REMOTE_DEBUG_URL ?? "http://127.0.0.1:9222").replace(/\/+$/, "");
+function summarizeCpuProfile(profile) {
+  const nodes = new Map((profile.nodes ?? []).map((node2) => [node2.id, node2]));
+  const totals = /* @__PURE__ */ new Map();
+  for (const node2 of profile.nodes ?? []) {
+    const frame = node2.callFrame ?? {};
+    const key = `${String(frame.functionName || "(anonymous)")}\0${String(frame.url || "")}\0${String(frame.lineNumber ?? "")}`;
+    const entry = totals.get(key) ?? {
+      function: String(frame.functionName || "(anonymous)").slice(0, 200),
+      url: redactUrl2(String(frame.url || "")).slice(0, 500),
+      line: Number(frame.lineNumber ?? 0),
+      hits: 0
+    };
+    entry.hits += Number(node2.hitCount ?? 0);
+    totals.set(key, entry);
+  }
+  return {
+    samples_count: Array.isArray(profile.samples) ? profile.samples.length : 0,
+    node_count: nodes.size,
+    top_functions: [...totals.values()].sort((a, b) => b.hits - a.hits).slice(0, 20)
+  };
+}
+function summarizeTraceEvents(events) {
+  const counts = /* @__PURE__ */ new Map();
+  for (const event of events) {
+    const name = String(event?.name ?? "").slice(0, 120);
+    if (!name) continue;
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return {
+    event_count: events.length,
+    top_events: [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([name, count]) => ({ name, count }))
+  };
+}
+async function pageTargetFor(tabUrl, tabTitle) {
+  let targets;
+  try {
+    const response = await fetch(`${endpoint()}/json/list`, { signal: AbortSignal.timeout(3e3) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    targets = await response.json();
+  } catch (error62) {
+    throw new Error(`browser_trace requires Chrome remote debugging at ${endpoint()} (--remote-debugging-port=9222). ${error62 instanceof Error ? error62.message : String(error62)}`);
+  }
+  const pages = (Array.isArray(targets) ? targets : []).filter((target2) => target2.type === "page" && typeof target2.webSocketDebuggerUrl === "string");
+  const byUrl = tabUrl ? pages.filter((target2) => target2.url === tabUrl) : [];
+  const candidates = byUrl.length ? byUrl : pages.filter((target2) => tabTitle && target2.title === tabTitle);
+  const target = candidates.sort((a, b) => Number(b.selected ?? false) - Number(a.selected ?? false))[0] ?? (pages.length === 1 ? pages[0] : null);
+  if (!target) throw new Error("Could not match the selected tab to a Chrome remote-debugging page target. Make sure Chrome exposes the selected page target.");
+  return target;
+}
+async function openSession(tabUrl, tabTitle, timeoutMs = 5e3) {
+  const target = await pageTargetFor(tabUrl, tabTitle);
+  const socket = new import_websocket.default(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Page CDP connect timeout")), timeoutMs);
+    socket.once("open", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    socket.once("error", (error62) => {
+      clearTimeout(timer);
+      reject(new Error(`Page CDP connect failed: ${error62.message}`));
+    });
+  });
+  let nextId = 0;
+  const pending = /* @__PURE__ */ new Map();
+  const listeners = /* @__PURE__ */ new Map();
+  socket.on("message", (raw) => {
+    let message;
+    try {
+      message = JSON.parse(raw.toString());
+    } catch {
+      return;
+    }
+    if (message.id && pending.has(message.id)) {
+      const { resolve, reject } = pending.get(message.id);
+      pending.delete(message.id);
+      if (message.error) reject(new Error(`${message.error.message} (${message.error.code ?? "CDP error"})`));
+      else resolve(message.result ?? {});
+      return;
+    }
+    if (message.method) {
+      for (const listener of listeners.get(message.method) ?? []) listener(message.params ?? {});
+    }
+  });
+  socket.on("close", () => {
+    for (const { reject } of pending.values()) reject(new Error("Page CDP connection closed."));
+    pending.clear();
+  });
+  return {
+    target,
+    send(method, params = {}) {
+      return new Promise((resolve, reject) => {
+        const id = ++nextId;
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          reject(new Error(`${method} timed out`));
+        }, timeoutMs);
+        pending.set(id, {
+          resolve: (value) => {
+            clearTimeout(timer);
+            resolve(value);
+          },
+          reject: (error62) => {
+            clearTimeout(timer);
+            reject(error62);
+          }
+        });
+        socket.send(JSON.stringify({ id, method, params }));
+      });
+    },
+    on(method, listener) {
+      const set2 = listeners.get(method) ?? /* @__PURE__ */ new Set();
+      set2.add(listener);
+      listeners.set(method, set2);
+    },
+    close() {
+      try {
+        socket.close();
+      } catch {
+      }
+    }
+  };
+}
+function createRuntimeTracer() {
+  const sessions = /* @__PURE__ */ new Map();
+  return {
+    async start({ tab_id: tabId2, tab, mode = "cpu", sampling_interval_us: intervalUs, categories } = {}) {
+      if (!Number.isInteger(tabId2) || tabId2 < 1) throw new Error("browser_trace requires a tab_id.");
+      if (sessions.has(tabId2)) throw new Error("A trace is already active for this tab. Stop it before starting another.");
+      const traceMode = mode === "trace" ? "trace" : "cpu";
+      const session = {
+        mode: traceMode,
+        startedAt: Date.now(),
+        chunks: [],
+        complete: false,
+        waiters: [],
+        cdp: null,
+        categories: null
+      };
+      sessions.set(tabId2, session);
+      try {
+        session.cdp = await openSession(tab?.url, tab?.title);
+        if (traceMode === "cpu") {
+          await session.cdp.send("Profiler.enable");
+          const interval = Math.min(1e6, Math.max(100, Math.round(Number(intervalUs ?? 1e3))));
+          await session.cdp.send("Profiler.setSamplingInterval", { interval });
+          await session.cdp.send("Profiler.start");
+        } else {
+          session.categories = String(categories ?? "devtools.timeline,v8.execute").slice(0, 500);
+          session.cdp.on("Tracing.dataCollected", (params) => {
+            for (const item of params.value ?? []) {
+              if (session.chunks.length >= 5e4) break;
+              session.chunks.push(item);
+            }
+          });
+          session.cdp.on("Tracing.tracingComplete", () => {
+            session.complete = true;
+            for (const resolve of session.waiters.splice(0)) resolve();
+          });
+          await session.cdp.send("Tracing.start", { categories: session.categories, transferMode: "ReportEvents" });
+        }
+      } catch (error62) {
+        session.cdp?.close();
+        sessions.delete(tabId2);
+        throw error62;
+      }
+      return { tab_id: tabId2, active: true, mode: traceMode, started_at: session.startedAt };
+    },
+    async stop({ tab_id: tabId2 } = {}) {
+      if (!Number.isInteger(tabId2) || tabId2 < 1) throw new Error("browser_trace requires a tab_id.");
+      const session = sessions.get(tabId2);
+      if (!session) throw new Error("No active trace for this tab. Start one with browser_trace action start.");
+      const durationMs = Date.now() - session.startedAt;
+      try {
+        if (session.mode === "cpu") {
+          const { profile } = await session.cdp.send("Profiler.stop");
+          await session.cdp.send("Profiler.disable").catch(() => {
+          });
+          return { tab_id: tabId2, mode: "cpu", active: false, duration_ms: durationMs, ...summarizeCpuProfile(profile ?? {}) };
+        }
+        await session.cdp.send("Tracing.end");
+        if (!session.complete) {
+          await new Promise((resolve) => {
+            const timer = setTimeout(resolve, 5e3);
+            session.waiters.push(() => {
+              clearTimeout(timer);
+              resolve();
+            });
+          });
+        }
+        return {
+          tab_id: tabId2,
+          mode: "trace",
+          active: false,
+          duration_ms: durationMs,
+          completed: session.complete,
+          categories: session.categories,
+          ...summarizeTraceEvents(session.chunks)
+        };
+      } finally {
+        session.cdp?.close();
+        sessions.delete(tabId2);
+      }
+    },
+    async status({ tab_id: tabId2 } = {}) {
+      if (!Number.isInteger(tabId2) || tabId2 < 1) throw new Error("browser_trace requires a tab_id.");
+      const session = sessions.get(tabId2);
+      if (!session) return { tab_id: tabId2, active: false };
+      return {
+        tab_id: tabId2,
+        active: true,
+        mode: session.mode,
+        started_at: session.startedAt,
+        events: session.mode === "trace" ? session.chunks.length : void 0
+      };
+    }
+  };
+}
+
 // src/browser-tools.mjs
 var tabId = external_exports.number().int().positive().optional().describe("ID of an open Chrome tab. Omit only when a tab is selected.");
 var base = { tab_id: tabId };
@@ -41895,6 +42116,7 @@ function createBrowserTools(broker, options = {}) {
   const isTokenConfigured = () => settings.tokenConfigured ?? isPairingTokenConfigured({ env: settings.env, homeDirectory: settings.homeDirectory });
   const loadToken = () => settings.loadToken?.() ?? loadOrCreatePairingToken({ env: settings.env, homeDirectory: settings.homeDirectory });
   const watchers = createWatcherManager({ broker });
+  const tracer = createRuntimeTracer();
   const detectExtension = (args) => settings.detectExtension?.(args) ?? detectLocalExtensionInstall({ ...args, roots: settings.roots, homeDirectory: settings.homeDirectory });
   const tools = /* @__PURE__ */ new Map([
     ["browser_status", {
@@ -42414,6 +42636,25 @@ function createBrowserTools(broker, options = {}) {
     annotations: browserAction,
     inputSchema: { ...base },
     handler: async (args) => broker.request("browser.clear_network_conditions", args)
+  });
+  tools.set("browser_trace", {
+    description: "Starts, stops, or reports a bounded per-tab runtime trace: CPU profile summary or CDP tracing event summary. Trace data stays bounded and may contain page metadata; stop to release it.",
+    annotations: browserAction,
+    inputSchema: {
+      ...base,
+      action: external_exports.enum(["start", "stop", "status"]).optional().default("status"),
+      mode: external_exports.enum(["cpu", "trace"]).optional().default("cpu"),
+      sampling_interval_us: external_exports.number().int().min(100).max(1e6).optional(),
+      categories: external_exports.string().min(1).max(500).optional()
+    },
+    handler: async (args) => {
+      const tabs = await broker.request("browser.tabs", {});
+      const tab = Array.isArray(tabs) ? args.tab_id ? tabs.find((item) => item.id === args.tab_id) : tabs.find((item) => item.selected) ?? tabs[0] : null;
+      if (!tab) throw new Error("Tab not found. Call browser_tabs and choose a current tab_id.");
+      if (args.action === "start") return tracer.start({ ...args, tab_id: tab.id, tab });
+      if (args.action === "stop") return tracer.stop({ tab_id: tab.id });
+      return tracer.status({ tab_id: tab.id });
+    }
   });
   tools.set("browser_network_intercept", {
     description: "Manages bounded per-tab CDP Fetch interception rules to mock, block, redirect, or continue matching requests. Rules stay in the extension for the tab; clear/remove them to stop interception. Mock bodies may contain sensitive data.",
