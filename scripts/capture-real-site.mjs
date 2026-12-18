@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
+import { resolveChromePath } from './chrome-launch.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const extensionDir = path.join(root, 'extension');
@@ -13,7 +14,7 @@ const serverPath = path.join(root, 'server/standalone.cjs');
 const extensionId = 'fljmlgmegdhccacggimenpjgpghifmoh';
 const bridgePort = 8766;
 const debugPort = 9223;
-const chromePath = process.env.CHROME_PATH ?? 'chromium';
+const chromePath = resolveChromePath();
 const usage = 'Usage: node scripts/capture-real-site.mjs --url <url> [--out <directory>] [--headless]';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

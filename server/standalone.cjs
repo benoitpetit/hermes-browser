@@ -43751,7 +43751,7 @@ var BrowserLauncher = class {
     extensionDir,
     extensionId: extensionId2,
     token,
-    chromePath = process.env.CHROME_PATH ?? "chromium",
+    chromePath = resolveChromePath(),
     defaultDebugPort = 9222
   }) {
     this.extensionDir = extensionDir;

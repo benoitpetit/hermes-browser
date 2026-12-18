@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { launchChrome, pairExtension } from '../scripts/chrome-launch.mjs';
+import { launchChrome, pairExtension, resolveChromePath } from '../scripts/chrome-launch.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -10,7 +10,7 @@ export class BrowserLauncher {
     extensionDir,
     extensionId,
     token,
-    chromePath = process.env.CHROME_PATH ?? 'chromium',
+    chromePath = resolveChromePath(),
     defaultDebugPort = 9222,
   }) {
     this.extensionDir = extensionDir;
