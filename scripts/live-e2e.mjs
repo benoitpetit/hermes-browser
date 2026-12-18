@@ -1336,6 +1336,16 @@ async function main() {
   assert.equal(savedGroupDeleted.deleted, true);
   console.log('PASS saved tab groups saved, listed, restored, and deleted');
 
+  const extensionStatus = await callTool('browser_extension', { action: 'status' });
+  assert.ok(extensionStatus.id, 'browser_extension status returned no id.');
+  assert.ok(extensionStatus.version, 'browser_extension status returned no version.');
+  assert.equal(extensionStatus.manual_reload_required, true);
+  const extensionPage = await callTool('browser_extension', { action: 'open_page', consent: true });
+  assert.equal(extensionPage.opened, true);
+  assert.ok(extensionPage.url.startsWith('chrome://extensions/'));
+  if (Number.isInteger(extensionPage.tab_id)) await callTool('browser_tabs_close', { tab_id: extensionPage.tab_id });
+  console.log('PASS browser_extension reported status and opened its consent-gated extensions page');
+
   const frames = await callTool('browser_frames', {});
   const frameRows = Array.isArray(frames) ? frames : Array.isArray(frames?.frames) ? frames.frames : [];
   const sameFrame = frameRows.find((frame) => frame.name === 'frame-same' || String(frame.url ?? '').endsWith('/frame.html'));

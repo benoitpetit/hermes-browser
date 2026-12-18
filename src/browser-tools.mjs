@@ -1044,6 +1044,22 @@ export function createBrowserTools(broker, options = {}) {
     handler: async (args) => broker.request('browser.tab_groups', args),
   });
 
+  tools.set('browser_extension', {
+    description: 'Reports the loaded Chrome extension identity/version and offers consent-gated update actions: open the chrome://extensions page for the extension or reload it. Reloading resets extension state and briefly drops the bridge. Requires consent: true for open_page/reload; it never installs from the Web Store silently.',
+    annotations: destructiveAction,
+    inputSchema: {
+      ...base,
+      action: z.enum(['status', 'open_page', 'reload']).optional().default('status'),
+      consent: z.literal(true).optional(),
+    },
+    handler: async (args) => {
+      if (args.action === 'open_page' || args.action === 'reload') {
+        if (args.consent !== true) throw new Error(`browser_extension ${args.action} requires consent: true.`);
+      }
+      return broker.request('browser.extension', { action: args.action ?? 'status', ...(args.consent === true ? { consent: true } : {}) });
+    },
+  });
+
   const scheduler = createScheduler({
     runWorkflow: (job) => recorder.suppress(() => workflow.run({
       tab_id: job.tab_id,

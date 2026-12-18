@@ -21,7 +21,7 @@ const expectedTools = [
   'browser_bookmarks_list', 'browser_bookmarks_create', 'browser_bookmarks_remove',
   'browser_history_list', 'browser_history_delete',
   'browser_pdf', 'browser_downloads_cancel', 'browser_downloads_show', 'browser_downloads_clear',
-  'browser_launch', 'browser_record', 'browser_schedule', 'browser_tab_groups',
+  'browser_launch', 'browser_record', 'browser_schedule', 'browser_tab_groups', 'browser_extension',
 ];
 
 const hardFailures = [];
@@ -53,7 +53,7 @@ const tools = createBrowserTools(broker, {
   detectExtension: () => ({ detected: false, profiles: [], rootsScanned: 0, note: 'not checked' }),
 });
 
-check('tool registry exposes the expected 84 tools', tools.size === expectedTools.length, `found ${tools.size}`);
+check('tool registry exposes the expected 85 tools', tools.size === expectedTools.length, `found ${tools.size}`);
 check('tool names are exact and ordered', JSON.stringify([...tools.keys()]) === JSON.stringify(expectedTools));
 
 for (const name of expectedTools) {
@@ -83,7 +83,7 @@ check('README documents every tool', expectedTools.every((name) => readme.includ
 const docsFiles = ['docs/README.md', 'docs/installation.md', 'docs/setup-and-pairing.md', 'docs/usage.md', 'docs/capture-and-rea.md', 'docs/security-and-privacy.md', 'docs/troubleshooting.md'];
 const docs = await Promise.all(docsFiles.map((file) => read(file)));
 check('user docs exist and cover install, setup/token recovery, usage, capture, security, and troubleshooting', docsFiles.every((_, index) => docs[index].length > 0) && docs.join('\n').includes('--rotate-token') && docs.join('\n').includes('browser_rotate_token') && docs.join('\n').includes('token recovery') && docs.join('\n').includes('does not provide npm scripts'));
-check('README reflects 84 tools and the non-npm/Hermes setup flow', /84 .*tools/.test(readme) && readme.includes('browser_rotate_token') && /--rotate-token/.test(readme) && /no npm scripts|no npm required/i.test(readme) && !/44 browser MCP tools/.test(readme) && !/pins\/uns/.test(readme));
+check('README reflects 85 tools and the non-npm/Hermes setup flow', /85 .*tools/.test(readme) && readme.includes('browser_rotate_token') && /--rotate-token/.test(readme) && /no npm scripts|no npm required/i.test(readme) && !/44 browser MCP tools/.test(readme) && !/pins\/uns/.test(readme));
 check('package exposes the setup bin and checks the setup command modules', ['scripts/setup-launch.mjs', 'scripts/setup-bridge.mjs'].includes(packageJson.bin?.['hermes-browser-setup']) && /src\/setup-command\.mjs/.test(packageJson.scripts?.check ?? '') && /src\/setup-wizard\.mjs/.test(packageJson.scripts?.check ?? '') && /scripts\/setup-launch\.mjs/.test(packageJson.scripts?.check ?? ''));
 
 const tabTools = expectedTools.filter((name) => name.startsWith('browser_tabs_'));
@@ -130,12 +130,13 @@ check('storage inspection and clearing use bounded CDP Storage/CacheStorage/Targ
 check('action recorder is bounded and replay uses the workflow runner', recorderSource.includes('maxSteps') && recorderSource.includes('50') && recorderSource.includes('replaying') && toolsSource.includes("recorder.replay(args.recording_id") && toolsSource.includes('workflow.run'));
 check('scheduler is bounded in-memory and uses the workflow runner', schedulerSource.includes('maxJobs') && schedulerSource.includes('100') && schedulerSource.includes('maxRuns') && schedulerSource.includes('unref') && toolsSource.includes('createScheduler') && toolsSource.includes('interval_ms'));
 check('saved tab groups are bounded and use extension storage', background.includes('savedTabGroups') && background.includes('browser.tab_groups') && background.includes('groups.length >= 50') && background.includes('tabs.length >= 100'));
+check('extension update actions are consent-gated and never silent store installs', background.includes('browser.extension') && background.includes('requires consent: true') && background.includes('chrome.runtime.reload') && toolsSource.includes('browser_extension') && toolsSource.includes('consent: true for open_page/reload'));
 check('watcher supports polling and bounded CDP event-stream modes', toolsSource.includes('browser_watch_start') && toolsSource.includes("z.enum(['polling', 'events'])") && watchSource.includes('browser_event') && watchSource.includes('browser.watch.events_start'));
 check('batch is bounded to 20 ordered steps on one tab', toolsSource.includes("z.array(batchStep).min(1).max(20)") && toolsSource.includes("one tab"));
 check('workflow is a manual one-shot runner, not a scheduler/recorder/replay', toolsSource.includes('browser_workflow') && toolsSource.includes('not a scheduler, recorder, or replay engine'));
 
 const missingAutomation = [
-  'Automatic extension installation or store updates',
+  'Automatic Chrome Web Store installation or updates',
 ].filter((item) => !exposedAutomation.some((name) => item.toLowerCase().includes(name.split(' ')[0].toLowerCase())));
 if (missingAutomation.length) warn('known gaps', missingAutomation.join('; '));
 
@@ -235,11 +236,11 @@ if (json) {
   console.log('  browser_record: bounded in-memory action-tool recording and replay through browser_workflow.');
   console.log('  browser_schedule: bounded in-memory one-shot/recurring workflow jobs; lost on server restart.');
   console.log('  browser_tab_groups: save/list/restore/delete named Chrome tab groups in extension storage.');
-  console.log('  Automatic extension installation/updates is not exposed.');
+  console.log('  browser_extension: status/open page/reload with explicit consent; no silent store install/update.');
   console.log('  Capture + REA: index/runner/report are integrated; capture is point-in-time, bounded, redacted by default, with opt-in bodies/source maps.');
   console.log('');
   console.log('Integration gaps / next steps');
-  console.log('  Missing high-value capabilities: automatic extension installation/updates.');
+  console.log('  Missing high-value capabilities: automatic Chrome Web Store installation/updates.');
   console.log('');
   console.log('Security');
   console.log(`  Permissions used: ${['debugger', 'downloads', 'tabs', 'tabGroups', 'storage', 'alarms', 'bookmarks', 'history'].filter((permission) => background.includes(`chrome.${permission}.`)).join(', ')}.`);

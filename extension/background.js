@@ -1034,6 +1034,33 @@ async function handleRequest(message) {
     throw new Error('browser_trace action must be start, stop, or status.');
   }
 
+  if (method === 'browser.extension') {
+    const action = params.action ?? 'status';
+    if (action === 'status') {
+      const manifest = chrome.runtime.getManifest();
+      return {
+        id: chrome.runtime.id,
+        name: String(manifest.name ?? ''),
+        version: String(manifest.version ?? ''),
+        manifest_version: Number(manifest.manifest_version ?? 0),
+        reload_available: true,
+        manual_reload_required: true,
+      };
+    }
+    if (action === 'open_page') {
+      if (params.consent !== true) throw new Error('browser_extension open_page requires consent: true.');
+      const url = `chrome://extensions/?id=${chrome.runtime.id}`;
+      const tab = await chrome.tabs.create({ url, active: true });
+      return { opened: true, tab_id: tab.id ?? null, url, manual_reload_required: true };
+    }
+    if (action === 'reload') {
+      if (params.consent !== true) throw new Error('browser_extension reload requires consent: true.');
+      setTimeout(() => chrome.runtime.reload(), 500);
+      return { reloading: true, consent: true, note: 'The extension will reload and reconnect; active extension state resets.' };
+    }
+    throw new Error('browser_extension action must be status, open_page, or reload.');
+  }
+
   if (method === 'browser.tab_groups') {
     const action = params.action ?? 'list';
     if (action === 'list') {
