@@ -44,6 +44,16 @@ All notable changes to this project are documented here.
 
 - Updated release examples to 0.2.3.
 
+## [0.2.4]
+
+### Fixed
+
+- Fixed `scripts/install-release.mjs` latest-release download (`gh` requires `--pattern` when no tag is given), so `--apply` installs the latest release. 0.2.4 includes the fix.
+
+### Documentation
+
+- Updated release examples to 0.2.4.
+
 ## [Unreleased]
 
 ## [0.2.0]

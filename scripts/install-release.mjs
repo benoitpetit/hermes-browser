@@ -70,7 +70,8 @@ try {
     manifest = JSON.parse(await readFile(path.join(releaseDir, 'release.json'), 'utf8'));
   } else if (hasGh) {
     const ghArgs = ['release', 'download'];
-    if (tag !== 'latest') ghArgs.push(tag);
+    if (tag === 'latest') ghArgs.push('--pattern', '*');
+    else ghArgs.push(tag);
     ghArgs.push('--repo', repo, '--dir', workDir);
     const downloaded = spawnSync('gh', ghArgs, { cwd: root, encoding: 'utf8' });
     if (downloaded.status !== 0) throw new Error(`gh release download failed:\n${downloaded.stderr || downloaded.stdout}`);
