@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
-import { launchChrome } from './chrome-launch.mjs';
+import { launchChrome, resolveChromePath } from './chrome-launch.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const extensionDir = path.join(root, 'extension');
@@ -44,7 +44,7 @@ const bridgePort = await selectBridgePort(
 );
 const sitePort = 8799;
 const debugPort = 9222;
-const chromePath = process.env.CHROME_PATH ?? 'chromium';
+const chromePath = resolveChromePath();
 const headless = process.argv.includes('--headless');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1186,6 +1186,20 @@ async function main() {
   assert.equal(workflow.results.length, 3);
   assert.ok(workflow.results[2].result, 'browser_workflow screenshot step returned no result.');
   console.log('PASS browser_workflow executed click/wait/screenshot');
+  const multiTab = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/second.html`, focus: false });
+  const multiTabId = multiTab.id ?? multiTab.tab_id;
+  assert.ok(multiTabId, 'browser_tabs_open did not return a second tab for the multi-tab workflow.');
+  const multiTabWorkflow = await callTool('browser_workflow', {
+    tab_id: workflowTabId,
+    steps: [
+      { action: 'browser_wait', params: { condition: 'load', timeout_ms: 2000 }, tab_id: workflowTabId },
+      { action: 'browser_wait', params: { condition: 'load', timeout_ms: 2000 }, tab_id: multiTabId },
+    ],
+  });
+  assert.equal(multiTabWorkflow.ok, true, `multi-tab workflow failed: ${JSON.stringify(multiTabWorkflow)}`);
+  assert.equal(multiTabWorkflow.completed, 2);
+  await callTool('browser_tabs_close', { tab_id: multiTabId });
+  console.log('PASS browser_workflow executed steps across multiple tabs');
 
   const permission = await callTool('browser_set_permission', { origin: `http://127.0.0.1:${sitePort}`, permission: 'geolocation', setting: 'grant' });
   assert.equal(permission.setting, 'grant');
@@ -1211,7 +1225,14 @@ async function main() {
   assert.equal(clearCookies.cleared, true);
   const cookiesAfterClear = await callTool('browser_cookies_list', { tab_id: workflowTabId, name: 'hermes_e2e' });
   assert.equal(cookiesAfterClear.cookies.length, 0);
+  await callTool('browser_cookies_set', { tab_id: workflowTabId, cookie: { name: 'hermes_origin_cookie', value: 'origin-only', domain: '127.0.0.1', path: '/', sameSite: 'Lax' } });
+  const originClear = await callTool('browser_cookies_clear', { tab_id: workflowTabId, origin: `http://127.0.0.1:${sitePort}` });
+  assert.equal(originClear.cleared, true);
+  assert.equal(originClear.origin, `http://127.0.0.1:${sitePort}`);
+  const originCookiesAfter = await callTool('browser_cookies_list', { tab_id: workflowTabId, name: 'hermes_origin_cookie' });
+  assert.equal(originCookiesAfter.cookies.length, 0);
   console.log('PASS permissions/device emulation/network conditions/cookies tools work live');
+  console.log('PASS browser_cookies_clear cleared cookies for a specific origin');
 
   const interceptSet = await callTool('browser_network_intercept', {
     tab_id: workflowTabId,
@@ -1345,6 +1366,13 @@ async function main() {
   assert.ok(extensionPage.url.startsWith('chrome://extensions/'));
   if (Number.isInteger(extensionPage.tab_id)) await callTool('browser_tabs_close', { tab_id: extensionPage.tab_id });
   console.log('PASS browser_extension reported status and opened its consent-gated extensions page');
+
+  const bridgeStatus = await callTool('browser_status', {});
+  assert.equal(bridgeStatus.extension?.id, extensionId);
+  assert.match(String(bridgeStatus.extension?.version ?? ''), /^\d+\.\d+\.\d+/);
+  assert.ok(bridgeStatus.lastSeenAt > 0);
+  assert.ok(bridgeStatus.counters?.messages > 0 && bridgeStatus.counters?.commands > 0);
+  console.log('PASS browser_status exposes extension version, heartbeat, and counters');
 
   const frames = await callTool('browser_frames', {});
   const frameRows = Array.isArray(frames) ? frames : Array.isArray(frames?.frames) ? frames.frames : [];

@@ -20,6 +20,13 @@ export function createWorkflowRunner({
       const step = steps[index] ?? {};
       const action = String(step.action ?? '').slice(0, 80);
       const retries = Number.isInteger(step.retries) ? Math.min(3, Math.max(0, step.retries)) : 0;
+      const stepTabId = step.tab_id === undefined ? tab_id : step.tab_id;
+      if (!Number.isInteger(stepTabId) || stepTabId < 1) {
+        const message = 'Workflow step tab_id must be a positive tab id.';
+        results.push({ index, action, ok: false, error: message });
+        if (!continueOnError) return failure(completed, steps.length, index, results, new Error(message));
+        continue;
+      }
 
       if (!action) {
         const message = 'Workflow step requires an action.';
@@ -31,7 +38,7 @@ export function createWorkflowRunner({
       let attempt = 0;
       while (true) {
         try {
-          const result = await runStep({ tab_id, action, params: step.params ?? {} });
+          const result = await runStep({ tab_id: stepTabId, action, params: step.params ?? {} });
           results.push({ index, action, ok: true, result });
           completed += 1;
           break;

@@ -314,6 +314,16 @@ async function connectBridge() {
   candidate.addEventListener('open', async () => {
     connecting = false;
     reconnectDelay = 1000;
+    const manifest = chrome.runtime.getManifest();
+    candidate.send(JSON.stringify({
+      type: 'hello',
+      extension: {
+        id: chrome.runtime.id,
+        name: String(manifest.name ?? ''),
+        version: String(manifest.version ?? ''),
+        manifestVersion: Number(manifest.manifest_version ?? 0),
+      },
+    }));
     void setBridgeOnline(true);
     await recoverAttachedTabs();
     await broadcastAttachedTabs();
@@ -1582,8 +1592,22 @@ async function handleRequest(message) {
       };
     }
     case 'browser.cookies_clear': {
-      await chrome.debugger.sendCommand({ tabId }, 'Storage.clearCookies', {});
-      return { tab_id: tabId, cleared: true };
+      if (params.origin) {
+        await chrome.debugger.sendCommand({ tabId }, 'Storage.clearDataForOrigin', { origin: params.origin, storageTypes: 'cookies' });
+        return { tab_id: tabId, origin: params.origin, cleared: true };
+      }
+      if (params.domain) {
+        const domain = String(params.domain);
+        for (const scheme of ['https', 'http']) {
+          await chrome.debugger.sendCommand({ tabId }, 'Storage.clearDataForOrigin', { origin: `${scheme}://${domain}`, storageTypes: 'cookies' }).catch(() => {});
+        }
+        return { tab_id: tabId, domain, cleared: true };
+      }
+      if (params.all === true) {
+        await chrome.debugger.sendCommand({ tabId }, 'Storage.clearCookies', {});
+        return { tab_id: tabId, cleared: true, all: true };
+      }
+      throw new Error('browser_cookies_clear requires all: true, origin, or domain.');
     }
     case 'browser.windows_list': {
       const windows = await chrome.windows.getAll({ populate: false });

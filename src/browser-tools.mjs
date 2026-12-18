@@ -523,13 +523,14 @@ export function createBrowserTools(broker, options = {}) {
         action: z.string().min(1).max(80),
         params: z.record(z.any()).optional(),
         retries: z.number().int().min(0).max(3).optional(),
+        tab_id: z.number().int().positive().optional(),
       })).min(1).max(50),
       continue_on_error: z.boolean().optional().default(false),
       delay_ms: z.number().int().min(0).max(10000).optional().default(0),
     },
     handler: async ({ tab_id, steps, continue_on_error = false, delay_ms = 0 }) => workflow.run({
       tab_id,
-      steps: steps.map((step) => ({ action: step.action, params: step.params ?? {}, retries: step.retries ?? 0 })),
+      steps: steps.map((step) => ({ action: step.action, params: step.params ?? {}, retries: step.retries ?? 0, ...(step.tab_id !== undefined ? { tab_id: step.tab_id } : {}) })),
       continueOnError: continue_on_error,
       delayMs: delay_ms,
     }),
@@ -775,9 +776,14 @@ export function createBrowserTools(broker, options = {}) {
   });
 
   tools.set('browser_cookies_clear', {
-    description: 'Clears all cookies for the browser profile attached to this tab. This is destructive; confirm with the user before calling it.',
+    description: 'Clears all profile cookies (all: true), or cookies for an explicit origin/domain. This is destructive; confirm with the user before calling it.',
     annotations: destructiveAction,
-    inputSchema: { ...base, all: z.literal(true) },
+    inputSchema: {
+      ...base,
+      all: z.literal(true).optional(),
+      origin: z.string().url().optional(),
+      domain: z.string().min(1).max(255).optional(),
+    },
     handler: async (args) => broker.request('browser.cookies_clear', args),
   });
 

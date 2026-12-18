@@ -11,6 +11,7 @@ import {
 } from '../src/bridge-auth.mjs';
 import { createBrowserTools } from '../src/browser-tools.mjs';
 import { BrowserLauncher } from '../src/launcher.mjs';
+import { cleanupOldTempDirs } from '../src/cleanup.mjs';
 
 const extensionId = process.env.HERMES_BROWSER_EXTENSION_ID ?? 'fljmlgmegdhccacggimenpjgpghifmoh';
 const port = Number(process.env.HERMES_BROWSER_PORT ?? 8766);
@@ -35,11 +36,15 @@ const httpServer = createServer((request, response) => {
       'cache-control': 'no-store',
       'access-control-allow-origin': '*',
     });
+    const status = broker.status();
     response.end(JSON.stringify({
       ok: true,
       service: 'hermes-browser',
-      connected: broker.status().connected,
-      lastSeenAt: broker.lastSeenAt,
+      connected: status.connected,
+      lastSeenAt: status.lastSeenAt,
+      extension: status.extension,
+      disconnectReason: status.disconnectReason,
+      counters: status.counters,
     }));
     return;
   }
@@ -75,6 +80,11 @@ await new Promise((resolve, reject) => {
   httpServer.listen(port, '127.0.0.1', resolve);
 });
 process.stderr.write(`hermes-browser: bridge actif sur 127.0.0.1:${port}\n`);
+void cleanupOldTempDirs()
+  .then(({ removed }) => {
+    if (removed.length) process.stderr.write(`hermes-browser: cleaned ${removed.length} stale temp director${removed.length === 1 ? 'y' : 'ies'}\n`);
+  })
+  .catch(() => {});
 
 const mcp = new McpServer({ name: 'hermes-browser', version: '0.2.0' });
 for (const [name, tool] of createBrowserTools(broker, {

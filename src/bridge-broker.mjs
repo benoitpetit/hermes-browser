@@ -16,6 +16,10 @@ export class BridgeBroker extends EventEmitter {
   #attachedTabs = [];
   #heartbeatTimer = null;
   #lastSeenAt = null;
+  #extension = null;
+  #disconnectReason = null;
+  #disconnectedAt = null;
+  #counters = { connections: 0, messages: 0, commands: 0, events: 0 };
 
   constructor({ defaultTimeoutMs = 15_000, heartbeatTimeoutMs = 45_000 } = {}) {
     super();
@@ -33,6 +37,9 @@ export class BridgeBroker extends EventEmitter {
     }
     this.#socket = socket;
     this.#lastSeenAt = Date.now();
+    this.#disconnectReason = null;
+    this.#disconnectedAt = null;
+    this.#counters.connections += 1;
     socket.on('message', (raw) => {
       this.#lastSeenAt = Date.now();
       this.#armHeartbeat(socket);
@@ -60,6 +67,11 @@ export class BridgeBroker extends EventEmitter {
     return {
       connected: Boolean(this.#socket && this.#socket.readyState !== 3),
       attachedTabs: this.#attachedTabs.map((tab) => ({ ...tab })),
+      extension: this.#extension ? { ...this.#extension } : null,
+      lastSeenAt: this.#lastSeenAt,
+      disconnectReason: this.#disconnectReason,
+      disconnectedAt: this.#disconnectedAt,
+      counters: { ...this.#counters },
     };
   }
 
@@ -67,11 +79,24 @@ export class BridgeBroker extends EventEmitter {
     return this.#lastSeenAt;
   }
 
+  get extensionInfo() {
+    return this.#extension ? { ...this.#extension } : null;
+  }
+
+  get disconnectReason() {
+    return this.#disconnectReason;
+  }
+
+  get counters() {
+    return { ...this.#counters };
+  }
+
   request(method, params = {}, timeoutMs = this.defaultTimeoutMs) {
     if (!this.#socket || this.#socket.readyState === 3) {
       return Promise.reject(new BridgeError('Chrome extension is not connected. Open Chrome and enable the extension.', 'BRIDGE_UNAVAILABLE'));
     }
     const id = randomUUID();
+    this.#counters.commands += 1;
     const timeout = Number.isFinite(timeoutMs) ? Math.max(100, timeoutMs) : this.defaultTimeoutMs;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -97,7 +122,19 @@ export class BridgeBroker extends EventEmitter {
       return;
     }
     if (!message || typeof message !== 'object') return;
+    this.#counters.messages += 1;
+    if (message.type === 'hello' && message.extension && typeof message.extension === 'object') {
+      this.#extension = {
+        id: String(message.extension.id ?? '').slice(0, 80),
+        name: String(message.extension.name ?? '').slice(0, 120),
+        version: String(message.extension.version ?? '').slice(0, 40),
+        manifestVersion: Number(message.extension.manifestVersion ?? 0),
+      };
+      this.emit('status', this.status());
+      return;
+    }
     if (message.type === 'browser_event') {
+      this.#counters.events += 1;
       this.emit('browser_event', message);
       return;
     }
@@ -129,6 +166,8 @@ export class BridgeBroker extends EventEmitter {
     this.#heartbeatTimer = null;
     this.#socket = null;
     this.#attachedTabs = [];
+    this.#disconnectReason = reason;
+    this.#disconnectedAt = Date.now();
     for (const [id, pending] of this.#pending) {
       clearTimeout(pending.timer);
       pending.reject(new BridgeError(reason, 'BRIDGE_DISCONNECTED'));

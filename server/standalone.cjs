@@ -3261,8 +3261,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path10) {
-      let input2 = path10;
+    function removeDotSegments(path11) {
+      let input2 = path11;
       const output2 = [];
       let nextSlash = -1;
       let len = 0;
@@ -3336,11 +3336,11 @@ var require_utils = __commonJS({
       }
       return output2.join("");
     }
-    function removeDotSegmentsRelative(path10) {
-      if (path10 === "" || path10[0] === "/") {
-        return removeDotSegments(path10);
+    function removeDotSegmentsRelative(path11) {
+      if (path11 === "" || path11[0] === "/") {
+        return removeDotSegments(path11);
       }
-      const segments = path10.split("/");
+      const segments = path11.split("/");
       const last = segments.length - 1;
       const output2 = [];
       let trailingDirectory = false;
@@ -3703,8 +3703,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path10 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path10 && path10 !== "/" ? path10 : void 0;
+        const path11 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path11 && path11 !== "/" ? path11 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -11041,7 +11041,7 @@ var require_websocket_server = __commonJS({
 });
 
 // server/server.mjs
-var import_node_path9 = __toESM(require("node:path"), 1);
+var import_node_path10 = __toESM(require("node:path"), 1);
 var import_node_http = require("node:http");
 
 // node_modules/zod/v3/helpers/util.js
@@ -11418,8 +11418,8 @@ function getErrorMap() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path10, errorMaps, issueData } = params;
-  const fullPath = [...path10, ...issueData.path || []];
+  const { data, path: path11, errorMaps, issueData } = params;
+  const fullPath = [...path11, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -11534,11 +11534,11 @@ var errorUtil;
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path10, key) {
+  constructor(parent, value, path11, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path10;
+    this._path = path11;
     this._key = key;
   }
   get path() {
@@ -15493,10 +15493,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path10) {
-  if (!path10)
+function getElementAtPath(obj, path11) {
+  if (!path11)
     return obj;
-  return path10.reduce((acc, key) => acc?.[key], obj);
+  return path11.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -15836,11 +15836,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path10, issues) {
+function prefixIssues(path11, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path10);
+    iss.path.unshift(path11);
     return iss;
   });
 }
@@ -16302,16 +16302,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path10 = []) => {
+  const processError = (error63, path11 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path10, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path11, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path10, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path11, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path10, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path11, ...issue2.path]);
       } else {
-        const fullpath = [...path10, ...issue2.path];
+        const fullpath = [...path11, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -16350,17 +16350,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path10 = []) => {
+  const processError = (error63, path11 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path10, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path11, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path10, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path11, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path10, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path11, ...issue2.path]);
       } else {
-        const fullpath = [...path10, ...issue2.path];
+        const fullpath = [...path11, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -16399,8 +16399,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path10 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path10) {
+  const path11 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path11) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -31951,11 +31951,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path10) {
-  if (path10.length === 0) {
+function getDotPath(path11) {
+  if (path11.length === 0) {
     return "object root";
   }
-  return path10.reduce((acc, seg, index) => {
+  return path11.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -34182,13 +34182,13 @@ function resolveRef(ref2, ctx) {
   if (!ref2.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path10 = ref2.slice(1).split("/").filter(Boolean);
-  if (path10.length === 0) {
+  const path11 = ref2.slice(1).split("/").filter(Boolean);
+  if (path11.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path10[0] === defsKey) {
-    const key = path10[1] === void 0 ? void 0 : decodeJSONPointerSegment(path10[1]);
+  if (path11[0] === defsKey) {
+    const key = path11[1] === void 0 ? void 0 : decodeJSONPointerSegment(path11[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref2}`);
     }
@@ -40492,6 +40492,10 @@ var BridgeBroker = class extends import_node_events.EventEmitter {
   #attachedTabs = [];
   #heartbeatTimer = null;
   #lastSeenAt = null;
+  #extension = null;
+  #disconnectReason = null;
+  #disconnectedAt = null;
+  #counters = { connections: 0, messages: 0, commands: 0, events: 0 };
   constructor({ defaultTimeoutMs = 15e3, heartbeatTimeoutMs = 45e3 } = {}) {
     super();
     this.defaultTimeoutMs = defaultTimeoutMs;
@@ -40507,6 +40511,9 @@ var BridgeBroker = class extends import_node_events.EventEmitter {
     }
     this.#socket = socket;
     this.#lastSeenAt = Date.now();
+    this.#disconnectReason = null;
+    this.#disconnectedAt = null;
+    this.#counters.connections += 1;
     socket.on("message", (raw) => {
       this.#lastSeenAt = Date.now();
       this.#armHeartbeat(socket);
@@ -40534,17 +40541,32 @@ var BridgeBroker = class extends import_node_events.EventEmitter {
   status() {
     return {
       connected: Boolean(this.#socket && this.#socket.readyState !== 3),
-      attachedTabs: this.#attachedTabs.map((tab) => ({ ...tab }))
+      attachedTabs: this.#attachedTabs.map((tab) => ({ ...tab })),
+      extension: this.#extension ? { ...this.#extension } : null,
+      lastSeenAt: this.#lastSeenAt,
+      disconnectReason: this.#disconnectReason,
+      disconnectedAt: this.#disconnectedAt,
+      counters: { ...this.#counters }
     };
   }
   get lastSeenAt() {
     return this.#lastSeenAt;
+  }
+  get extensionInfo() {
+    return this.#extension ? { ...this.#extension } : null;
+  }
+  get disconnectReason() {
+    return this.#disconnectReason;
+  }
+  get counters() {
+    return { ...this.#counters };
   }
   request(method, params = {}, timeoutMs = this.defaultTimeoutMs) {
     if (!this.#socket || this.#socket.readyState === 3) {
       return Promise.reject(new BridgeError("Chrome extension is not connected. Open Chrome and enable the extension.", "BRIDGE_UNAVAILABLE"));
     }
     const id = (0, import_node_crypto.randomUUID)();
+    this.#counters.commands += 1;
     const timeout = Number.isFinite(timeoutMs) ? Math.max(100, timeoutMs) : this.defaultTimeoutMs;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -40569,7 +40591,19 @@ var BridgeBroker = class extends import_node_events.EventEmitter {
       return;
     }
     if (!message || typeof message !== "object") return;
+    this.#counters.messages += 1;
+    if (message.type === "hello" && message.extension && typeof message.extension === "object") {
+      this.#extension = {
+        id: String(message.extension.id ?? "").slice(0, 80),
+        name: String(message.extension.name ?? "").slice(0, 120),
+        version: String(message.extension.version ?? "").slice(0, 40),
+        manifestVersion: Number(message.extension.manifestVersion ?? 0)
+      };
+      this.emit("status", this.status());
+      return;
+    }
     if (message.type === "browser_event") {
+      this.#counters.events += 1;
       this.emit("browser_event", message);
       return;
     }
@@ -40597,6 +40631,8 @@ var BridgeBroker = class extends import_node_events.EventEmitter {
     this.#heartbeatTimer = null;
     this.#socket = null;
     this.#attachedTabs = [];
+    this.#disconnectReason = reason;
+    this.#disconnectedAt = Date.now();
     for (const [id, pending] of this.#pending) {
       clearTimeout(pending.timer);
       pending.reject(new BridgeError(reason, "BRIDGE_DISCONNECTED"));
@@ -41808,6 +41844,13 @@ function createWorkflowRunner({
       const step = steps[index] ?? {};
       const action = String(step.action ?? "").slice(0, 80);
       const retries = Number.isInteger(step.retries) ? Math.min(3, Math.max(0, step.retries)) : 0;
+      const stepTabId = step.tab_id === void 0 ? tab_id : step.tab_id;
+      if (!Number.isInteger(stepTabId) || stepTabId < 1) {
+        const message = "Workflow step tab_id must be a positive tab id.";
+        results.push({ index, action, ok: false, error: message });
+        if (!continueOnError) return failure2(completed, steps.length, index, results, new Error(message));
+        continue;
+      }
       if (!action) {
         const message = "Workflow step requires an action.";
         results.push({ index, action: "", ok: false, error: message });
@@ -41817,7 +41860,7 @@ function createWorkflowRunner({
       let attempt = 0;
       while (true) {
         try {
-          const result = await runStep({ tab_id, action, params: step.params ?? {} });
+          const result = await runStep({ tab_id: stepTabId, action, params: step.params ?? {} });
           results.push({ index, action, ok: true, result });
           completed += 1;
           break;
@@ -42882,14 +42925,15 @@ function createBrowserTools(broker, options = {}) {
       steps: external_exports.array(external_exports.object({
         action: external_exports.string().min(1).max(80),
         params: external_exports.record(external_exports.any()).optional(),
-        retries: external_exports.number().int().min(0).max(3).optional()
+        retries: external_exports.number().int().min(0).max(3).optional(),
+        tab_id: external_exports.number().int().positive().optional()
       })).min(1).max(50),
       continue_on_error: external_exports.boolean().optional().default(false),
       delay_ms: external_exports.number().int().min(0).max(1e4).optional().default(0)
     },
     handler: async ({ tab_id, steps, continue_on_error = false, delay_ms = 0 }) => workflow.run({
       tab_id,
-      steps: steps.map((step) => ({ action: step.action, params: step.params ?? {}, retries: step.retries ?? 0 })),
+      steps: steps.map((step) => ({ action: step.action, params: step.params ?? {}, retries: step.retries ?? 0, ...step.tab_id !== void 0 ? { tab_id: step.tab_id } : {} })),
       continueOnError: continue_on_error,
       delayMs: delay_ms
     })
@@ -43112,9 +43156,14 @@ function createBrowserTools(broker, options = {}) {
     handler: async ({ tab_id, cookie }) => broker.request("browser.cookies_set", { tab_id, cookie })
   });
   tools.set("browser_cookies_clear", {
-    description: "Clears all cookies for the browser profile attached to this tab. This is destructive; confirm with the user before calling it.",
+    description: "Clears all profile cookies (all: true), or cookies for an explicit origin/domain. This is destructive; confirm with the user before calling it.",
     annotations: destructiveAction,
-    inputSchema: { ...base, all: external_exports.literal(true) },
+    inputSchema: {
+      ...base,
+      all: external_exports.literal(true).optional(),
+      origin: external_exports.string().url().optional(),
+      domain: external_exports.string().min(1).max(255).optional()
+    },
     handler: async (args) => broker.request("browser.cookies_clear", args)
   });
   tools.set("browser_windows_list", {
@@ -43218,11 +43267,11 @@ function createBrowserTools(broker, options = {}) {
       if (!response?.base64) throw new Error("browser.pdf returned no PDF data.");
       const fs = await import("node:fs/promises");
       const os = await import("node:os");
-      const path10 = await import("node:path");
+      const path11 = await import("node:path");
       const { randomUUID: randomUUID2 } = await import("node:crypto");
       const dir = args.output_dir ?? os.tmpdir();
       await fs.mkdir(dir, { recursive: true });
-      const file2 = path10.join(dir, `hermes-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}-${randomUUID2().slice(0, 8)}.pdf`);
+      const file2 = path11.join(dir, `hermes-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}-${randomUUID2().slice(0, 8)}.pdf`);
       const buffer = Buffer.from(response.base64, "base64");
       await fs.writeFile(file2, buffer);
       return { path: file2, bytes: buffer.byteLength, tab_id: response.tab_id ?? args.tab_id };
@@ -43458,6 +43507,7 @@ var import_node_path8 = __toESM(require("node:path"), 1);
 
 // scripts/chrome-launch.mjs
 var import_node_child_process2 = require("node:child_process");
+var import_node_fs3 = require("node:fs");
 var import_promises4 = require("node:fs/promises");
 var import_node_path7 = __toESM(require("node:path"), 1);
 var import_node_url = require("node:url");
@@ -43473,6 +43523,31 @@ var DEFAULT_EXTENSION = import_node_path7.default.resolve(here, "../extension");
 var DEFAULT_EXTENSION_ID2 = "fljmlgmegdhccacggimenpjgpghifmoh";
 var DEFAULT_DEBUG_PORT = 9222;
 var DEFAULT_TIMEOUT_MS = 2e4;
+function resolveChromePath({
+  env = process.env,
+  platform = process.platform,
+  exists: exists2 = import_node_fs3.existsSync
+} = {}) {
+  if (env.CHROME_PATH) return env.CHROME_PATH;
+  if (platform === "darwin") {
+    const candidates2 = [
+      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      "/Applications/Chromium.app/Contents/MacOS/Chromium",
+      "/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary"
+    ];
+    return candidates2.find((candidate) => exists2(candidate)) ?? "Google Chrome";
+  }
+  if (platform === "win32") {
+    const roots = [env.PROGRAMFILES, env["PROGRAMFILES(X86)"], env.LOCALAPPDATA].filter(Boolean);
+    const candidates2 = roots.flatMap((root) => [
+      import_node_path7.default.join(root, "Google", "Chrome", "Application", "chrome.exe"),
+      import_node_path7.default.join(root, "Chromium", "Application", "chrome.exe")
+    ]);
+    return candidates2.find((candidate) => exists2(candidate)) ?? "chrome.exe";
+  }
+  const candidates = ["/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable"];
+  return candidates.find((candidate) => exists2(candidate)) ?? "chromium";
+}
 var sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 function buildChromeArgs({ profile, extension: extension2, debugPort, headless, url: url2 }) {
   return [
@@ -43604,7 +43679,7 @@ async function pairExtension({
   throw new Error(`Extension pairing did not become connected within ${timeoutMs}ms. Options state: ${JSON.stringify(lastState)}.`);
 }
 async function launchChrome({
-  chromePath = process.env.CHROME_PATH ?? "chromium",
+  chromePath = resolveChromePath(),
   profile,
   extension: extension2 = DEFAULT_EXTENSION,
   debugPort = DEFAULT_DEBUG_PORT,
@@ -43763,6 +43838,53 @@ var BrowserLauncher = class {
   }
 };
 
+// src/cleanup.mjs
+var import_promises6 = require("node:fs/promises");
+var import_node_os5 = require("node:os");
+var import_node_path9 = __toESM(require("node:path"), 1);
+var TEMP_PREFIXES = [
+  "hermes-live-e2e-",
+  "hermes-full-checkup-",
+  "hermes-rea-report-",
+  "hermes-browser-capture-",
+  "hermes-browser-"
+];
+async function cleanupOldTempDirs({
+  roots = [(0, import_node_os5.tmpdir)()],
+  prefixes = TEMP_PREFIXES,
+  maxAgeMs = 24 * 60 * 60 * 1e3,
+  now = Date.now()
+} = {}) {
+  const removed = [];
+  let scanned = 0;
+  for (const root of roots) {
+    let entries;
+    try {
+      entries = await (0, import_promises6.readdir)(root, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !prefixes.some((prefix) => entry.name.startsWith(prefix))) continue;
+      scanned += 1;
+      const fullPath = import_node_path9.default.join(root, entry.name);
+      let info;
+      try {
+        info = await (0, import_promises6.stat)(fullPath);
+      } catch {
+        continue;
+      }
+      if (now - info.mtimeMs < maxAgeMs) continue;
+      try {
+        await (0, import_promises6.rm)(fullPath, { recursive: true, force: true });
+        removed.push(fullPath);
+      } catch {
+      }
+    }
+  }
+  return { scanned, removed };
+}
+
 // server/server.mjs
 var extensionId = process.env.HERMES_BROWSER_EXTENSION_ID ?? "fljmlgmegdhccacggimenpjgpghifmoh";
 var port = Number(process.env.HERMES_BROWSER_PORT ?? 8766);
@@ -43775,7 +43897,7 @@ async function start() {
   const broker = new BridgeBroker();
   const pairingToken = loadOrCreatePairingToken();
   const launcher = new BrowserLauncher({
-    extensionDir: import_node_path9.default.resolve(process.cwd(), "extension"),
+    extensionDir: import_node_path10.default.resolve(process.cwd(), "extension"),
     extensionId,
     token: pairingToken
   });
@@ -43786,11 +43908,15 @@ async function start() {
         "cache-control": "no-store",
         "access-control-allow-origin": "*"
       });
+      const status = broker.status();
       response.end(JSON.stringify({
         ok: true,
         service: "hermes-browser",
-        connected: broker.status().connected,
-        lastSeenAt: broker.lastSeenAt
+        connected: status.connected,
+        lastSeenAt: status.lastSeenAt,
+        extension: status.extension,
+        disconnectReason: status.disconnectReason,
+        counters: status.counters
       }));
       return;
     }
@@ -43827,11 +43953,16 @@ async function start() {
   });
   process.stderr.write(`hermes-browser: bridge actif sur 127.0.0.1:${port}
 `);
+  void cleanupOldTempDirs().then(({ removed }) => {
+    if (removed.length) process.stderr.write(`hermes-browser: cleaned ${removed.length} stale temp director${removed.length === 1 ? "y" : "ies"}
+`);
+  }).catch(() => {
+  });
   const mcp = new McpServer({ name: "hermes-browser", version: "0.2.0" });
   for (const [name, tool] of createBrowserTools(broker, {
     extensionId,
     port,
-    extensionDir: import_node_path9.default.resolve(process.cwd(), "extension"),
+    extensionDir: import_node_path10.default.resolve(process.cwd(), "extension"),
     launcher
   })) {
     mcp.registerTool(name, { description: tool.description, inputSchema: tool.inputSchema, annotations: tool.annotations }, async (args) => {

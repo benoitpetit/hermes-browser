@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +17,32 @@ export const DEFAULT_EXTENSION = path.resolve(here, '../extension');
 export const DEFAULT_EXTENSION_ID = 'fljmlgmegdhccacggimenpjgpghifmoh';
 export const DEFAULT_DEBUG_PORT = 9222;
 const DEFAULT_TIMEOUT_MS = 20000;
+
+export function resolveChromePath({
+  env = process.env,
+  platform = process.platform,
+  exists = existsSync,
+} = {}) {
+  if (env.CHROME_PATH) return env.CHROME_PATH;
+  if (platform === 'darwin') {
+    const candidates = [
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      '/Applications/Chromium.app/Contents/MacOS/Chromium',
+      '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary',
+    ];
+    return candidates.find((candidate) => exists(candidate)) ?? 'Google Chrome';
+  }
+  if (platform === 'win32') {
+    const roots = [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA].filter(Boolean);
+    const candidates = roots.flatMap((root) => [
+      path.join(root, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      path.join(root, 'Chromium', 'Application', 'chrome.exe'),
+    ]);
+    return candidates.find((candidate) => exists(candidate)) ?? 'chrome.exe';
+  }
+  const candidates = ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable'];
+  return candidates.find((candidate) => exists(candidate)) ?? 'chromium';
+}
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function parseLaunchArgs(argv, defaults = {}) {
@@ -249,7 +276,7 @@ export async function pairExtension({
 }
 
 export async function launchChrome({
-  chromePath = process.env.CHROME_PATH ?? 'chromium',
+  chromePath = resolveChromePath(),
   profile,
   extension = DEFAULT_EXTENSION,
   debugPort = DEFAULT_DEBUG_PORT,

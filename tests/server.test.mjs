@@ -105,7 +105,15 @@ test('MCP plugin starts the local bridge, rejects other origins, and serves tool
   const health = await fetch(`http://127.0.0.1:${port}/healthz`);
   assert.equal(health.status, 200);
   assert.equal(health.headers.get('access-control-allow-origin'), '*');
-  assert.deepEqual(await health.json(), { ok: true, service: 'hermes-browser', connected: false, lastSeenAt: null });
+  assert.deepEqual(await health.json(), {
+    ok: true,
+    service: 'hermes-browser',
+    connected: false,
+    lastSeenAt: null,
+    extension: null,
+    disconnectReason: null,
+    counters: { connections: 0, messages: 0, commands: 0, events: 0 },
+  });
   const readMessage = createLineReader(child.stdout);
   child.stdin.write(`${JSON.stringify({
     jsonrpc: '2.0', id: 1, method: 'initialize',
@@ -138,7 +146,12 @@ test('MCP plugin starts the local bridge, rejects other origins, and serves tool
 
   child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'browser_status', arguments: {} } })}\n`);
   const status = await readMessage();
-  assert.deepEqual(JSON.parse(status.result.content[0].text), { connected: true, attachedTabs: [] });
+  const statusPayload = JSON.parse(status.result.content[0].text);
+  assert.equal(statusPayload.connected, true);
+  assert.deepEqual(statusPayload.attachedTabs, []);
+  assert.equal(statusPayload.extension, null);
+  assert.ok(statusPayload.lastSeenAt > 0);
+  assert.ok(statusPayload.counters.connections >= 1);
 
   const screenshotData = Buffer.alloc(800_000).toString('base64');
   const screenshotReply = new Promise((resolve, reject) => {
