@@ -18,6 +18,7 @@ import { captureCase } from './capture-case.mjs';
 import { createWatcherManager } from './watch.mjs';
 import { createWorkflowRunner } from './workflow.mjs';
 import { createRuntimeTracer, openPageSession } from './runtime-trace.mjs';
+import { createRecorder } from './recorder.mjs';
 
 const tabId = z.number().int().positive().optional().describe('ID of an open Chrome tab. Omit only when a tab is selected.');
 const base = { tab_id: tabId };
@@ -75,6 +76,7 @@ export function createBrowserTools(broker, options = {}) {
   const loadToken = () => settings.loadToken?.() ?? loadOrCreatePairingToken({ env: settings.env, homeDirectory: settings.homeDirectory });
   const watchers = createWatcherManager({ broker });
   const tracer = createRuntimeTracer();
+  const recorder = createRecorder({ maxSteps: 50 });
   const detectExtension = (args) => settings.detectExtension?.(args)
     ?? detectLocalExtensionInstall({ ...args, roots: settings.roots, homeDirectory: settings.homeDirectory });
 
@@ -946,6 +948,61 @@ export function createBrowserTools(broker, options = {}) {
       return settings.launcher.status();
     },
   });
+
+  tools.set('browser_record', {
+    description: 'Records replayable action-tool calls performed through this server on one tab, then replays them via the bounded workflow runner. Recordings live in server memory and include filled text; treat them as sensitive. Not a scheduler or a DOM event recorder.',
+    annotations: browserAction,
+    inputSchema: {
+      ...base,
+      action: z.enum(['start', 'stop', 'status', 'list', 'replay', 'delete']).optional().default('status'),
+      recording_id: z.string().min(1).max(80).optional(),
+      name: z.string().max(80).optional(),
+      continue_on_error: z.boolean().optional().default(false),
+      delay_ms: z.number().int().min(0).max(10000).optional().default(0),
+    },
+    handler: async (args) => {
+      if (args.action === 'start') return recorder.start({ tab_id: args.tab_id, name: args.name });
+      if (args.action === 'stop') return recorder.stop({ recording_id: args.recording_id, tab_id: args.tab_id });
+      if (args.action === 'status') return recorder.status({ recording_id: args.recording_id, tab_id: args.tab_id });
+      if (args.action === 'list') return { recordings: recorder.list() };
+      if (args.action === 'delete') return recorder.remove({ recording_id: args.recording_id });
+      if (args.action === 'replay') {
+        if (!args.recording_id) throw new Error('browser_record replay requires recording_id.');
+        const recording = recorder.get(args.recording_id);
+        if (!recording) throw new Error('Recording not found.');
+        const result = await recorder.replay(args.recording_id, (item) => workflow.run({
+          tab_id: item.tab_id,
+          steps: item.steps.map((step) => ({ action: step.action, params: step.params, retries: 0 })),
+          continueOnError: args.continue_on_error ?? false,
+          delayMs: args.delay_ms ?? 0,
+        }));
+        return { recording_id: args.recording_id, ...result };
+      }
+      throw new Error('browser_record action must be start, stop, status, list, replay, or delete.');
+    },
+  });
+
+  const recordableActions = new Set([
+    'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_type', 'browser_fill_form',
+    'browser_select', 'browser_check', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_upload',
+    'browser_navigate', 'browser_back', 'browser_forward', 'browser_reload', 'browser_wait',
+  ]);
+  for (const [name, tool] of [...tools.entries()]) {
+    if (!recordableActions.has(name)) continue;
+    const original = tool.handler;
+    tools.set(name, {
+      ...tool,
+      handler: async (args) => {
+        const result = await original(args);
+        if (result !== undefined) {
+          const params = { ...(args ?? {}) };
+          delete params.tab_id;
+          recorder.record({ tab_id: args?.tab_id, action: name, params });
+        }
+        return result;
+      },
+    });
+  }
 
   return tools;
 }

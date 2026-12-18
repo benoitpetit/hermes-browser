@@ -42061,6 +42061,116 @@ function createRuntimeTracer() {
   };
 }
 
+// src/recorder.mjs
+function createRecorder({ maxSteps = 50 } = {}) {
+  const recordings = /* @__PURE__ */ new Map();
+  const activeByTab = /* @__PURE__ */ new Map();
+  let sequence = 0;
+  let replaying = 0;
+  const findById = (id) => recordings.get(String(id ?? ""));
+  const findFor = ({ recording_id, tab_id } = {}) => {
+    if (recording_id) return findById(recording_id);
+    if (Number.isInteger(tab_id)) {
+      const active = activeByTab.get(tab_id);
+      if (active) return recordings.get(active) ?? null;
+    }
+    return null;
+  };
+  const summary = (recording, includeSteps = false) => {
+    const value = {
+      recording_id: recording.id,
+      tab_id: recording.tab_id,
+      name: recording.name,
+      status: recording.stoppedAt ? "stopped" : "recording",
+      steps_count: recording.steps.length,
+      overflow: recording.overflow,
+      started_at: recording.startedAt,
+      stopped_at: recording.stoppedAt
+    };
+    if (includeSteps) value.steps = recording.steps.map((step) => ({ action: step.action, params: { ...step.params } }));
+    return value;
+  };
+  return {
+    start({ tab_id: tabId2, name } = {}) {
+      if (!Number.isInteger(tabId2) || tabId2 < 1) throw new Error("browser_record start requires a positive tab_id.");
+      if (activeByTab.has(tabId2)) throw new Error("A recording is already active for this tab. Stop it before starting another.");
+      const id = `rec_${++sequence}`;
+      const recording = {
+        id,
+        tab_id: tabId2,
+        name: String(name ?? "").slice(0, 80),
+        steps: [],
+        overflow: false,
+        startedAt: Date.now(),
+        stoppedAt: null
+      };
+      recordings.set(id, recording);
+      activeByTab.set(tabId2, id);
+      return summary(recording, true);
+    },
+    stop({ recording_id: recordingId, tab_id: tabId2 } = {}) {
+      let recording = findById(recordingId);
+      if (!recording && Number.isInteger(tabId2)) {
+        const id = activeByTab.get(tabId2);
+        recording = id ? recordings.get(id) : null;
+      }
+      if (!recording) throw new Error("No active recording found.");
+      recording.stoppedAt ??= Date.now();
+      if (activeByTab.get(recording.tab_id) === recording.id) activeByTab.delete(recording.tab_id);
+      return summary(recording, true);
+    },
+    status({ recording_id: recordingId, tab_id: tabId2 } = {}) {
+      if (!recordingId && !Number.isInteger(tabId2)) {
+        return { active: [...activeByTab.values()].map((id) => summary(recordings.get(id))) };
+      }
+      const recording = findFor({ recording_id: recordingId, tab_id: tabId2 });
+      if (!recording) return { active: false };
+      return { active: !recording.stoppedAt, ...summary(recording, true) };
+    },
+    list() {
+      return [...recordings.values()].map((recording) => summary(recording));
+    },
+    remove({ recording_id: recordingId } = {}) {
+      const recording = findById(recordingId);
+      if (!recording) throw new Error("Recording not found.");
+      recordings.delete(recording.id);
+      if (activeByTab.get(recording.tab_id) === recording.id) activeByTab.delete(recording.tab_id);
+      return { recording_id: recording.id, deleted: true };
+    },
+    record({ tab_id: tabId2, action, params = {} } = {}) {
+      if (replaying > 0) return;
+      let recording = null;
+      if (Number.isInteger(tabId2)) {
+        const id = activeByTab.get(tabId2);
+        recording = id ? recordings.get(id) : null;
+      } else if (activeByTab.size === 1) {
+        recording = recordings.get([...activeByTab.values()][0]) ?? null;
+      }
+      if (!recording || recording.stoppedAt) return;
+      if (recording.steps.length >= maxSteps) {
+        recording.overflow = true;
+        return;
+      }
+      recording.steps.push({ action: String(action), params: { ...params } });
+    },
+    get(recordingId) {
+      return findById(recordingId) ?? null;
+    },
+    async replay(recordingId, run) {
+      const recording = findById(recordingId);
+      if (!recording) throw new Error("Recording not found.");
+      if (recording.steps.length === 0) throw new Error("Recording has no steps to replay.");
+      if (replaying > 0) throw new Error("A recording replay is already running.");
+      replaying += 1;
+      try {
+        return await run(recording);
+      } finally {
+        replaying -= 1;
+      }
+    }
+  };
+}
+
 // src/browser-tools.mjs
 var tabId = external_exports.number().int().positive().optional().describe("ID of an open Chrome tab. Omit only when a tab is selected.");
 var base = { tab_id: tabId };
@@ -42117,6 +42227,7 @@ function createBrowserTools(broker, options = {}) {
   const loadToken = () => settings.loadToken?.() ?? loadOrCreatePairingToken({ env: settings.env, homeDirectory: settings.homeDirectory });
   const watchers = createWatcherManager({ broker });
   const tracer = createRuntimeTracer();
+  const recorder = createRecorder({ maxSteps: 50 });
   const detectExtension = (args) => settings.detectExtension?.(args) ?? detectLocalExtensionInstall({ ...args, roots: settings.roots, homeDirectory: settings.homeDirectory });
   const tools = /* @__PURE__ */ new Map([
     ["browser_status", {
@@ -42948,6 +43059,73 @@ function createBrowserTools(broker, options = {}) {
       return settings.launcher.status();
     }
   });
+  tools.set("browser_record", {
+    description: "Records replayable action-tool calls performed through this server on one tab, then replays them via the bounded workflow runner. Recordings live in server memory and include filled text; treat them as sensitive. Not a scheduler or a DOM event recorder.",
+    annotations: browserAction,
+    inputSchema: {
+      ...base,
+      action: external_exports.enum(["start", "stop", "status", "list", "replay", "delete"]).optional().default("status"),
+      recording_id: external_exports.string().min(1).max(80).optional(),
+      name: external_exports.string().max(80).optional(),
+      continue_on_error: external_exports.boolean().optional().default(false),
+      delay_ms: external_exports.number().int().min(0).max(1e4).optional().default(0)
+    },
+    handler: async (args) => {
+      if (args.action === "start") return recorder.start({ tab_id: args.tab_id, name: args.name });
+      if (args.action === "stop") return recorder.stop({ recording_id: args.recording_id, tab_id: args.tab_id });
+      if (args.action === "status") return recorder.status({ recording_id: args.recording_id, tab_id: args.tab_id });
+      if (args.action === "list") return { recordings: recorder.list() };
+      if (args.action === "delete") return recorder.remove({ recording_id: args.recording_id });
+      if (args.action === "replay") {
+        if (!args.recording_id) throw new Error("browser_record replay requires recording_id.");
+        const recording = recorder.get(args.recording_id);
+        if (!recording) throw new Error("Recording not found.");
+        const result = await recorder.replay(args.recording_id, (item) => workflow.run({
+          tab_id: item.tab_id,
+          steps: item.steps.map((step) => ({ action: step.action, params: step.params, retries: 0 })),
+          continueOnError: args.continue_on_error ?? false,
+          delayMs: args.delay_ms ?? 0
+        }));
+        return { recording_id: args.recording_id, ...result };
+      }
+      throw new Error("browser_record action must be start, stop, status, list, replay, or delete.");
+    }
+  });
+  const recordableActions = /* @__PURE__ */ new Set([
+    "browser_click",
+    "browser_hover",
+    "browser_drag",
+    "browser_fill",
+    "browser_type",
+    "browser_fill_form",
+    "browser_select",
+    "browser_check",
+    "browser_press",
+    "browser_scroll",
+    "browser_scroll_to",
+    "browser_upload",
+    "browser_navigate",
+    "browser_back",
+    "browser_forward",
+    "browser_reload",
+    "browser_wait"
+  ]);
+  for (const [name, tool] of [...tools.entries()]) {
+    if (!recordableActions.has(name)) continue;
+    const original = tool.handler;
+    tools.set(name, {
+      ...tool,
+      handler: async (args) => {
+        const result = await original(args);
+        if (result !== void 0) {
+          const params = { ...args ?? {} };
+          delete params.tab_id;
+          recorder.record({ tab_id: args?.tab_id, action: name, params });
+        }
+        return result;
+      }
+    });
+  }
   return tools;
 }
 

@@ -1267,6 +1267,22 @@ async function main() {
   assert.ok(!cachesAfter.caches.includes('hermes-cache-check'));
   console.log('PASS storage quota, service workers, Cache Storage, and confirmed clearing work live');
 
+  const recordStart = await callTool('browser_record', { tab_id: workflowTabId, action: 'start', name: 'e2e-recording' });
+  assert.equal(recordStart.status, 'recording');
+  await callTool('browser_wait', { tab_id: workflowTabId, condition: 'load', timeout_ms: 5000 });
+  await callTool('browser_scroll', { tab_id: workflowTabId, direction: 'down', amount: 200 });
+  const recordStop = await callTool('browser_record', { tab_id: workflowTabId, action: 'stop' });
+  assert.equal(recordStop.steps_count, 2);
+  assert.deepEqual(recordStop.steps.map((step) => step.action), ['browser_wait', 'browser_scroll']);
+  const recordReplay = await callTool('browser_record', { action: 'replay', recording_id: recordStop.recording_id });
+  assert.equal(recordReplay.ok, true);
+  assert.equal(recordReplay.completed, 2);
+  const recordList = await callTool('browser_record', { action: 'list' });
+  assert.ok(recordList.recordings.some((item) => item.recording_id === recordStop.recording_id));
+  const recordDelete = await callTool('browser_record', { action: 'delete', recording_id: recordStop.recording_id });
+  assert.equal(recordDelete.deleted, true);
+  console.log('PASS action recorder captured and replayed bounded steps');
+
   const frames = await callTool('browser_frames', {});
   const frameRows = Array.isArray(frames) ? frames : Array.isArray(frames?.frames) ? frames.frames : [];
   const sameFrame = frameRows.find((frame) => frame.name === 'frame-same' || String(frame.url ?? '').endsWith('/frame.html'));

@@ -17,9 +17,9 @@ The plugin is declared untrusted, so Hermes may prompt before write-capable tool
 
 ## Full checkup
 
-1. `npm run check:full` runs the repo tests, static checks, manifest/plugin validation, the 40-check live E2E, MCP discovery on an isolated 8786 port, then a default chat through the host bridge on 8766 and an exact-title fixture page. It never kills 8766. If the bridge has no extension connected, it launches a temporary headless Chrome paired to 8766; if an extension is already connected, it uses the active paired extension. The host gateway must be running.
-2. `hermes mcp test hermes-browser` should report 81 tools when no other Hermes bridge holds 8766; inside an active host gateway, run the isolated check through `npm run check:full` instead of spawning a competing server.
-3. `npm run test:live:headless` should pass the full 40-check live suite. The isolated suite prefers 8776 and falls back to a free loopback port if 8776 is busy; the normal bridge uses 8766. Check `ss -ltnp | grep -E ':8766|:8776'` and stop only the known hermes-browser process if it is stale.
+1. `npm run check:full` runs the repo tests, static checks, manifest/plugin validation, the 41-check live E2E, MCP discovery on an isolated 8786 port, then a default chat through the host bridge on 8766 and an exact-title fixture page. It never kills 8766. If the bridge has no extension connected, it launches a temporary headless Chrome paired to 8766; if an extension is already connected, it uses the active paired extension. The host gateway must be running.
+2. `hermes mcp test hermes-browser` should report 82 tools when no other Hermes bridge holds 8766; inside an active host gateway, run the isolated check through `npm run check:full` instead of spawning a competing server.
+3. `npm run test:live:headless` should pass the full 41-check live suite. The isolated suite prefers 8776 and falls back to a free loopback port if 8776 is busy; the normal bridge uses 8766. Check `ss -ltnp | grep -E ':8766|:8776'` and stop only the known hermes-browser process if it is stale.
 
 ## Choose and attach a target tab
 
