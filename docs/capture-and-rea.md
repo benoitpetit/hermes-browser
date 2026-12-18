@@ -52,12 +52,13 @@ Real run:
 node scripts/capture-rea-run.mjs <capture-dir> --out-dir <rea-dir> --run
 ```
 
-It runs `analyze-javascript-application` on `scripts/` and `inspect-web-network-capture` on `network.har`, captures stdout/stderr/hashes, and writes `summary.json` with status `complete`/`partial`. Use `--force` to replace a non-empty output directory, `--rea-bin`/`REA_CLI` to override the pinned `npx -y rea-agents@6.7.0` command, and `--json` for machine-readable output. On failure, inspect the evidence/summary; a partial result is better than a silent success.
+It runs `analyze-javascript-application` on `scripts/` and `inspect-web-network-capture` on `network.har`, captures stdout/stderr/hashes, and writes `summary.json` with status `complete`/`partial`. Use `--force` to replace a non-empty output directory, `REA_CLI` to override the pinned `npx -y rea-agents@6.7.0` command, and `--json` for machine-readable output. On failure, inspect the evidence/summary; a partial result is better than a silent success.
 
 Consolidated report:
 
 ```bash
 node scripts/capture-rea-report.mjs <rea-dir> --out report.json
+# machine-readable result: add --json
 ```
 
 It projects app/network summary views with `inspect-analysis-view`, writes `app-summary.json`/`network-summary.json` and `report.json`, and reports `partial` if a view fails. The report contains summary evidence/metadata, not raw source, but keep it local.

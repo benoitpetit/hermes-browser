@@ -4,7 +4,7 @@ Hermes Browser has two supported paths: install the plugin in Hermes (recommende
 
 ## Requirements
 
-- Google Chrome 116 or newer (Chromium-based browsers with the same extension APIs may work, but Chrome is the tested target).
+- Google Chrome 116 or newer (Chromium-based browsers with the same extension APIs may work, but Chrome is the tested target). Set `CHROME_PATH` if the Chrome/Chromium executable is not auto-detected by the launcher scripts.
 - Node.js 20 or newer for the MCP server and setup/capture scripts.
 - Hermes Agent with MCP support, or another MCP client that can speak the plugin's MCP server.
 - A local Chrome/Chromium profile where the extension can be loaded.
@@ -51,7 +51,7 @@ Find the installed plugin directory with `hermes plugins show hermes-browser` or
 find ~/.hermes/plugins -maxdepth 3 -name setup-bridge.mjs
 ```
 
-The script locates its own plugin root and `extension/` directory, so it can be run from any current directory. If the plugin was installed with npm/global tools and the `hermes-browser-setup` bin is available, that bin launches the interactive wizard described above; otherwise use `node scripts/setup-launch.mjs`.
+The script locates its own plugin root and `extension/` directory, so it can be run from any current directory. If the plugin was installed with npm/global tools and the `hermes-browser-setup` bin is available, that bin launches the interactive wizard described above; otherwise use `node ~/.hermes/plugins/hermes-browser/scripts/setup-launch.mjs` (for guided setup) or the direct script.
 
 ## Option B: source checkout
 
@@ -74,13 +74,21 @@ npm ci
 npm run setup
 ```
 
-`npm run setup` is the same setup command as the direct script; it is available in a checkout because the npm scripts are installed there. For a normal user install through Hermes, prefer the MCP tools or the direct Node script; do not assume `npm run setup` exists after a plugin install.
+`npm run setup` is the same non-interactive setup command as the direct script; for the guided wizard in a checkout run `node scripts/setup-launch.mjs`. These npm scripts are available in a checkout because the npm scripts are installed there. For a normal user install through Hermes, prefer the MCP tools or the direct Node script; do not assume npm scripts exist after a plugin install.
+
+Other checkout scripts: `npm run pair` (store/validate the token; add `-- --show-token` to display it), `npm run launch:chrome` (alias for `scripts/launch-chrome.mjs`), `npm run capture-rea` / `capture-rea-run` / `capture-rea-report`, `npm test`, `npm run check`, `npm run check:capabilities`, `npm run check:bundle`, `npm run validate:manifest`, `npm run test:live`, `npm run test:live:headless`, and `npm run check:full`. See [Contributing](../CONTRIBUTING.md) for development and live-test details.
 
 The extension ID is pinned to `fljmlgmegdhccacggimenpjgpghifmoh`. When you change unpacked extension files, use **Reload** on its `chrome://extensions` card. After an update, restart/redeploy the plugin or MCP client.
 
 ## Headless / non-visual use
 
 The plugin normally controls an existing Chrome instance and can also launch an isolated headless Chrome with `browser_launch`. For a manual launch, start Chrome with the extension and a paired profile/bridge, for example:
+
+```bash
+CHROME_PATH=/path/to/chromium node scripts/launch-chrome.mjs --headless --extension=/path/to/hermes-browser/extension
+```
+
+Or start Chrome directly:
 
 ```bash
 google-chrome --headless=new --load-extension=/path/to/hermes-browser/extension

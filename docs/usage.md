@@ -2,6 +2,12 @@
 
 This page covers everyday browser control. The complete list of all **86 MCP tools** is the tool table in the main [README](../README.md); use the tool names there when calling Hermes directly.
 
+## Configuration and environment
+
+- `CHROME_PATH` overrides the Chrome/Chromium executable used by `browser_launch`, `launch-chrome.mjs`, `capture-real-site.mjs`, and live tests; otherwise it is auto-detected.
+- `HERMES_BROWSER_REMOTE_DEBUG_URL` sets the browser-level CDP endpoint used by permissions, emulation, cookies, tracing, and other CDP-backed tools (default `http://127.0.0.1:9222`).
+- `HERMES_BROWSER_PORT`, `HERMES_BROWSER_EXTENSION_ID`, `HERMES_BROWSER_TOKEN`, `HERMES_BROWSER_TOKEN_FILE`, and `REA_CLI` are documented in the main [README configuration table](../README.md#configuration-and-environment).
+
 ## Default runtime and approval
 
 This setup enables `hermes-browser` in the CLI platform toolsets (`platform_toolsets.cli`), so a default Hermes session exposes `mcp__hermes_browser__*` without needing `-t hermes-browser`. Verify with `hermes tools list` and a default chat. The plugin is untrusted; approve write-capable tool calls once in an interactive session. `--yolo` bypasses approvals for the whole run and is only for controlled tests; do not make it the default. The bridge starts with the MCP server and stops with the session; it is not a persistent daemon.
@@ -40,7 +46,7 @@ These tools require the `bookmarks`/`history` permissions and, for PDF/downloads
 
 ## Headless / non-visual use
 
-The plugin controls an existing Chrome instance and can launch an isolated headless Chrome through `browser_launch` (start/status/stop, temporary profile, optional pairing) or `node scripts/launch-chrome.mjs --headless --profile <dir> --debug-port 9222 --url <url>`. `node scripts/capture-real-site.mjs --headless --url <url> --out <dir>` captures a real site headlessly. Headless window focus may be a no-op; verify with readbacks, not just a screenshot. Do not use `--no-sandbox`; if a leftover Chrome process was started with it, kill that process and relaunch normally.
+The plugin controls an existing Chrome instance and can launch an isolated headless Chrome through `browser_launch` (start/status/stop, temporary profile, optional pairing) or the launcher CLI `node scripts/launch-chrome.mjs --headless --profile <dir> --debug-port 9222 --url <url>` (`--help` lists `--extension`, `--timeout`, `--json`, and `--pair-token-file`; the process stays alive to own Chrome and cleans a temporary profile on SIGINT/SIGTERM; `npm run launch:chrome -- ...` is an alias). `node scripts/capture-real-site.mjs --headless --url <url> --out <dir>` captures a real site headlessly. Headless window focus may be a no-op; verify with readbacks, not just a screenshot. Do not use `--no-sandbox`; if a leftover Chrome process was started with it, kill that process and relaunch normally.
 
 ## Polling watcher and workflow
 

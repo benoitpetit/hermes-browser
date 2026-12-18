@@ -12,6 +12,9 @@ The plugin exposes **86 MCP tools**. The complete tool table is in the main [REA
 - [Capture and REA](capture-and-rea.md) — bounded evidence bundles, the REA index/runner/report, and real-site captures.
 - [Security and privacy](security-and-privacy.md) — permissions, token storage, redaction, untrusted content, and approval boundaries.
 - [Troubleshooting](troubleshooting.md) — bridge/port issues, extension detection, pairing/token recovery, missing tools, headless, and updates.
+- [Contributing](../CONTRIBUTING.md) — development setup, checks, test environment variables, and conventions.
+- [Security policy](../SECURITY.md) — private vulnerability reporting and security scope.
+- [Changelog](../CHANGELOG.md) — release history.
 
 ## Quick start
 

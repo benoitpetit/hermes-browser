@@ -26,7 +26,8 @@ Start with the current state: `browser_setup` (read-only) and `browser_status`/`
 ## Sensitive fields / permissions
 
 - Password/one-time-code/financial fields are blocked by default. Enable **Allow the agent to fill sensitive fields** in the extension options for the profile only when needed. This does not bypass the MCP approval policy.
-- Browser-level permission/network/emulation/cookie tools may require `--remote-debugging-port=9222` (browser-level CDP). Without it, they return a clear CDP-unavailable error. `browser_cookies_clear` requires `all: true`, `origin`, or `domain`.
+- Browser-level permission/network/emulation/cookie tools may require `--remote-debugging-port=9222` (browser-level CDP). Without it, they return a clear CDP-unavailable error. Set `HERMES_BROWSER_REMOTE_DEBUG_URL=http://127.0.0.1:<port>` if Chrome uses a different debugging port. `browser_cookies_clear` requires `all: true`, `origin`, or `domain`.
+- If the launcher or headless checks cannot find Chrome/Chromium, set `CHROME_PATH` to the executable (or install a Chromium build on your PATH). For the REA scripts, override the CLI with `REA_CLI` if the pinned `npx -y rea-agents@6.7.0` command is not appropriate.
 
 ## Tools missing / setup command not found
 

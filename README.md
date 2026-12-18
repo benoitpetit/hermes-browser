@@ -14,6 +14,9 @@ Hermes Browser exposes **86 MCP tools** for tabs, pages, forms, evidence capture
 - [Capture and REA](docs/capture-and-rea.md) — evidence bundles, the REA index/runner/report, real-site captures, and safety.
 - [Security and privacy](docs/security-and-privacy.md) — permissions, token storage, redaction, untrusted content, and approval boundaries.
 - [Troubleshooting](docs/troubleshooting.md) — bridge/port issues, extension detection, pairing/token recovery, missing tools, headless, and updates.
+- [Contributing](CONTRIBUTING.md) — development setup, tests, live checks, and repository conventions.
+- [Security policy](SECURITY.md) — private vulnerability reporting and security scope.
+- [Changelog](CHANGELOG.md) — release history.
 
 ## What it does
 
@@ -136,6 +139,20 @@ The interactive `hermes-browser-setup` bin (when available) runs a guided wizard
 
 Rotation requires a restart of Hermes/MCP because the bridge loads the token at startup, then re-pairing with the new token. If a token may have leaked, rotate immediately and review other exposed secrets. See [Setup and pairing](docs/setup-and-pairing.md) for the full recovery table and commands.
 
+## Configuration and environment
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `HERMES_BROWSER_PORT` | `8766` | Loopback bridge port for the MCP server. Match it with **Local bridge port** in Extension options. |
+| `HERMES_BROWSER_EXTENSION_ID` | `fljmlgmegdhccacggimenpjgpghifmoh` | Pinned extension ID expected by the bridge/launcher. |
+| `HERMES_BROWSER_TOKEN` | unset | Pairing token supplied via the environment; overrides the token file and blocks rotation until unset. |
+| `HERMES_BROWSER_TOKEN_FILE` | `~/.hermes/hermes-browser/bridge-token` | Private token file (`0600`) used when `HERMES_BROWSER_TOKEN` is unset. |
+| `CHROME_PATH` | auto-detected | Chrome/Chromium executable used by `browser_launch`, `launch-chrome.mjs`, `capture-real-site.mjs`, and live tests. |
+| `HERMES_BROWSER_REMOTE_DEBUG_URL` | `http://127.0.0.1:9222` | Browser-level CDP endpoint for permissions, emulation, cookies, tracing, and other CDP-backed tools. |
+| `REA_CLI` | `npx -y rea-agents@6.7.0` | Overrides the REA CLI command for `browser_rea run` and the capture-REA scripts. |
+
+The extension Options page stores the pairing token, **Local bridge port** (default `8766`), and the sensitive-field opt-in in Chrome's extension storage for that profile. Never commit or share the token.
+
 ## Use
 
 Ask the agent to use the browser. It can call `browser_tabs`, select the tab that matches your request with `browser_select_tab`, and attach it for control. If several tabs are plausible, the agent should ask rather than guess. Selecting a tab does not bring it to the foreground; use `browser_activate_tab` only when you want the agent to show it.
@@ -148,7 +165,7 @@ Chrome's debugger permission may display a native warning when the extension fir
 - `browser_tabs_open` waits for the new tab to reach its URL before attaching it. If it stays on a privileged page, it returns a clear error instead of attaching the wrong target.
 - Actions that send input (`click`, `fill`, `type`, `press`, `scroll`, `hover`, `drag`, `check`) activate the tab if it is in the foreground and include `activated: true` in the result. Read-only actions work on a background tab. `fill` checks that the value is retained and fails if the page does not accept it. `check` uses native clicks and a bounded DOM fallback for checkbox/radio state; impossible radio unchecks are not forced.
 - After an MCP server restart, the extension may take up to ~30 s (minimum Chrome alarms) to reconnect; `browser_status` can temporarily stay `connected: false`. After changing extension files, reload it from `chrome://extensions`. After an update, restart/redeploy the plugin and reload the extension.
-- If no hermes-browser MCP server is listening on the configured loopback endpoint (default `127.0.0.1:8766`), the extension shows « ! » and a « bridge offline » title with the action and automatic recovery. Start Hermes or the `hermes-browser` tool; the extension reconnects on its own. The Options page shows the bridge state, the configured port, and a Reconnect button; it updates every 5 s. Before opening the WebSocket, the extension queries `http://127.0.0.1:<port>/healthz`; if the bridge is stopped, it stays offline and avoids the unnecessary WebSocket error (an attempt may still occur if the bridge drops between the check and the opening).
+- If no hermes-browser MCP server is listening on the configured loopback endpoint (default `127.0.0.1:8766`), the extension shows `!` and a "bridge offline" title with the action and automatic recovery. Start Hermes or the `hermes-browser` tool; the extension reconnects on its own. The Options page shows the bridge state, the configured port, and a Reconnect button; it updates every 5 s. Before opening the WebSocket, the extension queries `http://127.0.0.1:<port>/healthz`; if the bridge is stopped, it stays offline and avoids the unnecessary WebSocket error (an attempt may still occur if the bridge drops between the check and the opening).
 
 ### Sensitive fields
 
