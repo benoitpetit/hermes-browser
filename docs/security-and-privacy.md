@@ -6,8 +6,8 @@ Hermes Browser gives an MCP client broad control of an existing Chrome profile. 
 
 - The extension requests broad host access to ordinary web pages (`<all_urls>`) so the agent is not limited to the active tab or localhost. `file://` requires Chrome's separate **Allow access to file URLs** grant.
 - Chrome internal/privileged pages (`chrome://`, Chrome Web Store, extension pages, other browser surfaces) cannot be controlled by an extension. Normal website tabs are controllable after the extension has the required access/debugger permission.
-- Manifest permissions are limited to what the plugin uses (`alarms`, `bookmarks`, `debugger`, `downloads`, `history`, `storage`, `tabGroups`, `tabs`). Browser-level permission changes require the remote-debugging port (`--remote-debugging-port=9222`); cookie clearing is profile-wide.
-- The MCP client remains responsible for its own approval policy. The plugin does not auto-approve actions or override Hermes/OMP/global permissions. The extension's sensitive-field opt-in is a browser-side setting, not an approval bypass.
+- Manifest permissions are limited to what the plugin uses (`alarms`, `bookmarks`, `debugger`, `downloads`, `history`, `storage`, `tabGroups`, `tabs`). Browser-level permission changes require the remote-debugging port (`--remote-debugging-port=9222`); `browser_cookies_clear` targets all profile cookies with `all: true` or an explicit `origin`/`domain`.
+- The MCP client remains responsible for its own approval policy. The plugin does not auto-approve actions or override Hermes or MCP client permissions. The extension's sensitive-field opt-in is a browser-side setting, not an approval bypass.
 
 ## Bridge and token
 
@@ -27,7 +27,7 @@ Hermes Browser gives an MCP client broad control of an existing Chrome profile. 
 ## Limits and safe failure
 
 - The plugin controls an existing Chrome instance and can launch an isolated Chrome through `browser_launch` (start/status/stop, temporary profile, optional pairing, no `--no-sandbox`); it does not bypass Chrome security.
-- Runtime tracing and network interception are exposed through bounded tools; see their tool descriptions and usage docs for current implementations. Unpacked/local extension loading is supported via chrome://extensions → Load unpacked or the launcher's `--load-extension`; automatic Chrome Web Store installation/updates are not exposed.
+- Runtime tracing and network interception are exposed through bounded tools; see their tool descriptions and usage docs. Unpacked/local extension loading is supported via chrome://extensions → Load unpacked or the launcher's `--load-extension`; automatic Chrome Web Store installation/updates are not exposed.
 - Do not use `--no-sandbox`. If a leftover Chrome process was started with it, kill that process and relaunch normally.
 - If the bridge/extension/token is misconfigured, tools fail with clear errors rather than pretending success. The setup/troubleshooting docs name the recovery path.
 

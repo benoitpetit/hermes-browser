@@ -119,7 +119,7 @@ const unusedPermissions = [...new Set(manifest.permissions ?? [])].filter((permi
 check('manifest declares only used permissions', unusedPermissions.length === 0, unusedPermissions.join(', '));
 check('debugger, downloads, tabs, tab groups, storage, alarms, bookmarks, and history are used', usedPermissions.length === 8);
 if (unusedPermissions.length) {
-  warn('unused browser permissions', `These manifest permissions are not exercised by the current background code: ${unusedPermissions.join(', ')}. Prune them if they are not planned, or document the future capability.`);
+  warn('unused browser permissions', `These manifest permissions are not exercised by the current background code: ${unusedPermissions.join(', ')}. Remove unused permissions from the manifest.`);
 }
 check('extension has broad host access and debugger permission', manifest.permissions?.includes('debugger') && manifest.host_permissions?.includes('<all_urls>'));
 
@@ -135,7 +135,7 @@ check('extension update actions are consent-gated and never silent store install
 check('native REA tool wraps capture-rea index/plan/run/report without shell interpolation', reaSource.includes('capture-rea.mjs') && reaSource.includes('capture-rea-run.mjs') && reaSource.includes('capture-rea-report.mjs') && reaSource.includes('execFile') && toolsSource.includes('browser_rea'));
 check('watcher supports polling and bounded CDP event-stream modes', toolsSource.includes('browser_watch_start') && toolsSource.includes("z.enum(['polling', 'events'])") && watchSource.includes('browser_event') && watchSource.includes('browser.watch.events_start'));
 check('batch is bounded to 20 ordered steps on one tab', toolsSource.includes("z.array(batchStep).min(1).max(20)") && toolsSource.includes("one tab"));
-check('workflow is a manual one-shot runner, not a scheduler/recorder/replay', toolsSource.includes('browser_workflow') && toolsSource.includes('not a scheduler, recorder, or replay engine'));
+check('workflow is a manual one-shot runner and delegates recording/scheduling to dedicated tools', toolsSource.includes('browser_workflow') && toolsSource.includes('use browser_record for recording/replay and browser_schedule for scheduled jobs'));
 
 const missingAutomation = [
   'Automatic Chrome Web Store installation or updates (unpacked load/reload supported)',
@@ -231,19 +231,19 @@ if (json) {
   console.log('Automation / watcher / REA');
   console.log('  browser_batch: up to 20 ordered actions on one tab; stops on failure.');
   console.log('  browser_watch_start/stop/events/status: bounded polling or optional CDP event-stream mode for DOM/network/console/screenshots.');
-  console.log('  browser_workflow: bounded one-shot sequential runner (up to 50 steps, retries/continue_on_error); not a scheduler, recorder, or replay engine.');
+  console.log('  browser_workflow: bounded one-shot sequential runner (up to 50 steps, retries/continue_on_error); use browser_record/browser_schedule for recording or scheduling.');
   console.log('  browser_network_intercept: bounded per-tab CDP Fetch interception (mock/block/redirect/continue); clear rules to stop.');
   console.log('  browser_trace: bounded per-tab CPU profiler or CDP tracing summaries; stop to release.');
   console.log('  browser_storage: origin quota, service workers, Cache Storage names, and confirmed origin storage clearing.');
   console.log('  browser_record: bounded in-memory action-tool recording and replay through browser_workflow.');
   console.log('  browser_schedule: bounded in-memory one-shot/recurring workflow jobs; lost on server restart.');
   console.log('  browser_tab_groups: save/list/restore/delete named Chrome tab groups in extension storage.');
-  console.log('  browser_extension: status/open page/reload with explicit consent; no silent store install/update.');
+  console.log('  browser_extension: status/open page/reload with explicit consent; store installation/update is not automated.');
   console.log('  browser_rea: native index/plan/run/report wrapper around the REA capture scripts.');
   console.log('  Capture + REA: index/runner/report are integrated; capture is point-in-time, bounded, redacted by default, with opt-in bodies/source maps.');
   console.log('');
-  console.log('Integration gaps / next steps');
-  console.log('  Missing high-value capabilities: automatic Chrome Web Store installation/updates (unpacked load/reload supported).');
+  console.log('Remaining capabilities');
+  console.log('  Not automated: automatic Chrome Web Store installation/updates (unpacked load/reload supported).');
   console.log('');
   console.log('Security');
   console.log(`  Permissions used: ${['debugger', 'downloads', 'tabs', 'tabGroups', 'storage', 'alarms', 'bookmarks', 'history'].filter((permission) => background.includes(`chrome.${permission}.`)).join(', ')}.`);

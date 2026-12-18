@@ -229,7 +229,6 @@ export function copyToClipboard({
       const result = spawnFn(command, args, { input: value, stdio: ['pipe', 'ignore', 'ignore'] });
       if (result?.status === 0) return true;
     } catch {
-      // Try the next platform clipboard helper.
     }
   }
   return false;

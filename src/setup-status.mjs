@@ -53,7 +53,6 @@ export function detectLocalExtensionInstall({
         const parsed = JSON.parse(readFileSync(preferencesPath, 'utf8'));
         settings = parsed.extensions?.settings?.[extensionId];
       } catch {
-        // Missing or malformed profile data is not a reason to fail the whole check.
         continue;
       }
       if (!settings) continue;

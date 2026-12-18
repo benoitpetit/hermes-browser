@@ -19,7 +19,7 @@ function fakeBroker(status = { connected: false, attachedTabs: [] }) {
   };
 }
 
-test('Hermes exposes 86 browser-control tools covering OpenCode’s core workflows', () => {
+test('Hermes exposes 86 browser-control tools covering core browser workflows', () => {
   const tools = createBrowserTools(fakeBroker());
   assert.deepEqual([...tools.keys()], [
     'browser_status', 'browser_setup', 'browser_rotate_token', 'browser_pair', 'browser_tabs', 'browser_select_tab', 'browser_activate_tab',

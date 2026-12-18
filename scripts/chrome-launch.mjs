@@ -11,7 +11,6 @@ try {
     here = path.dirname(fileURLToPath(import.meta.url));
   }
 } catch {
-  // Bundled CJS callers do not have import.meta.url; they pass an explicit extension directory.
 }
 export const DEFAULT_EXTENSION = path.resolve(here, '../extension');
 export const DEFAULT_EXTENSION_ID = 'fljmlgmegdhccacggimenpjgpghifmoh';
@@ -247,7 +246,6 @@ export async function pairExtension({
     try {
       await send('Target.closeTarget', { targetId: target.id });
     } catch {
-      // The target may already be gone.
     }
   };
 
@@ -333,7 +331,6 @@ export async function launchChrome({
       try {
         child.kill('SIGTERM');
       } catch {
-        // The process may already be gone.
       }
     }
   };

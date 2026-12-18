@@ -4,8 +4,8 @@ Start with the current state: `browser_setup` (read-only) and `browser_status`/`
 
 ## Bridge/port
 
-- The bridge uses **127.0.0.1:8766** by default. A WebSocket `404` on `8765` means another HTTP service answered there; confirm the extension **Local bridge port**, the extension CSP, and `HERMES_BROWSER_PORT` all use the same loopback port (default 8766). Do not kill an unrelated process that owns 8765.
-- If the extension shows a « ! »/offline badge, start Hermes or the hermes-browser MCP server. After an MCP server restart, the extension may take up to ~30 s (Chrome alarm minimum) to reconnect; poll before declaring failure. The options page shows bridge state and a Reconnect button.
+- The bridge uses **127.0.0.1:8766** by default. A WebSocket `404` on `8766` means another HTTP service answered there; confirm the extension **Local bridge port**, the extension CSP, and `HERMES_BROWSER_PORT` all use the same loopback port (default 8766). Do not kill an unrelated process that owns 8766.
+- If the extension shows an offline badge (`!`), start Hermes or the hermes-browser MCP server. After an MCP server restart, the extension may take up to ~30 s (Chrome alarm minimum) to reconnect; poll before declaring failure. The options page shows bridge state and a Reconnect button.
 - If the MCP server cannot bind 8766 (EADDRINUSE), another server/process owns it. Identify the owner before stopping it; a second standalone server can conflict with Hermes' server.
 - After changing extension files, reload the unpacked extension in `chrome://extensions`. An old server/extension pair can cause confusing errors.
 
@@ -26,12 +26,12 @@ Start with the current state: `browser_setup` (read-only) and `browser_status`/`
 ## Sensitive fields / permissions
 
 - Password/one-time-code/financial fields are blocked by default. Enable **Allow the agent to fill sensitive fields** in the extension options for the profile only when needed. This does not bypass the MCP approval policy.
-- Browser-level permission/network/emulation/cookie tools may require `--remote-debugging-port=9222` (browser-level CDP). Without it, they return a clear CDP-unavailable error. Cookie clearing is profile-wide and requires `all: true`.
+- Browser-level permission/network/emulation/cookie tools may require `--remote-debugging-port=9222` (browser-level CDP). Without it, they return a clear CDP-unavailable error. `browser_cookies_clear` requires `all: true`, `origin`, or `domain`.
 
 ## Tools missing / setup command not found
 
 - Open a new Hermes session after installing/updating the plugin; check the MCP client/approval settings.
-- A Hermes plugin installation does not provide npm scripts. In Hermes, use `browser_setup`/`browser_pair`/`browser_rotate_token`. From a shell, use the direct Node script (no npm required) or `npm run setup` in a source checkout. The `hermes-browser-setup` bin exists only if the package was installed/npm-linked/global.
+- A Hermes plugin installation does not provide npm scripts. In Hermes, use `browser_setup`/`browser_pair`/`browser_rotate_token`. From a shell, use the direct Node script (no npm required) or `npm run setup` in a source checkout. For guided setup, run `hermes-browser-setup` if that bin is on your path, or `node ~/.hermes/plugins/hermes-browser/scripts/setup-launch.mjs`.
 - Find the installed plugin script with `hermes plugins show hermes-browser` or `find ~/.hermes/plugins -maxdepth 3 -name setup-bridge.mjs`; run `node /path/to/scripts/setup-bridge.mjs --help`.
 - If the plugin or setup looks out of date, update/redeploy the plugin and reload the extension.
 
@@ -51,7 +51,7 @@ See [Setup and pairing](setup-and-pairing.md) for the full table. Quick summary:
 
 ## Headless
 
-Start Chrome manually with `--headless=new --load-extension=<extension>` and a paired profile/bridge; there is no generic launch tool. Window focus may be a no-op; verify with readbacks. Do not use `--no-sandbox`; if a leftover Chrome process was started with it, kill that process and relaunch normally. Use a headless Chrome launch and the same tools; `capture-real-site --headless` is optional for a real-site capture.
+Use `browser_launch` (`action: "start"`, `"status"`, `"stop"`) to control an isolated headless Chrome, or start Chrome manually with `--headless=new --load-extension=<extension>` and a paired profile/bridge (the launcher CLI is `node scripts/launch-chrome.mjs --headless --profile <dir> --debug-port 9222`). Window focus may be a no-op; verify with readbacks. Do not use `--no-sandbox`; if a leftover Chrome process was started with it, kill that process and relaunch normally. `capture-real-site --headless` is optional for a real-site capture.
 
 ## Updates/reloads
 

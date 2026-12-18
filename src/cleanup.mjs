@@ -40,7 +40,6 @@ export async function cleanupOldTempDirs({
         await rm(fullPath, { recursive: true, force: true });
         removed.push(fullPath);
       } catch {
-        // Another process may have removed or be using it; leave it for the next pass.
       }
     }
   }

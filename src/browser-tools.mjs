@@ -515,7 +515,7 @@ export function createBrowserTools(broker, options = {}) {
     },
   });
   tools.set('browser_workflow', {
-    description: 'Runs a bounded sequential workflow on one tab. Steps call supported browser tools with their own params; continue_on_error keeps going and returns per-step results; retries retry a failed step. This is a manual one-shot runner, not a scheduler, recorder, or replay engine.',
+    description: 'Runs a bounded sequential workflow on one tab. Steps call supported browser tools with their own params; continue_on_error keeps going and returns per-step results; retries retry a failed step. This is a manual one-shot runner and does not run in the background; use browser_record for recording/replay and browser_schedule for scheduled jobs.',
     annotations: destructiveAction,
     inputSchema: {
       tab_id: z.number().int().positive(),

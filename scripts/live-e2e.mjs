@@ -15,9 +15,6 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const extensionDir = path.join(root, 'extension');
 const serverPath = path.join(root, 'server/standalone.cjs');
 const extensionId = 'fljmlgmegdhccacggimenpjgpghifmoh';
-// Keep the test bridge off the real Hermes port (8766), even when it is IPv6-only
-// or otherwise not visible from a simple IPv4 probe. Prefer 8776 but fall back to
-// a free loopback port so a stale test bridge cannot block the suite.
 const preferredBridgePort = Number(process.env.HERMES_LIVE_E2E_PORT ?? 8776);
 async function listenOnPort(port) {
   const server = createNetServer();
@@ -78,9 +75,9 @@ writeFileSync(path.join(siteDir, 'live.html'), `<!doctype html>
 <head><meta charset="utf-8"><title>Hermes live test</title></head>
 <body>
   <h1>Hermes live test</h1>
-  <label>Nom <input id="name" name="name" autocomplete="off"></label>
-  <label>Courriel <input id="email" name="email" type="email" autocomplete="off"></label>
-  <button id="submit" type="button">Envoyer</button>
+  <label>Name <input id="name" name="name" autocomplete="off"></label>
+  <label>Email <input id="email" name="email" type="email" autocomplete="off"></label>
+  <button id="submit" type="button">Send</button>
   <div id="result">idle</div>
   <script>
     document.getElementById('submit').addEventListener('click', () => {
@@ -675,7 +672,6 @@ async function main() {
   );
   assert.equal(ready, 'ready', 'The extension options page did not expose the pairing form.');
 
-  // options.js uses top-level await; wait until its listeners are attached.
   await sleep(1500);
 
   assert.ok(await submitPairing(cdp, token), 'Pairing did not complete. Options page: ' + JSON.stringify(await readOptionsState(cdp).catch(() => null)));
@@ -698,7 +694,7 @@ async function main() {
 
   const snapshot = await callTool('browser_snapshot', { tab_id: liveTab.id });
   const elements = snapshot.elements ?? [];
-  const LABELS = { name: 'Nom', email: 'Courriel', submit: 'Envoyer', upload: 'Upload' };
+  const LABELS = { name: 'Name', email: 'Email', submit: 'Send', upload: 'Upload' };
   const refFor = (id) => {
     const element = elements.find(
       (candidate) =>
@@ -1113,7 +1109,6 @@ async function main() {
   const downloadBytes = downloadEntry.total_bytes ?? downloadEntry.received_bytes ?? downloadEntry.bytesReceived;
   assert.ok(typeof downloadBytes === 'number', 'The download entry does not expose byte counts.');
   console.log('PASS browser_downloads listed the /download.txt download');
-  // Avoid the OS file-manager side effect in the automated suite; browser_downloads_show is a manual side-effect tool.
   const cancelled = await callTool('browser_downloads_cancel', { download_id: String(downloadEntry.id) });
   assert.equal(cancelled.download_id, String(downloadEntry.id), 'browser_downloads_cancel did not echo the download id.');
   const cleared = await callTool('browser_downloads_clear', { all: true });

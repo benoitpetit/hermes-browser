@@ -58,7 +58,6 @@ async function waitForBridgeConnection({ port, timeoutMs = 60000, fetchImpl = fe
         if (payload?.connected === true) return true;
       }
     } catch {
-      // The bridge may not be listening yet or may be restarting.
     }
     await sleep(500);
   }

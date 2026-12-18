@@ -25,7 +25,13 @@ The plugin starts its local bridge on `127.0.0.1:8766` and serves the browser to
 hermes plugins update hermes-browser
 ```
 
-Then open a new Hermes session, reload the unpacked extension in `chrome://extensions`, and run the setup/pairing steps from [Setup and pairing](setup-and-pairing.md).
+Then open a new Hermes session and run the one-command setup from the installed plugin (no npm install required):
+
+```bash
+node ~/.hermes/plugins/hermes-browser/scripts/setup-launch.mjs
+```
+
+If `hermes-browser-setup` is on your path, that bin runs the same interactive wizard. It checks Chrome/Chromium, asks before installing the bundled extension, copies the extension folder path and pairing token, opens Extension options, and waits for the extension to connect. After an update, reload the unpacked extension in `chrome://extensions` and rerun the wizard or `setup-launch.mjs`.
 
 A Hermes plugin installation does **not** provide npm scripts such as `npm run setup`. In Hermes, use the plugin's MCP tools:
 
@@ -33,7 +39,7 @@ A Hermes plugin installation does **not** provide npm scripts such as `npm run s
 - `browser_pair` — creates/returns the local pairing token for pasting into Extension options. It is approval-gated and returns a secret.
 - `browser_rotate_token` — destructive token rotation; it does not return the token. Restart Hermes/MCP, then call `browser_pair`.
 
-If you need the same setup logic from the command line inside Hermes or a shell, use the plugin's Node script directly (no npm install):
+For non-interactive setup checks from the command line inside Hermes or a shell, use the plugin's Node script directly (no npm install):
 
 ```bash
 node /path/to/hermes-browser/scripts/setup-bridge.mjs --help
@@ -45,7 +51,7 @@ Find the installed plugin directory with `hermes plugins show hermes-browser` or
 find ~/.hermes/plugins -maxdepth 3 -name setup-bridge.mjs
 ```
 
-The script locates its own plugin root and `extension/` directory, so it can be run from any current directory. If the plugin was installed with npm/global tools and the `hermes-browser-setup` bin is available, that bin is a convenient wrapper around the same script.
+The script locates its own plugin root and `extension/` directory, so it can be run from any current directory. If the plugin was installed with npm/global tools and the `hermes-browser-setup` bin is available, that bin launches the interactive wizard described above; otherwise use `node scripts/setup-launch.mjs`.
 
 ## Option B: source checkout
 
@@ -74,13 +80,13 @@ The extension ID is pinned to `fljmlgmegdhccacggimenpjgpghifmoh`. When you chang
 
 ## Headless / non-visual use
 
-The plugin controls an existing Chrome instance; it does not install or launch Chrome. Start Chrome manually with the extension and a paired profile/bridge, for example:
+The plugin normally controls an existing Chrome instance and can also launch an isolated headless Chrome with `browser_launch`. For a manual launch, start Chrome with the extension and a paired profile/bridge, for example:
 
 ```bash
 google-chrome --headless=new --load-extension=/path/to/hermes-browser/extension
 ```
 
-Then use the same MCP tools. `browser_launch` can start, report, or stop an isolated headless Chrome; `node scripts/capture-real-site.mjs --headless --url <url> --out <dir>` captures a real site headlessly. Do not use `--no-sandbox`; if a leftover Chrome process was started with it, kill that process and relaunch normally. Headless window focus may be a no-op; verify actions with readbacks.
+Then use the same MCP tools. `node scripts/capture-real-site.mjs --headless --url <url> --out <dir>` captures a real site headlessly. Do not use `--no-sandbox`; if a leftover Chrome process was started with it, kill that process and relaunch normally. Headless window focus may be a no-op; verify actions with readbacks.
 
 ## Verify the installation
 

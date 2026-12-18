@@ -96,7 +96,6 @@ export async function waitForTabUrl(options) {
       normalizeBrowserUrl(last.url);
       return last;
     } catch {
-      // Still on a privileged page; the caller should get a clear error below.
     }
   }
   throw new Error('This Chrome page cannot be controlled. Select a regular website or file tab.');

@@ -381,7 +381,6 @@ async function updateBadge(tabId, isAttached, error = false) {
       title: error ? `Hermes Browser — error: ${error}` : isAttached ? 'Hermes controls this tab — click to detach' : 'Click to attach this tab to Hermes',
     });
   } catch {
-    // The tab may have closed before its badge could be updated.
   }
 }
 
@@ -408,7 +407,6 @@ async function setBridgeOnline(online) {
       console.warn(bridgeOfflineMessage(BRIDGE_URL));
     }
   } catch {
-    // Chrome may be shutting down or the action API may be unavailable.
   }
 }
 
@@ -662,7 +660,6 @@ async function waitForDocumentReady(tabId) {
     try {
       if (await evaluate(tabId, 'document.readyState') === 'complete') return;
     } catch {
-      // A navigation can destroy the current isolated world; retry in the new frame.
     }
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
@@ -728,7 +725,6 @@ async function waitForFieldValue(tabId, frameId, index, expected) {
       const snapshot = await evaluate(tabId, `(${collectPage.toString()})(false, ${MAX_CONTROLS}, ${index}, 0, false, true)`, frameId);
       if (snapshot?.value === expected) return true;
     } catch {
-      // Navigation can replace the frame between the insert and the readback; retry.
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
@@ -899,7 +895,6 @@ async function waitForCondition(tabId, params = {}) {
       }
       if (met) return { condition, met: true };
     } catch {
-      // Retry while a navigation replaces the execution context.
     }
     await new Promise((resolve) => setTimeout(resolve, 150));
   }

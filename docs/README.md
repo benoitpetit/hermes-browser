@@ -1,8 +1,8 @@
 # Hermes Browser documentation
 
-User-facing documentation for the local Chrome extension and MCP server that give Hermes Agent and other MCP clients control of an existing Chrome browser.
+User-facing documentation for the local Chrome extension and MCP server that give Hermes Agent and other MCP clients control of a Chrome browser.
 
-The plugin exposes **86 MCP tools**. The authoritative tool table is in the main [README](../README.md); this folder explains installation, setup, pairing, token recovery, everyday use, capture/REA, security, and troubleshooting.
+The plugin exposes **86 MCP tools**. The complete tool table is in the main [README](../README.md); this folder explains installation, setup, pairing, token recovery, everyday use, capture/REA, security, and troubleshooting.
 
 ## Start here
 
@@ -16,10 +16,8 @@ The plugin exposes **86 MCP tools**. The authoritative tool table is in the main
 ## Quick start
 
 1. Install the plugin in Hermes: `hermes plugins install benoitpetit/hermes-browser --enable`.
-2. Load the unpacked extension from the plugin/repo `extension/` folder in Chrome, enable site access, and pin it if desired.
-3. Ask Hermes to set up Hermes Browser. It can call `browser_setup` (read-only), `browser_pair` (creates/returns the token), and, only when needed, `browser_rotate_token` (destructive). Paste the token into Extension options.
+2. Run the one-command setup: `hermes-browser-setup` (or `node ~/.hermes/plugins/hermes-browser/scripts/setup-launch.mjs` if the bin is not on your path). It checks Chrome/Chromium, asks whether to install the bundled extension, and handles token creation, options opening, and connection checking.
+3. In Chrome, confirm **Load unpacked** for the `extension/` folder and click **Save pairing** with the token copied to your clipboard.
 4. Ask the agent to use the browser. It can list/select/attach a tab and use the browser tools.
 
 After an update, run `hermes plugins update hermes-browser`, open a new Hermes session, reload the unpacked extension in `chrome://extensions`, and re-check with `browser_setup`/`browser_status`.
-
-This folder contains end-user documentation only.

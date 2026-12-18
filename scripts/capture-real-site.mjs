@@ -353,7 +353,6 @@ async function main() {
     try {
       report = JSON.parse(await readFile(reportPath, 'utf8'));
     } catch {
-      // The report may not have been written; report the command failure below.
     }
     console.error('REA report failed:');
     console.error(error?.stderr?.toString() ?? error?.message ?? String(error));

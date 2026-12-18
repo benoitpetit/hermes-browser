@@ -133,11 +133,6 @@ function assertRegularTokenFile(tokenFile) {
   }
 }
 
-/**
- * Replace the local pairing token with a new one. The old token is invalid as soon as the
- * replacement is renamed into place; callers must restart the MCP server/bridge and re-pair
- * the extension before using the new token.
- */
 export function rotatePairingToken({ env = process.env, homeDirectory = homedir() } = {}) {
   if (Object.hasOwn(env, 'HERMES_BROWSER_TOKEN')) {
     throw new Error('Cannot rotate while HERMES_BROWSER_TOKEN is set; unset it or use a token file.');
@@ -167,7 +162,6 @@ export function rotatePairingToken({ env = process.env, homeDirectory = homedir(
     try {
       unlinkSync(temporaryFile);
     } catch {
-      // Best effort: the temporary file must not be left behind.
     }
     throw error;
   }

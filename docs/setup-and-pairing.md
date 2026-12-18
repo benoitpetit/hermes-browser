@@ -1,6 +1,6 @@
 # Setup, pairing, and token recovery
 
-Setup checks the local bridge, generates or reuses the pairing token, and scans standard Chrome/Chromium profiles for the pinned Hermes Browser extension. Pairing is still manual: the user pastes the token into the extension options. The non-interactive setup command never shares a token unless `--show-token` is passed explicitly; the interactive `hermes-browser-setup` wizard intentionally displays the token once so the user can paste it.
+Setup checks the local bridge, generates or reuses the pairing token, and scans standard Chrome/Chromium profiles for the pinned Hermes Browser extension. The non-interactive setup command never shares a token unless `--show-token` is passed explicitly; the interactive `hermes-browser-setup` wizard copies the token to the clipboard, displays it once for pasting, and waits for the extension to connect.
 
 There are two ways to run the same setup logic:
 
@@ -14,11 +14,11 @@ There are two ways to run the same setup logic:
 If the package exposes the `hermes-browser-setup` bin, run it in an interactive terminal. The wizard:
 
 1. detects Chrome or Chromium and, if neither is installed, proposes installation (it runs an installer only after confirmation; `--no-install` proposes only);
-2. detects the extension in the browser profiles. If it is missing, it opens `chrome://extensions` and asks the user to load the unpacked extension from the plugin/repo `extension/` folder, then re-checks;
-3. creates or reuses the private token, prints it once for pasting, and opens `chrome-extension://<id>/options.html`;
-4. checks the bridge and asks the user to start Hermes/MCP if it is not listening.
+2. detects the extension in the browser profiles. If it is missing, it asks whether to install the bundled extension, opens `chrome://extensions`, copies the extension folder path to the clipboard, and re-checks after you load it;
+3. creates or reuses the private token, copies it to the clipboard, and opens `chrome-extension://<id>/options.html`;
+4. waits until the extension connects to the bridge and confirms success (or reports what to check on timeout).
 
-Use `--no-install` to propose without running installers and `--no-open` to skip opening Extension options. The wizard requires a TTY; for automation, JSON, or read-only checks use `scripts/setup-bridge.mjs` (or the MCP tools). The bin may not be exposed after a Hermes plugin install; in that case use the MCP tools or the direct script.
+The only manual Chrome steps are selecting the `extension/` folder via **Load unpacked** and clicking **Save pairing** with the copied token. Use `--no-install` to propose without running installers and `--no-open` to skip opening Extension options. The wizard requires a TTY; for automation, JSON, or read-only checks use `scripts/setup-bridge.mjs` (or the MCP tools). The bin may not be exposed after a Hermes plugin install; in that case run `node ~/.hermes/plugins/hermes-browser/scripts/setup-launch.mjs` or use the MCP tools/direct script.
 
 ### CLI in a source checkout
 
@@ -81,6 +81,8 @@ The setup skill (`hermes-browser-setup`) encodes this flow. A typical sequence:
 2. If the token is missing or the extension is not connected, call `browser_pair` and ask the user to paste the token into **Extension options → Details → Extension options → Save pairing**.
 3. If the token is invalid or the store is not private, call `browser_rotate_token`, tell the user to restart Hermes/MCP, then call `browser_pair` and re-pair.
 4. Verify with `browser_setup`/`browser_status` and `browser_tabs`.
+
+If you prefer the guided flow, run `hermes-browser-setup` or `node scripts/setup-launch.mjs` from a checkout.
 
 Do not ask the agent to print a token unless the user needs it for the paste. `browser_setup` must never return the token; `browser_pair` is the pairing tool that does.
 

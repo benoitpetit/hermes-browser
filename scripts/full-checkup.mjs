@@ -68,7 +68,6 @@ async function readHealth(port) {
     });
     if (response.ok) return await response.json();
   } catch {
-    // Keep polling; a host gateway or bridge may still be starting.
   }
   return null;
 }

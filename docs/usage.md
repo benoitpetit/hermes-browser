@@ -1,6 +1,6 @@
 # Usage
 
-This page covers everyday browser control. The authoritative list of all **86 MCP tools** is the tool table in the main [README](../README.md); use the tool names there when calling Hermes directly.
+This page covers everyday browser control. The complete list of all **86 MCP tools** is the tool table in the main [README](../README.md); use the tool names there when calling Hermes directly.
 
 ## Default runtime and approval
 
@@ -20,7 +20,7 @@ Common actions: `browser_navigate`, `browser_back`/`browser_forward`/`browser_re
 
 `browser_tabs_open` waits for the new tab to reach its URL before attaching it and rejects privileged pages. `browser_tabs_close_many` takes 1–100 IDs. `browser_tabs_duplicate` attaches the copy. `browser_tabs_move` supports `window_id`/`index` and `-1` appends. `browser_tabs_group` accepts a color; `browser_tabs_ungroup` removes groups.
 
-For short ordered interactions on one tab, `browser_batch` runs up to 20 actions and stops on failure. `browser_workflow` runs up to 50 steps with per-step retries, optional continue-on-error, and delay; it is a manual one-shot runner, not a scheduler/recorder/replay.
+For short ordered interactions on one tab, `browser_batch` runs up to 20 actions and stops on failure. `browser_workflow` runs up to 50 steps with per-step retries, optional continue-on-error, and delay; it is a manual one-shot runner and does not run in the background. Use `browser_record` for recording/replay and `browser_schedule` for scheduled jobs.
 
 ## Sensitive fields and permissions
 
@@ -45,7 +45,7 @@ The plugin controls an existing Chrome instance and can launch an isolated headl
 ## Polling watcher and workflow
 
 - `browser_watch_start` takes a tab, optional mode (`polling` by default or `events` for bounded CDP events), interval (250–10000 ms), optional duration (0 = until stop), DOM/network/console flags, optional screenshots, optional `output_dir`, and a max event count. `browser_watch_stop`/`events`/`status` control/read it. With `output_dir`, events append to `watch.jsonl` and screenshots to `screenshots/`; without it, events live in the server process. Polling may miss events between polls; events mode is bounded to the selected CDP event set.
-- `browser_workflow` runs a bounded one-shot sequence of supported browser tools on one tab, with retries/continue-on-error/delay. It is not a scheduler, recorder, or replay engine, and it does not run in the background.
+- `browser_workflow` runs a bounded one-shot sequence of supported browser tools on one tab, with retries/continue-on-error/delay. Use `browser_record` for recording/replay and `browser_schedule` for one-shot or recurring workflow jobs; `browser_workflow` itself does not run in the background.
 
 ## Capture and REA
 
@@ -63,4 +63,4 @@ See [Capture and REA](capture-and-rea.md) for artifacts, limits, dry runs, and s
 
 ## Limits
 
-Capture is point-in-time; the watcher supports bounded polling or bounded CDP event-stream mode; `browser_workflow` is a manual one-shot runner, not a scheduler. Web Store installation/auto-update is not automated, but the unpacked/local extension is supported via Load unpacked or the launcher's `--load-extension`, and updates apply with consent-gated reload or the chrome://extensions Reload button. Action recording (`browser_record`) records action-tool calls made through this server, not raw DOM events, and keeps recordings in memory only. Scheduled jobs (`browser_schedule`) are in-memory and lost on server restart. Saved tab groups (`browser_tab_groups`) live in extension storage, capped at 50 groups/100 tabs each, and store URLs that may be sensitive. Extension open/reload actions require `consent: true`; no silent Chrome Web Store installation/update is attempted. `browser_rea run` executes the REA CLI (`npx rea-agents` by default unless `REA_CLI` is set) and may access the network; treat capture directories as sensitive. Runtime tracing is per-tab in-memory summaries, not persistent profiling output. Network interception is per-tab in-memory rules, not a persistent proxy. Storage clearing requires explicit `confirm: true` and affects only the named origin/storage types. Chrome internal/privileged pages, `chrome://` pages, the Web Store, and extension pages cannot be controlled. `file://` requires Chrome's **Allow access to file URLs** grant. These are intentional boundaries, not missing features to bypass.
+Capture is point-in-time; the watcher supports bounded polling or bounded CDP event-stream mode; `browser_workflow` is a manual one-shot runner, while `browser_record` and `browser_schedule` provide recording/replay and scheduled jobs. Web Store installation/auto-update is not automated, but the unpacked/local extension is supported via Load unpacked or the launcher's `--load-extension`, and updates apply with consent-gated reload or the chrome://extensions Reload button. Action recording (`browser_record`) records action-tool calls made through this server, not raw DOM events, and keeps recordings in memory only. Scheduled jobs (`browser_schedule`) are in-memory and lost on server restart. Saved tab groups (`browser_tab_groups`) live in extension storage, capped at 50 groups/100 tabs each, and store URLs that may be sensitive. Extension open/reload actions require `consent: true`; no silent Chrome Web Store installation/update is attempted. `browser_rea run` executes the REA CLI (`npx rea-agents` by default unless `REA_CLI` is set) and may access the network; treat capture directories as sensitive. Runtime tracing is per-tab in-memory summaries, not persistent profiling output. Network interception is per-tab in-memory rules, not a persistent proxy. Storage clearing requires explicit `confirm: true` and affects only the named origin/storage types. Chrome internal/privileged pages, `chrome://` pages, the Web Store, and extension pages cannot be controlled. `file://` requires Chrome's **Allow access to file URLs** grant.
