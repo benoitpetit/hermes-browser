@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- CI live E2E now selects a Chrome/Chromium build that starts DevTools and loads the extension, and uses a free debug port instead of a hardcoded one.
+
 ## [0.2.0]
 
 ### Added

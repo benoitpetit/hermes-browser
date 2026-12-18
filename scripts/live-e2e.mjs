@@ -40,7 +40,7 @@ const bridgePort = await selectBridgePort(
     : 8776,
 );
 const sitePort = 8799;
-const debugPort = 9222;
+const debugPort = await listenOnPort(0);
 const chromePath = resolveChromePath();
 const headless = process.argv.includes('--headless');
 
@@ -385,6 +385,7 @@ const server = spawn(process.execPath, [serverPath], {
     HERMES_BROWSER_TOKEN_FILE: tokenFile,
     HERMES_BROWSER_PORT: String(bridgePort),
     HERMES_BROWSER_EXTENSION_ID: extensionId,
+    HERMES_BROWSER_REMOTE_DEBUG_URL: `http://127.0.0.1:${debugPort}`,
   },
   stdio: ['pipe', 'pipe', 'pipe'],
   detached: true,

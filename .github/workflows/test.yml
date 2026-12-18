@@ -24,8 +24,12 @@ jobs:
         run: npm test
       - name: Static checks
         run: npm run check && npm run validate:manifest
-      - name: Run live E2E (headless)
+      - name: Select a Chrome build for the live E2E
         run: |
-          CHROME_PATH="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
-          test -n "$CHROME_PATH"
-          CHROME_PATH="$CHROME_PATH" npm run test:live:headless
+          unset CHROME_PATH
+          CHROME_PATH="$(node scripts/ci-chrome.mjs)"
+          printf 'Using CHROME_PATH=%s\n' "$CHROME_PATH"
+          echo "CHROME_PATH=$CHROME_PATH" >> "$GITHUB_ENV"
+
+      - name: Run live E2E (headless)
+        run: npm run test:live:headless
