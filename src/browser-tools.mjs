@@ -20,6 +20,7 @@ import { createWorkflowRunner } from './workflow.mjs';
 import { createRuntimeTracer, openPageSession } from './runtime-trace.mjs';
 import { createRecorder } from './recorder.mjs';
 import { createScheduler } from './scheduler.mjs';
+import { createReaTools } from './rea.mjs';
 
 const tabId = z.number().int().positive().optional().describe('ID of an open Chrome tab. Omit only when a tab is selected.');
 const base = { tab_id: tabId };
@@ -78,6 +79,7 @@ export function createBrowserTools(broker, options = {}) {
   const watchers = createWatcherManager({ broker });
   const tracer = createRuntimeTracer();
   const recorder = createRecorder({ maxSteps: 50 });
+  const rea = createReaTools({ root: path.resolve(settings.extensionDir ? path.join(settings.extensionDir, '..') : process.cwd()) });
   const detectExtension = (args) => settings.detectExtension?.(args)
     ?? detectLocalExtensionInstall({ ...args, roots: settings.roots, homeDirectory: settings.homeDirectory });
 
@@ -1057,6 +1059,32 @@ export function createBrowserTools(broker, options = {}) {
         if (args.consent !== true) throw new Error(`browser_extension ${args.action} requires consent: true.`);
       }
       return broker.request('browser.extension', { action: args.action ?? 'status', ...(args.consent === true ? { consent: true } : {}) });
+    },
+  });
+
+  tools.set('browser_rea', {
+    description: 'Runs the REA handoff workflow natively for a local capture directory: build the bounded handoff index, return the analysis plan, execute the REA CLI (may use network/npx), or build the report from an REA output directory. Paths are local filesystem paths; captures may contain sensitive data.',
+    annotations: browserAction,
+    inputSchema: {
+      action: z.enum(['index', 'plan', 'run', 'report']).optional().default('index'),
+      capture_dir: z.string().min(1).max(4000).optional(),
+      rea_dir: z.string().min(1).max(4000).optional(),
+      out_dir: z.string().min(1).max(4000).optional(),
+      out: z.string().min(1).max(4000).optional(),
+      force: z.boolean().optional().default(false),
+    },
+    handler: async (args) => {
+      const action = args.action ?? 'index';
+      if (action === 'index' || action === 'plan' || action === 'run') {
+        if (!args.capture_dir) throw new Error(`browser_rea ${action} requires capture_dir.`);
+        return rea[action]({ capture_dir: args.capture_dir, out: args.out, out_dir: args.out_dir, force: args.force ?? false });
+      }
+      if (action === 'report') {
+        const reaDir = args.rea_dir ?? (args.capture_dir ? path.join(args.capture_dir, 'rea') : null);
+        if (!reaDir) throw new Error('browser_rea report requires rea_dir or capture_dir.');
+        return rea.report({ rea_dir: reaDir, out: args.out });
+      }
+      throw new Error('browser_rea action must be index, plan, run, or report.');
     },
   });
 

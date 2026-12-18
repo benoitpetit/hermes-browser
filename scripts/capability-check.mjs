@@ -21,7 +21,7 @@ const expectedTools = [
   'browser_bookmarks_list', 'browser_bookmarks_create', 'browser_bookmarks_remove',
   'browser_history_list', 'browser_history_delete',
   'browser_pdf', 'browser_downloads_cancel', 'browser_downloads_show', 'browser_downloads_clear',
-  'browser_launch', 'browser_record', 'browser_schedule', 'browser_tab_groups', 'browser_extension',
+  'browser_launch', 'browser_record', 'browser_schedule', 'browser_tab_groups', 'browser_extension', 'browser_rea',
 ];
 
 const hardFailures = [];
@@ -53,7 +53,7 @@ const tools = createBrowserTools(broker, {
   detectExtension: () => ({ detected: false, profiles: [], rootsScanned: 0, note: 'not checked' }),
 });
 
-check('tool registry exposes the expected 85 tools', tools.size === expectedTools.length, `found ${tools.size}`);
+check('tool registry exposes the expected 86 tools', tools.size === expectedTools.length, `found ${tools.size}`);
 check('tool names are exact and ordered', JSON.stringify([...tools.keys()]) === JSON.stringify(expectedTools));
 
 for (const name of expectedTools) {
@@ -70,6 +70,7 @@ const watchSource = await read('src/watch.mjs');
 const runtimeTraceSource = await read('src/runtime-trace.mjs');
 const recorderSource = await read('src/recorder.mjs');
 const schedulerSource = await read('src/scheduler.mjs');
+const reaSource = await read('src/rea.mjs');
 const captureSource = await read('src/capture-case.mjs');
 const liveE2e = await read('scripts/live-e2e.mjs');
 const captureReal = await read('scripts/capture-real-site.mjs');
@@ -83,7 +84,7 @@ check('README documents every tool', expectedTools.every((name) => readme.includ
 const docsFiles = ['docs/README.md', 'docs/installation.md', 'docs/setup-and-pairing.md', 'docs/usage.md', 'docs/capture-and-rea.md', 'docs/security-and-privacy.md', 'docs/troubleshooting.md'];
 const docs = await Promise.all(docsFiles.map((file) => read(file)));
 check('user docs exist and cover install, setup/token recovery, usage, capture, security, and troubleshooting', docsFiles.every((_, index) => docs[index].length > 0) && docs.join('\n').includes('--rotate-token') && docs.join('\n').includes('browser_rotate_token') && docs.join('\n').includes('token recovery') && docs.join('\n').includes('does not provide npm scripts'));
-check('README reflects 85 tools and the non-npm/Hermes setup flow', /85 .*tools/.test(readme) && readme.includes('browser_rotate_token') && /--rotate-token/.test(readme) && /no npm scripts|no npm required/i.test(readme) && !/44 browser MCP tools/.test(readme) && !/pins\/uns/.test(readme));
+check('README reflects 86 tools and the non-npm/Hermes setup flow', /86 .*tools/.test(readme) && readme.includes('browser_rotate_token') && /--rotate-token/.test(readme) && /no npm scripts|no npm required/i.test(readme) && !/44 browser MCP tools/.test(readme) && !/pins\/uns/.test(readme));
 check('package exposes the setup bin and checks the setup command modules', ['scripts/setup-launch.mjs', 'scripts/setup-bridge.mjs'].includes(packageJson.bin?.['hermes-browser-setup']) && /src\/setup-command\.mjs/.test(packageJson.scripts?.check ?? '') && /src\/setup-wizard\.mjs/.test(packageJson.scripts?.check ?? '') && /scripts\/setup-launch\.mjs/.test(packageJson.scripts?.check ?? ''));
 
 const tabTools = expectedTools.filter((name) => name.startsWith('browser_tabs_'));
@@ -131,6 +132,7 @@ check('action recorder is bounded and replay uses the workflow runner', recorder
 check('scheduler is bounded in-memory and uses the workflow runner', schedulerSource.includes('maxJobs') && schedulerSource.includes('100') && schedulerSource.includes('maxRuns') && schedulerSource.includes('unref') && toolsSource.includes('createScheduler') && toolsSource.includes('interval_ms'));
 check('saved tab groups are bounded and use extension storage', background.includes('savedTabGroups') && background.includes('browser.tab_groups') && background.includes('groups.length >= 50') && background.includes('tabs.length >= 100'));
 check('extension update actions are consent-gated and never silent store installs', background.includes('browser.extension') && background.includes('requires consent: true') && background.includes('chrome.runtime.reload') && toolsSource.includes('browser_extension') && toolsSource.includes('consent: true for open_page/reload'));
+check('native REA tool wraps capture-rea index/plan/run/report without shell interpolation', reaSource.includes('capture-rea.mjs') && reaSource.includes('capture-rea-run.mjs') && reaSource.includes('capture-rea-report.mjs') && reaSource.includes('execFile') && toolsSource.includes('browser_rea'));
 check('watcher supports polling and bounded CDP event-stream modes', toolsSource.includes('browser_watch_start') && toolsSource.includes("z.enum(['polling', 'events'])") && watchSource.includes('browser_event') && watchSource.includes('browser.watch.events_start'));
 check('batch is bounded to 20 ordered steps on one tab', toolsSource.includes("z.array(batchStep).min(1).max(20)") && toolsSource.includes("one tab"));
 check('workflow is a manual one-shot runner, not a scheduler/recorder/replay', toolsSource.includes('browser_workflow') && toolsSource.includes('not a scheduler, recorder, or replay engine'));
@@ -237,6 +239,7 @@ if (json) {
   console.log('  browser_schedule: bounded in-memory one-shot/recurring workflow jobs; lost on server restart.');
   console.log('  browser_tab_groups: save/list/restore/delete named Chrome tab groups in extension storage.');
   console.log('  browser_extension: status/open page/reload with explicit consent; no silent store install/update.');
+  console.log('  browser_rea: native index/plan/run/report wrapper around the REA capture scripts.');
   console.log('  Capture + REA: index/runner/report are integrated; capture is point-in-time, bounded, redacted by default, with opt-in bodies/source maps.');
   console.log('');
   console.log('Integration gaps / next steps');

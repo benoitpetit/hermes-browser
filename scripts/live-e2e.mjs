@@ -1516,6 +1516,15 @@ async function main() {
   assert.equal(reaIndex.rea.inspectWebNetworkCapture, 'network.har');
   console.log('PASS capture REA handoff indexes scripts, source maps, and network data');
 
+  const nativeRea = await callTool('browser_rea', { action: 'index', capture_dir: captureDir });
+  assert.equal(nativeRea.schema, 'hermes-browser-rea-handoff/1');
+  assert.ok(nativeRea.index_file.endsWith(path.join('rea', 'index.json')));
+  assert.ok(nativeRea.application.scripts.length > 0);
+  const nativeReaPlan = await callTool('browser_rea', { action: 'plan', capture_dir: captureDir });
+  assert.equal(nativeReaPlan.schema, 'hermes-browser-rea-run-plan/1');
+  assert.ok(Array.isArray(nativeReaPlan.commands) && nativeReaPlan.commands.length > 0);
+  console.log('PASS browser_rea built the native index and REA analysis plan');
+
   const aliasRequests = await callTool('browser_requests', { url_contains: '/api/echo', limit: 20 });
   const aliasList = Array.isArray(aliasRequests) ? aliasRequests : aliasRequests?.requests ?? [];
   assert.ok(aliasList.some((request) => String(request.url ?? '').includes('/api/echo')), 'browser_requests did not expose recent network metadata.');

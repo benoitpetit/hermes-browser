@@ -3261,8 +3261,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path9) {
-      let input2 = path9;
+    function removeDotSegments(path10) {
+      let input2 = path10;
       const output2 = [];
       let nextSlash = -1;
       let len = 0;
@@ -3336,11 +3336,11 @@ var require_utils = __commonJS({
       }
       return output2.join("");
     }
-    function removeDotSegmentsRelative(path9) {
-      if (path9 === "" || path9[0] === "/") {
-        return removeDotSegments(path9);
+    function removeDotSegmentsRelative(path10) {
+      if (path10 === "" || path10[0] === "/") {
+        return removeDotSegments(path10);
       }
-      const segments = path9.split("/");
+      const segments = path10.split("/");
       const last = segments.length - 1;
       const output2 = [];
       let trailingDirectory = false;
@@ -3703,8 +3703,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path9 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path9 && path9 !== "/" ? path9 : void 0;
+        const path10 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path10 && path10 !== "/" ? path10 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -11041,7 +11041,7 @@ var require_websocket_server = __commonJS({
 });
 
 // server/server.mjs
-var import_node_path8 = __toESM(require("node:path"), 1);
+var import_node_path9 = __toESM(require("node:path"), 1);
 var import_node_http = require("node:http");
 
 // node_modules/zod/v3/helpers/util.js
@@ -11418,8 +11418,8 @@ function getErrorMap() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path9, errorMaps, issueData } = params;
-  const fullPath = [...path9, ...issueData.path || []];
+  const { data, path: path10, errorMaps, issueData } = params;
+  const fullPath = [...path10, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -11534,11 +11534,11 @@ var errorUtil;
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path9, key) {
+  constructor(parent, value, path10, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path9;
+    this._path = path10;
     this._key = key;
   }
   get path() {
@@ -15493,10 +15493,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path9) {
-  if (!path9)
+function getElementAtPath(obj, path10) {
+  if (!path10)
     return obj;
-  return path9.reduce((acc, key) => acc?.[key], obj);
+  return path10.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -15836,11 +15836,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path9, issues) {
+function prefixIssues(path10, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path9);
+    iss.path.unshift(path10);
     return iss;
   });
 }
@@ -16302,16 +16302,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path9 = []) => {
+  const processError = (error63, path10 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path9, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path10, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path9, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path10, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path9, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path10, ...issue2.path]);
       } else {
-        const fullpath = [...path9, ...issue2.path];
+        const fullpath = [...path10, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -16350,17 +16350,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path9 = []) => {
+  const processError = (error63, path10 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path9, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path10, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path9, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path10, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path9, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path10, ...issue2.path]);
       } else {
-        const fullpath = [...path9, ...issue2.path];
+        const fullpath = [...path10, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -16399,8 +16399,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path9 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path9) {
+  const path10 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path10) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -31951,11 +31951,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path9) {
-  if (path9.length === 0) {
+function getDotPath(path10) {
+  if (path10.length === 0) {
     return "object root";
   }
-  return path9.reduce((acc, seg, index) => {
+  return path10.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -34182,13 +34182,13 @@ function resolveRef(ref2, ctx) {
   if (!ref2.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path9 = ref2.slice(1).split("/").filter(Boolean);
-  if (path9.length === 0) {
+  const path10 = ref2.slice(1).split("/").filter(Boolean);
+  if (path10.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path9[0] === defsKey) {
-    const key = path9[1] === void 0 ? void 0 : decodeJSONPointerSegment(path9[1]);
+  if (path10[0] === defsKey) {
+    const key = path10[1] === void 0 ? void 0 : decodeJSONPointerSegment(path10[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref2}`);
     }
@@ -40803,7 +40803,7 @@ function readExistingToken(tokenFile) {
 
 // src/browser-tools.mjs
 var import_node_os3 = require("node:os");
-var import_node_path5 = __toESM(require("node:path"), 1);
+var import_node_path6 = __toESM(require("node:path"), 1);
 
 // src/browser-remote.mjs
 var DEFAULT_ENDPOINT = process.env.HERMES_BROWSER_REMOTE_DEBUG_URL ?? "http://127.0.0.1:9222";
@@ -42326,6 +42326,65 @@ function createScheduler({
   };
 }
 
+// src/rea.mjs
+var import_node_child_process = require("node:child_process");
+var import_node_util = require("node:util");
+var import_promises3 = require("node:fs/promises");
+var import_node_path5 = __toESM(require("node:path"), 1);
+var execFileAsync = (0, import_node_util.promisify)(import_node_child_process.execFile);
+function commandError(error62, label) {
+  const stderr = error62?.stderr ? String(error62.stderr).trim().slice(-2e3) : "";
+  const stdout = error62?.stdout ? String(error62.stdout).trim().slice(-2e3) : "";
+  return new Error(`${label} failed${error62?.code !== void 0 ? ` (exit ${error62.code})` : ""}: ${error62?.message ?? String(error62)}${stderr ? ` | stderr: ${stderr}` : ""}${stdout ? ` | stdout: ${stdout}` : ""}`);
+}
+function createReaTools({ root, nodePath = process.execPath } = {}) {
+  if (!root) throw new TypeError("A repository/plugin root is required for REA tools.");
+  const scriptsDir = import_node_path5.default.join(root, "scripts");
+  async function runScript(script, args, { timeout = 3e4, maxBuffer = 20 * 1024 * 1024 } = {}) {
+    try {
+      return await execFileAsync(nodePath, [import_node_path5.default.join(scriptsDir, script), ...args], { timeout, maxBuffer, encoding: "utf8" });
+    } catch (error62) {
+      throw commandError(error62, script);
+    }
+  }
+  return {
+    async index({ capture_dir: captureDirArg, out } = {}) {
+      if (!captureDirArg) throw new Error("browser_rea index requires capture_dir.");
+      const captureDir = import_node_path5.default.resolve(captureDirArg);
+      const indexFile = out ? import_node_path5.default.resolve(out) : import_node_path5.default.join(captureDir, "rea", "index.json");
+      await (0, import_promises3.mkdir)(import_node_path5.default.dirname(indexFile), { recursive: true });
+      await runScript("capture-rea.mjs", [captureDir, "--out", indexFile]);
+      const index = JSON.parse(await (0, import_promises3.readFile)(indexFile, "utf8"));
+      return { capture_dir: captureDir, index_file: indexFile, ...index };
+    },
+    async plan({ capture_dir: captureDirArg, out_dir: outDirArg } = {}) {
+      if (!captureDirArg) throw new Error("browser_rea plan requires capture_dir.");
+      const captureDir = import_node_path5.default.resolve(captureDirArg);
+      const args = [captureDir, "--json"];
+      if (outDirArg) args.push("--out-dir", import_node_path5.default.resolve(outDirArg));
+      const { stdout } = await runScript("capture-rea-run.mjs", args);
+      return { ...JSON.parse(stdout), capture_dir: captureDir };
+    },
+    async run({ capture_dir: captureDirArg, out_dir: outDirArg, force = false } = {}) {
+      if (!captureDirArg) throw new Error("browser_rea run requires capture_dir.");
+      const captureDir = import_node_path5.default.resolve(captureDirArg);
+      const args = [captureDir, "--run", "--json"];
+      if (outDirArg) args.push("--out-dir", import_node_path5.default.resolve(outDirArg));
+      if (force) args.push("--force");
+      const { stdout } = await runScript("capture-rea-run.mjs", args, { timeout: 18e4 });
+      return { ...JSON.parse(stdout), capture_dir: captureDir };
+    },
+    async report({ rea_dir: reaDirArg, out } = {}) {
+      if (!reaDirArg) throw new Error("browser_rea report requires rea_dir.");
+      const reaDir = import_node_path5.default.resolve(reaDirArg);
+      const args = [reaDir, "--json"];
+      if (out) args.push("--out", import_node_path5.default.resolve(out));
+      const { stdout } = await runScript("capture-rea-report.mjs", args);
+      return { ...JSON.parse(stdout), rea_dir: reaDir };
+    }
+  };
+}
+
 // src/browser-tools.mjs
 var tabId = external_exports.number().int().positive().optional().describe("ID of an open Chrome tab. Omit only when a tab is selected.");
 var base = { tab_id: tabId };
@@ -42366,7 +42425,7 @@ var checkWait = (params) => {
 function createBrowserTools(broker, options = {}) {
   const settings = {
     extensionId: options.extensionId ?? process.env.HERMES_BROWSER_EXTENSION_ID ?? DEFAULT_EXTENSION_ID,
-    extensionDir: options.extensionDir ?? import_node_path5.default.resolve(process.cwd(), "extension"),
+    extensionDir: options.extensionDir ?? import_node_path6.default.resolve(process.cwd(), "extension"),
     homeDirectory: options.homeDirectory ?? (0, import_node_os3.homedir)(),
     env: options.env ?? process.env,
     port: options.port ?? Number(process.env.HERMES_BROWSER_PORT ?? 8766),
@@ -42383,6 +42442,7 @@ function createBrowserTools(broker, options = {}) {
   const watchers = createWatcherManager({ broker });
   const tracer = createRuntimeTracer();
   const recorder = createRecorder({ maxSteps: 50 });
+  const rea = createReaTools({ root: import_node_path6.default.resolve(settings.extensionDir ? import_node_path6.default.join(settings.extensionDir, "..") : process.cwd()) });
   const detectExtension = (args) => settings.detectExtension?.(args) ?? detectLocalExtensionInstall({ ...args, roots: settings.roots, homeDirectory: settings.homeDirectory });
   const tools = /* @__PURE__ */ new Map([
     ["browser_status", {
@@ -43158,11 +43218,11 @@ function createBrowserTools(broker, options = {}) {
       if (!response?.base64) throw new Error("browser.pdf returned no PDF data.");
       const fs = await import("node:fs/promises");
       const os = await import("node:os");
-      const path9 = await import("node:path");
+      const path10 = await import("node:path");
       const { randomUUID: randomUUID2 } = await import("node:crypto");
       const dir = args.output_dir ?? os.tmpdir();
       await fs.mkdir(dir, { recursive: true });
-      const file2 = path9.join(dir, `hermes-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}-${randomUUID2().slice(0, 8)}.pdf`);
+      const file2 = path10.join(dir, `hermes-${(/* @__PURE__ */ new Date()).toISOString().replace(/[:.]/g, "-")}-${randomUUID2().slice(0, 8)}.pdf`);
       const buffer = Buffer.from(response.base64, "base64");
       await fs.writeFile(file2, buffer);
       return { path: file2, bytes: buffer.byteLength, tab_id: response.tab_id ?? args.tab_id };
@@ -43320,6 +43380,31 @@ function createBrowserTools(broker, options = {}) {
       return broker.request("browser.extension", { action: args.action ?? "status", ...args.consent === true ? { consent: true } : {} });
     }
   });
+  tools.set("browser_rea", {
+    description: "Runs the REA handoff workflow natively for a local capture directory: build the bounded handoff index, return the analysis plan, execute the REA CLI (may use network/npx), or build the report from an REA output directory. Paths are local filesystem paths; captures may contain sensitive data.",
+    annotations: browserAction,
+    inputSchema: {
+      action: external_exports.enum(["index", "plan", "run", "report"]).optional().default("index"),
+      capture_dir: external_exports.string().min(1).max(4e3).optional(),
+      rea_dir: external_exports.string().min(1).max(4e3).optional(),
+      out_dir: external_exports.string().min(1).max(4e3).optional(),
+      out: external_exports.string().min(1).max(4e3).optional(),
+      force: external_exports.boolean().optional().default(false)
+    },
+    handler: async (args) => {
+      const action = args.action ?? "index";
+      if (action === "index" || action === "plan" || action === "run") {
+        if (!args.capture_dir) throw new Error(`browser_rea ${action} requires capture_dir.`);
+        return rea[action]({ capture_dir: args.capture_dir, out: args.out, out_dir: args.out_dir, force: args.force ?? false });
+      }
+      if (action === "report") {
+        const reaDir = args.rea_dir ?? (args.capture_dir ? import_node_path6.default.join(args.capture_dir, "rea") : null);
+        if (!reaDir) throw new Error("browser_rea report requires rea_dir or capture_dir.");
+        return rea.report({ rea_dir: reaDir, out: args.out });
+      }
+      throw new Error("browser_rea action must be index, plan, run, or report.");
+    }
+  });
   const scheduler = createScheduler({
     runWorkflow: (job) => recorder.suppress(() => workflow.run({
       tab_id: job.tab_id,
@@ -43367,24 +43452,24 @@ function createBrowserTools(broker, options = {}) {
 }
 
 // src/launcher.mjs
-var import_promises4 = require("node:fs/promises");
+var import_promises5 = require("node:fs/promises");
 var import_node_os4 = require("node:os");
-var import_node_path7 = __toESM(require("node:path"), 1);
+var import_node_path8 = __toESM(require("node:path"), 1);
 
 // scripts/chrome-launch.mjs
-var import_node_child_process = require("node:child_process");
-var import_promises3 = require("node:fs/promises");
-var import_node_path6 = __toESM(require("node:path"), 1);
+var import_node_child_process2 = require("node:child_process");
+var import_promises4 = require("node:fs/promises");
+var import_node_path7 = __toESM(require("node:path"), 1);
 var import_node_url = require("node:url");
 var import_meta = {};
 var here = process.cwd();
 try {
   if (typeof import_meta !== "undefined" && typeof import_meta.url === "string") {
-    here = import_node_path6.default.dirname((0, import_node_url.fileURLToPath)(import_meta.url));
+    here = import_node_path7.default.dirname((0, import_node_url.fileURLToPath)(import_meta.url));
   }
 } catch {
 }
-var DEFAULT_EXTENSION = import_node_path6.default.resolve(here, "../extension");
+var DEFAULT_EXTENSION = import_node_path7.default.resolve(here, "../extension");
 var DEFAULT_EXTENSION_ID2 = "fljmlgmegdhccacggimenpjgpghifmoh";
 var DEFAULT_DEBUG_PORT = 9222;
 var DEFAULT_TIMEOUT_MS = 2e4;
@@ -43531,9 +43616,9 @@ async function launchChrome({
   }
 } = {}) {
   if (!profile) throw new Error("profile is required");
-  await (0, import_promises3.mkdir)(profile, { recursive: true });
-  const child = (0, import_node_child_process.spawn)(chromePath, buildChromeArgs({ profile, extension: extension2, debugPort, headless, url: url2 }), {
-    cwd: import_node_path6.default.dirname(profile),
+  await (0, import_promises4.mkdir)(profile, { recursive: true });
+  const child = (0, import_node_child_process2.spawn)(chromePath, buildChromeArgs({ profile, extension: extension2, debugPort, headless, url: url2 }), {
+    cwd: import_node_path7.default.dirname(profile),
     env,
     stdio: ["ignore", "pipe", "pipe"],
     detached: true
@@ -43622,7 +43707,7 @@ var BrowserLauncher = class {
     if (pair && !this.token) throw new Error("Pairing token is not configured.");
     const port2 = debugPort ?? this.defaultDebugPort;
     const temp = !profile;
-    const profileDir = profile ?? await (0, import_promises4.mkdtemp)(import_node_path7.default.join((0, import_node_os4.tmpdir)(), "hermes-browser-launch-"));
+    const profileDir = profile ?? await (0, import_promises5.mkdtemp)(import_node_path8.default.join((0, import_node_os4.tmpdir)(), "hermes-browser-launch-"));
     let launched;
     try {
       launched = await launchChrome({
@@ -43652,7 +43737,7 @@ var BrowserLauncher = class {
         await launched.stop();
         await this.#waitForExit(launched.child);
       }
-      if (temp) await (0, import_promises4.rm)(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {
+      if (temp) await (0, import_promises5.rm)(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {
       });
       throw error62;
     }
@@ -43664,7 +43749,7 @@ var BrowserLauncher = class {
     await current.launched.stop();
     await this.#waitForExit(current.launched.child);
     if (current.temp) {
-      await (0, import_promises4.rm)(current.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {
+      await (0, import_promises5.rm)(current.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {
       });
     }
     return { running: false, stopped: true };
@@ -43690,7 +43775,7 @@ async function start() {
   const broker = new BridgeBroker();
   const pairingToken = loadOrCreatePairingToken();
   const launcher = new BrowserLauncher({
-    extensionDir: import_node_path8.default.resolve(process.cwd(), "extension"),
+    extensionDir: import_node_path9.default.resolve(process.cwd(), "extension"),
     extensionId,
     token: pairingToken
   });
@@ -43746,7 +43831,7 @@ async function start() {
   for (const [name, tool] of createBrowserTools(broker, {
     extensionId,
     port,
-    extensionDir: import_node_path8.default.resolve(process.cwd(), "extension"),
+    extensionDir: import_node_path9.default.resolve(process.cwd(), "extension"),
     launcher
   })) {
     mcp.registerTool(name, { description: tool.description, inputSchema: tool.inputSchema, annotations: tool.annotations }, async (args) => {
