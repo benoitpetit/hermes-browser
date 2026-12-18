@@ -19,6 +19,7 @@ import { createWatcherManager } from './watch.mjs';
 import { createWorkflowRunner } from './workflow.mjs';
 import { createRuntimeTracer, openPageSession } from './runtime-trace.mjs';
 import { createRecorder } from './recorder.mjs';
+import { createScheduler } from './scheduler.mjs';
 
 const tabId = z.number().int().positive().optional().describe('ID of an open Chrome tab. Omit only when a tab is selected.');
 const base = { tab_id: tabId };
@@ -980,6 +981,64 @@ export function createBrowserTools(broker, options = {}) {
       }
       throw new Error('browser_record action must be start, stop, status, list, replay, or delete.');
     },
+  });
+
+  tools.set('browser_schedule', {
+    description: 'Schedules bounded in-memory workflows on one tab (one-shot or recurring) through the existing workflow runner. Jobs run only while this server process is alive; cancel/delete them when finished. Scheduled actions may be destructive.',
+    annotations: destructiveAction,
+    inputSchema: {
+      ...base,
+      action: z.enum(['create', 'list', 'status', 'cancel', 'delete']).optional().default('status'),
+      job_id: z.string().min(1).max(80).optional(),
+      name: z.string().max(80).optional(),
+      recording_id: z.string().min(1).max(80).optional(),
+      steps: z.array(z.object({
+        action: z.string().min(1).max(80),
+        params: z.record(z.any()).optional(),
+        retries: z.number().int().min(0).max(3).optional(),
+      })).min(1).max(50).optional(),
+      delay_ms: z.number().int().min(0).max(86400000).optional().default(0),
+      interval_ms: z.number().int().min(0).max(86400000).optional().default(0),
+      max_runs: z.number().int().min(1).max(100).optional().default(1),
+      continue_on_error: z.boolean().optional().default(false),
+      step_delay_ms: z.number().int().min(0).max(10000).optional().default(0),
+    },
+    handler: async (args) => {
+      if (args.action === 'list') return { jobs: scheduler.list() };
+      if (args.action === 'status') return scheduler.status(args.job_id);
+      if (args.action === 'cancel') return scheduler.cancel(args.job_id);
+      if (args.action === 'delete') return scheduler.remove(args.job_id);
+      if (args.action !== 'create') throw new Error('browser_schedule action must be create, list, status, cancel, or delete.');
+      let tabId = args.tab_id;
+      let steps = args.steps;
+      if (args.recording_id) {
+        const recording = recorder.get(args.recording_id);
+        if (!recording) throw new Error('Recording not found.');
+        tabId ??= recording.tab_id;
+        if (!steps) steps = recording.steps;
+      }
+      if (!Number.isInteger(tabId)) throw new Error('browser_schedule create requires tab_id (or a recording_id tied to a tab).');
+      if (!Array.isArray(steps) || steps.length === 0) throw new Error('browser_schedule create requires steps or a non-empty recording_id.');
+      return scheduler.create({
+        tab_id: tabId,
+        steps,
+        name: args.name,
+        delayMs: args.delay_ms ?? 0,
+        intervalMs: args.interval_ms ?? 0,
+        maxRuns: args.max_runs ?? 1,
+        continueOnError: args.continue_on_error ?? false,
+        stepDelayMs: args.step_delay_ms ?? 0,
+      });
+    },
+  });
+
+  const scheduler = createScheduler({
+    runWorkflow: (job) => recorder.suppress(() => workflow.run({
+      tab_id: job.tab_id,
+      steps: job.steps,
+      continueOnError: job.continueOnError,
+      delayMs: job.stepDelayMs,
+    })),
   });
 
   const recordableActions = new Set([

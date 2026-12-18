@@ -1283,6 +1283,43 @@ async function main() {
   assert.equal(recordDelete.deleted, true);
   console.log('PASS action recorder captured and replayed bounded steps');
 
+  const scheduled = await callTool('browser_schedule', {
+    action: 'create',
+    tab_id: workflowTabId,
+    name: 'e2e-one-shot',
+    delay_ms: 50,
+    steps: [{ action: 'browser_wait', params: { condition: 'load', timeout_ms: 2000 } }],
+  });
+  assert.equal(scheduled.status, 'scheduled');
+  const scheduleDeadline = Date.now() + 5000;
+  let scheduleStatus = scheduled;
+  while (Date.now() < scheduleDeadline) {
+    scheduleStatus = await callTool('browser_schedule', { action: 'status', job_id: scheduled.job_id });
+    if (scheduleStatus.status === 'completed' || scheduleStatus.status === 'failed') break;
+    await sleep(100);
+  }
+  assert.equal(scheduleStatus.status, 'completed', `Scheduled job did not complete: ${JSON.stringify(scheduleStatus)}`);
+  assert.equal(scheduleStatus.runs, 1);
+  assert.equal(scheduleStatus.last_result.ok, true);
+  const recurring = await callTool('browser_schedule', {
+    action: 'create',
+    tab_id: workflowTabId,
+    name: 'e2e-recurring',
+    delay_ms: 5000,
+    interval_ms: 5000,
+    max_runs: 5,
+    steps: [{ action: 'browser_wait', params: { condition: 'load', timeout_ms: 1000 } }],
+  });
+  const scheduleCancelled = await callTool('browser_schedule', { action: 'cancel', job_id: recurring.job_id });
+  assert.equal(scheduleCancelled.status, 'cancelled');
+  const scheduleList = await callTool('browser_schedule', { action: 'list' });
+  assert.ok(scheduleList.jobs.some((job) => job.job_id === scheduled.job_id && job.status === 'completed'));
+  const scheduleDeleted = await callTool('browser_schedule', { action: 'delete', job_id: scheduled.job_id });
+  assert.equal(scheduleDeleted.deleted, true);
+  const recurringDeleted = await callTool('browser_schedule', { action: 'delete', job_id: recurring.job_id });
+  assert.equal(recurringDeleted.deleted, true);
+  console.log('PASS workflow scheduler ran a one-shot job and cancelled/deleted jobs');
+
   const frames = await callTool('browser_frames', {});
   const frameRows = Array.isArray(frames) ? frames : Array.isArray(frames?.frames) ? frames.frames : [];
   const sameFrame = frameRows.find((frame) => frame.name === 'frame-same' || String(frame.url ?? '').endsWith('/frame.html'));

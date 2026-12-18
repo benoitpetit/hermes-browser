@@ -113,5 +113,14 @@ export function createRecorder({ maxSteps = 50 } = {}) {
         replaying -= 1;
       }
     },
+
+    async suppress(run) {
+      replaying += 1;
+      try {
+        return await run();
+      } finally {
+        replaying -= 1;
+      }
+    },
   };
 }
