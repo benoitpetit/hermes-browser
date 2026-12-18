@@ -79,7 +79,7 @@ await new Promise((resolve, reject) => {
   httpServer.once('error', reject);
   httpServer.listen(port, '127.0.0.1', resolve);
 });
-process.stderr.write(`hermes-browser: bridge actif sur 127.0.0.1:${port}\n`);
+process.stderr.write(`hermes-browser: bridge listening on 127.0.0.1:${port}\n`);
 void cleanupOldTempDirs()
   .then(({ removed }) => {
     if (removed.length) process.stderr.write(`hermes-browser: cleaned ${removed.length} stale temp director${removed.length === 1 ? 'y' : 'ies'}\n`);

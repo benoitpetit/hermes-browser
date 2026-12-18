@@ -41066,6 +41066,9 @@ function buildSetupStatus({
   if (!tokenConfigured) {
     nextSteps.push("No pairing token is configured yet. Ask Hermes to generate one, or run the setup/pairing command in the Hermes Browser project, then paste it into Extension options.");
   }
+  if (!connected) {
+    nextSteps.push("Fastest path: run hermes-browser-setup in a terminal; it checks Chrome, asks before installing the bundled extension, copies the token, and waits for pairing.");
+  }
   return {
     ready: connected,
     bridge: {
@@ -43951,7 +43954,7 @@ async function start() {
     httpServer.once("error", reject);
     httpServer.listen(port, "127.0.0.1", resolve);
   });
-  process.stderr.write(`hermes-browser: bridge actif sur 127.0.0.1:${port}
+  process.stderr.write(`hermes-browser: bridge listening on 127.0.0.1:${port}
 `);
   void cleanupOldTempDirs().then(({ removed }) => {
     if (removed.length) process.stderr.write(`hermes-browser: cleaned ${removed.length} stale temp director${removed.length === 1 ? "y" : "ies"}

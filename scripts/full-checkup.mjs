@@ -115,7 +115,7 @@ async function ensureHostBridge() {
   if (await waitForHealth(8766, 1500)) return true;
   console.log('\n=== HOST GATEWAY PREFLIGHT (start Hermes bridge 8766) ===');
   const result = spawnSync('hermes', [
-    'chat', '-q', 'Réponds OK.',
+    'chat', '-q', 'Reply OK.',
     '--yolo', '--format', 'text', '--max-turns', '2',
   ], { cwd: root, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 });
   if (result.stdout?.trim()) console.log(result.stdout.trim());

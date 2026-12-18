@@ -19,8 +19,8 @@ test('default agent prompt asks for the exact page title without leaking it', ()
   const prompt = buildDefaultAgentPrompt({ url: 'http://127.0.0.1:43123/full-checkup' });
   assert.match(prompt, /browser_tabs_open/);
   assert.match(prompt, /http:\/\/127\.0\.0\.1:43123\/full-checkup/);
-  assert.match(prompt, /titre exact/i);
-  assert.match(prompt, /sans traduction/i);
+  assert.match(prompt, /exact page title/i);
+  assert.match(prompt, /without translation/i);
   assert.doesNotMatch(prompt, /Hermes Browser Full Checkup/);
 });
 

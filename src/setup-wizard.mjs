@@ -137,7 +137,7 @@ export async function runSetupWizard({
     log('The Hermes Browser extension was not found in the scanned browser profiles.');
     log(`Extension folder: ${extensionDir}`);
     log('Chrome/Chromium install is a one-time manual step: chrome://extensions → Load unpacked → select the extension folder → enable Allow access to all sites.');
-    const answer = await ask('Installer l’extension Hermes Browser dans Chrome maintenant ? [Y/n] ');
+    const answer = await ask('Install the Hermes Browser extension in Chrome now? [Y/n] ');
     if (/^(n|no)$/i.test(answer)) {
       log('Installation skipped. Load the extension later with chrome://extensions → Load unpacked, then run hermes-browser-setup again.');
       return { exitCode: 1, browser, extension, token: null, tokenPath: null, openedOptions: false, connected: false };
