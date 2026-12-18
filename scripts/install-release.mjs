@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createReadStream, createWriteStream } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -147,8 +148,11 @@ try {
   }
   if (!skipSkills) {
     const skills = capture('hermes', ['skills', 'list']);
+    const pluginSkillsRoot = path.join(os.homedir(), '.hermes/plugins', path.basename(repo), 'skills');
     for (const skill of manifest.skills) {
-      if (!skills.includes(skill.name)) throw new Error(`skill verification failed: ${skill.name} not found`);
+      const globalOk = skills.includes(skill.name);
+      const localOk = existsSync(path.join(pluginSkillsRoot, skill.name, 'SKILL.md'));
+      if (!globalOk && !localOk) throw new Error(`skill verification failed: ${skill.name} not found (neither global nor plugin skills)`);
     }
   }
 

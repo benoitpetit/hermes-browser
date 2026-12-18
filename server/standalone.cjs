@@ -43966,7 +43966,7 @@ async function start() {
 `);
   }).catch(() => {
   });
-  const mcp = new McpServer({ name: "hermes-browser", version: "0.2.5" });
+  const mcp = new McpServer({ name: "hermes-browser", version: "0.2.6" });
   for (const [name, tool] of createBrowserTools(broker, {
     extensionId,
     port,

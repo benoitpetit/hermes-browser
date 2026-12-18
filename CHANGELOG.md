@@ -67,6 +67,12 @@ All notable changes to this project are documented here.
 - Agent skill now prefers Hermes Browser navigation and screenshots over Puppeteer/Playwright, and documents image-content screenshots for Hermes vision.
 - Live E2E covers viewport plus `max_width` image output and dimensions.
 
+## [0.2.6]
+
+### Fixed
+
+- Fixed `scripts/install-release.mjs` install verification: plugin-local skills such as `hermes-browser-setup` are present in the plugin but not listed by `hermes skills list`; verify the plugin skills folder instead of failing a successful install.
+
 ## [Unreleased]
 
 ## [0.2.0]
