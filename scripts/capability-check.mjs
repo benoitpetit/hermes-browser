@@ -138,7 +138,7 @@ check('batch is bounded to 20 ordered steps on one tab', toolsSource.includes("z
 check('workflow is a manual one-shot runner, not a scheduler/recorder/replay', toolsSource.includes('browser_workflow') && toolsSource.includes('not a scheduler, recorder, or replay engine'));
 
 const missingAutomation = [
-  'Automatic Chrome Web Store installation or updates',
+  'Automatic Chrome Web Store installation or updates (unpacked load/reload supported)',
 ].filter((item) => !exposedAutomation.some((name) => item.toLowerCase().includes(name.split(' ')[0].toLowerCase())));
 if (missingAutomation.length) warn('known gaps', missingAutomation.join('; '));
 
@@ -243,7 +243,7 @@ if (json) {
   console.log('  Capture + REA: index/runner/report are integrated; capture is point-in-time, bounded, redacted by default, with opt-in bodies/source maps.');
   console.log('');
   console.log('Integration gaps / next steps');
-  console.log('  Missing high-value capabilities: automatic Chrome Web Store installation/updates.');
+  console.log('  Missing high-value capabilities: automatic Chrome Web Store installation/updates (unpacked load/reload supported).');
   console.log('');
   console.log('Security');
   console.log(`  Permissions used: ${['debugger', 'downloads', 'tabs', 'tabGroups', 'storage', 'alarms', 'bookmarks', 'history'].filter((permission) => background.includes(`chrome.${permission}.`)).join(', ')}.`);
