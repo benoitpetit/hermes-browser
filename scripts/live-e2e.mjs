@@ -1213,6 +1213,25 @@ async function main() {
   assert.equal(cookiesAfterClear.cookies.length, 0);
   console.log('PASS permissions/device emulation/network conditions/cookies tools work live');
 
+  const interceptSet = await callTool('browser_network_intercept', {
+    tab_id: workflowTabId,
+    action: 'set',
+    rules: [
+      { id: 'mock-json', url_contains: '/__hermes_mock__', action: 'mock', status: 201, content_type: 'application/json', body: '{"mocked":true}' },
+      { id: 'block-json', url_contains: '/__hermes_blocked__', action: 'block' },
+    ],
+  });
+  assert.equal(interceptSet.enabled, true);
+  const mocked = await callTool('browser_evaluate', { tab_id: workflowTabId, script: "fetch('/__hermes_mock__').then((response) => response.json())" });
+  assert.equal(mocked.result.mocked, true);
+  const blocked = await callTool('browser_evaluate', { tab_id: workflowTabId, script: "fetch('/__hermes_blocked__').then(() => 'loaded').catch(() => 'blocked')" });
+  assert.equal(blocked.result, 'blocked');
+  const interceptList = await callTool('browser_network_intercept', { tab_id: workflowTabId, action: 'list' });
+  assert.equal(interceptList.rules.length, 2);
+  const interceptClear = await callTool('browser_network_intercept', { tab_id: workflowTabId, action: 'clear' });
+  assert.equal(interceptClear.enabled, false);
+  console.log('PASS network interception mocked, blocked, listed, and cleared Fetch rules');
+
   const frames = await callTool('browser_frames', {});
   const frameRows = Array.isArray(frames) ? frames : Array.isArray(frames?.frames) ? frames.frames : [];
   const sameFrame = frameRows.find((frame) => frame.name === 'frame-same' || String(frame.url ?? '').endsWith('/frame.html'));

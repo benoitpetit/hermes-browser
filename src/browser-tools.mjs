@@ -605,6 +605,29 @@ export function createBrowserTools(broker, options = {}) {
     handler: async (args) => broker.request('browser.clear_network_conditions', args),
   });
 
+  tools.set('browser_network_intercept', {
+    description: 'Manages bounded per-tab CDP Fetch interception rules to mock, block, redirect, or continue matching requests. Rules stay in the extension for the tab; clear/remove them to stop interception. Mock bodies may contain sensitive data.',
+    annotations: browserAction,
+    inputSchema: {
+      ...base,
+      action: z.enum(['list', 'status', 'set', 'clear', 'remove']).optional().default('status'),
+      rule_id: z.string().min(1).max(80).optional(),
+      rules: z.array(z.object({
+        id: z.string().min(1).max(80).optional(),
+        url_contains: z.string().min(1).max(2000).optional(),
+        url_regex: z.string().min(1).max(2000).optional(),
+        method: z.string().min(1).max(20).optional(),
+        action: z.enum(['mock', 'block', 'redirect', 'continue']),
+        status: z.number().int().min(100).max(599).optional(),
+        content_type: z.string().max(120).optional(),
+        body: z.string().max(200000).optional(),
+        headers: z.record(z.string()).optional(),
+        redirect_url: z.string().min(1).max(4000).optional(),
+      })).min(1).max(20).optional(),
+    },
+    handler: async (args) => broker.request('browser.network_intercept', args),
+  });
+
   tools.set('browser_cookies_list', {
     description: 'Lists cookies visible to the tab, optionally filtered by domain, path, or name. Cookie values are sensitive; treat the result as secret.',
     annotations: readOnly,

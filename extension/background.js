@@ -45,6 +45,8 @@ const MAX_FRAME_DEPTH = 10;
 const attachedTabs = new Map();
 const requestLogs = new Map();
 const eventStreamTabs = new Set();
+const interceptRules = new Map();
+const interceptEnabled = new Set();
 const controlRefs = new Map();
 const isolatedContexts = new Map();
 const dialogState = new Map();
@@ -97,6 +99,106 @@ function eventStreamPayload(method, params) {
 function sendStreamEvent(tabId, method, params = {}) {
   if (!eventStreamTabs.has(tabId) || !STREAM_METHODS.has(method)) return;
   send({ type: 'browser_event', tab_id: tabId, method, at: Date.now(), event: eventStreamPayload(method, params) });
+}
+
+function base64Text(text) {
+  const bytes = new TextEncoder().encode(String(text ?? ''));
+  let binary = '';
+  for (let index = 0; index < bytes.length; index += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+  }
+  return btoa(binary);
+}
+
+function normalizeInterceptRule(rule, index) {
+  if (!rule || typeof rule !== 'object') throw new Error('Each network intercept rule must be an object.');
+  const action = ['mock', 'block', 'redirect', 'continue'].includes(rule.action) ? rule.action : null;
+  if (!action) throw new Error('Intercept rule action must be mock, block, redirect, or continue.');
+  const normalized = { id: String(rule.id ?? `rule_${Date.now()}_${index + 1}`).slice(0, 80), action };
+  if (typeof rule.url_contains === 'string' && rule.url_contains.trim()) {
+    normalized.url_contains = rule.url_contains.slice(0, 2000);
+  } else if (typeof rule.url_regex === 'string' && rule.url_regex.trim()) {
+    try { new RegExp(rule.url_regex); } catch { throw new Error('url_regex is not a valid regular expression.'); }
+    normalized.url_regex = rule.url_regex.slice(0, 2000);
+  } else {
+    throw new Error('Each intercept rule needs url_contains or url_regex.');
+  }
+  if (rule.method) normalized.method = String(rule.method).toUpperCase().slice(0, 20);
+  if (action === 'redirect') {
+    normalized.redirect_url = normalizeBrowserUrl(rule.redirect_url);
+  }
+  if (action === 'mock') {
+    const status = Number(rule.status ?? 200);
+    normalized.status = Number.isInteger(status) && status >= 100 && status <= 599 ? status : 200;
+    normalized.content_type = String(rule.content_type ?? 'text/plain').slice(0, 120);
+    normalized.body = String(rule.body ?? '').slice(0, 200000);
+    const headers = {};
+    if (rule.headers && typeof rule.headers === 'object') {
+      for (const [key, value] of Object.entries(rule.headers).slice(0, 30)) {
+        const name = String(key).slice(0, 120);
+        if (!name || /[\r\n]/.test(name) || /[\r\n]/.test(String(value))) continue;
+        headers[name] = String(value).slice(0, 2000);
+      }
+    }
+    normalized.headers = headers;
+  }
+  return normalized;
+}
+
+function findInterceptRule(tabId, url, method) {
+  for (const rule of interceptRules.get(tabId) ?? []) {
+    if (rule.method && rule.method !== method) continue;
+    if (rule.url_contains && !url.includes(rule.url_contains)) continue;
+    if (rule.url_regex && !new RegExp(rule.url_regex).test(url)) continue;
+    return rule;
+  }
+  return null;
+}
+
+async function enableFetchInterception(tabId) {
+  if (interceptEnabled.has(tabId)) return;
+  await chrome.debugger.sendCommand({ tabId }, 'Fetch.enable', {
+    patterns: [{ urlPattern: '*', requestStage: 'Request' }],
+  });
+  interceptEnabled.add(tabId);
+}
+
+async function disableFetchInterception(tabId) {
+  if (!interceptEnabled.has(tabId)) return;
+  interceptEnabled.delete(tabId);
+  await chrome.debugger.sendCommand({ tabId }, 'Fetch.disable').catch(() => {});
+}
+
+async function handleFetchPaused(tabId, params) {
+  const requestId = String(params.requestId ?? '');
+  if (!requestId) return;
+  const url = String(params.request?.url ?? '');
+  const method = String(params.request?.method ?? 'GET').toUpperCase();
+  const rule = findInterceptRule(tabId, url, method);
+  try {
+    if (!rule || rule.action === 'continue') {
+      await chrome.debugger.sendCommand({ tabId }, 'Fetch.continueRequest', { requestId });
+      return;
+    }
+    if (rule.action === 'block') {
+      await chrome.debugger.sendCommand({ tabId }, 'Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
+      return;
+    }
+    if (rule.action === 'redirect') {
+      await chrome.debugger.sendCommand({ tabId }, 'Fetch.continueRequest', { requestId, url: rule.redirect_url });
+      return;
+    }
+    const headers = [{ name: 'content-type', value: rule.content_type }];
+    for (const [name, value] of Object.entries(rule.headers ?? {})) headers.push({ name, value });
+    await chrome.debugger.sendCommand({ tabId }, 'Fetch.fulfillRequest', {
+      requestId,
+      responseCode: rule.status,
+      responseHeaders: headers,
+      body: base64Text(rule.body),
+    });
+  } catch {
+    await chrome.debugger.sendCommand({ tabId }, 'Fetch.continueRequest', { requestId }).catch(() => {});
+  }
 }
 
 function safeStringify(value) {
@@ -294,6 +396,8 @@ function removeAttachedTab(tabId) {
   selectedTabId = reconcileSelectedTabId(selectedTabId, new Set(attachedTabs.keys()));
   requestLogs.delete(tabId);
   eventStreamTabs.delete(tabId);
+  interceptRules.delete(tabId);
+  interceptEnabled.delete(tabId);
   controlRefs.delete(tabId);
   isolatedContexts.delete(tabId);
   dialogState.delete(tabId);
@@ -807,6 +911,35 @@ async function handleRequest(message) {
     const tabId = await resolveTabId(params.tab_id);
     eventStreamTabs.delete(tabId);
     return { tab_id: tabId, mode: 'events', streaming: false };
+  }
+
+  if (method === 'browser.network_intercept') {
+    const tabId = await resolveTabId(params.tab_id);
+    const action = params.action;
+    if (action === 'list' || action === 'status') {
+      return { tab_id: tabId, enabled: interceptEnabled.has(tabId), rules: interceptRules.get(tabId) ?? [] };
+    }
+    if (action === 'clear') {
+      interceptRules.delete(tabId);
+      await disableFetchInterception(tabId);
+      return { tab_id: tabId, enabled: false, rules: [], cleared: true };
+    }
+    if (action === 'remove') {
+      if (!params.rule_id) throw new Error('remove requires rule_id.');
+      const remaining = (interceptRules.get(tabId) ?? []).filter((rule) => rule.id !== String(params.rule_id));
+      interceptRules.set(tabId, remaining);
+      if (remaining.length === 0) await disableFetchInterception(tabId);
+      return { tab_id: tabId, enabled: interceptEnabled.has(tabId), rules: remaining, removed: String(params.rule_id) };
+    }
+    if (action === 'set') {
+      const rules = Array.isArray(params.rules) ? params.rules : [];
+      if (rules.length < 1 || rules.length > 20) throw new Error('Provide between 1 and 20 intercept rules.');
+      const normalized = rules.map((rule, index) => normalizeInterceptRule(rule, index));
+      interceptRules.set(tabId, normalized);
+      await enableFetchInterception(tabId);
+      return { tab_id: tabId, enabled: true, rules: normalized };
+    }
+    throw new Error('browser_network_intercept action must be set, clear, remove, list, or status.');
   }
 
   if (method === 'browser.tabs') {
@@ -1396,6 +1529,10 @@ chrome.debugger.onDetach.addListener((source) => {
 chrome.debugger.onEvent.addListener((source, method, params = {}) => {
   const tabId = source.tabId;
   if (!Number.isInteger(tabId) || !attachedTabs.has(tabId)) return;
+  if (method === 'Fetch.requestPaused') {
+    void handleFetchPaused(tabId, params);
+    return;
+  }
   if (method === 'Page.frameNavigated' && !params.frame?.parentId) {
     isolatedContexts.delete(tabId);
     controlRefs.delete(tabId);

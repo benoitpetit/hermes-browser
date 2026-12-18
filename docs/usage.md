@@ -1,6 +1,6 @@
 # Usage
 
-This page covers everyday browser control. The authoritative list of all **78 MCP tools** is the tool table in the main [README](../README.md); use the tool names there when calling Hermes directly.
+This page covers everyday browser control. The authoritative list of all **79 MCP tools** is the tool table in the main [README](../README.md); use the tool names there when calling Hermes directly.
 
 ## Default runtime and approval
 
@@ -26,7 +26,7 @@ For short ordered interactions on one tab, `browser_batch` runs up to 20 actions
 
 Password, one-time-code, and financial-data fields are disabled by default. The user can enable them per Chrome profile in **Extension options → Allow the agent to fill sensitive fields**. This is a browser-side setting; it does not bypass the MCP client's approval policy.
 
-`browser_set_permission` / `browser_clear_permissions` control browser permissions for an explicit origin through the browser-level CDP endpoint (`--remote-debugging-port=9222`). `browser_emulate` / `browser_clear_emulation` override viewport/device scale/mobile-touch/screen metrics; `browser_network_conditions` / `browser_clear_network_conditions` emulate offline/latency/throughput; `browser_cookies_list`/`browser_cookies_set`/`browser_cookies_clear` manage cookies (cookie clearing is profile-wide and requires `all: true`). Browser-level permission changes require the remote-debugging port; otherwise the tool returns a clear CDP-unavailable error.
+`browser_set_permission` / `browser_clear_permissions` control browser permissions for an explicit origin through the browser-level CDP endpoint (`--remote-debugging-port=9222`). `browser_emulate` / `browser_clear_emulation` override viewport/device scale/mobile-touch/screen metrics; `browser_network_conditions` / `browser_clear_network_conditions` emulate offline/latency/throughput; `browser_network_intercept` manages bounded per-tab CDP Fetch interception rules (`mock`, `block`, `redirect`, `continue`, `set`, `remove`, `clear`, `list`/`status`; mock bodies capped at 200 KB and rules vanish on detach/close); `browser_cookies_list`/`browser_cookies_set`/`browser_cookies_clear` manage cookies (cookie clearing is profile-wide and requires `all: true`). Browser-level permission changes require the remote-debugging port; otherwise the tool returns a clear CDP-unavailable error.
 
 ## Windows, bookmarks, history, PDF, downloads
 
@@ -63,4 +63,4 @@ See [Capture and REA](capture-and-rea.md) for artifacts, limits, dry runs, and s
 
 ## Limits
 
-Capture is point-in-time; the watcher supports bounded polling or bounded CDP event-stream mode; `browser_workflow` is a manual one-shot runner, not a scheduler/recorder/replay. There is no runtime profiler/tracing or network interception/routing/mocking; service worker/storage quotas/caches and automatic extension installation/updates are not exposed. Chrome internal/privileged pages, `chrome://` pages, the Web Store, and extension pages cannot be controlled. `file://` requires Chrome's **Allow access to file URLs** grant. These are intentional boundaries, not missing features to bypass.
+Capture is point-in-time; the watcher supports bounded polling or bounded CDP event-stream mode; `browser_workflow` is a manual one-shot runner, not a scheduler/recorder/replay. There is no runtime profiler/tracing; service worker/storage quotas/caches and automatic extension installation/updates are not exposed. Network interception is per-tab in-memory rules, not a persistent proxy. Chrome internal/privileged pages, `chrome://` pages, the Web Store, and extension pages cannot be controlled. `file://` requires Chrome's **Allow access to file URLs** grant. These are intentional boundaries, not missing features to bypass.

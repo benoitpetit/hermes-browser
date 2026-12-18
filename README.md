@@ -4,7 +4,7 @@
 
 **A local Chrome extension and MCP server that give Hermes Agent and other MCP clients direct control of your open browser.** The agent can find and select a tab itself, attach it for control, inspect page context, interact with controls, and use the browser's network, console, accessibility, and screenshot capabilities.
 
-Hermes Browser exposes **78 MCP tools** for tabs, pages, forms, evidence capture, polling/watch/workflow automation, permissions/emulation/network/cookies, windows/bookmarks/history, PDF export, download actions, and isolated Chrome launch control.
+Hermes Browser exposes **79 MCP tools** for tabs, pages, forms, evidence capture, polling/watch/workflow automation, permissions/emulation/network/cookies, network interception/mocking, windows/bookmarks/history, PDF export, download actions, and isolated Chrome launch control.
 
 ## Documentation
 
@@ -166,7 +166,7 @@ Tab organization includes pin/unpin, duplicate, move (window/index, `-1` appends
 
 ### Permissions, emulation, network conditions, cookies
 
-`browser_set_permission` / `browser_clear_permissions` control browser permissions for an explicit origin using the browser-level CDP endpoint (`--remote-debugging-port=9222`); `browser_emulate` / `browser_clear_emulation` override viewport, device scale, mobile/touch, and screen metrics; `browser_network_conditions` / `browser_clear_network_conditions` emulate offline/latency/throughput; and `browser_cookies_list` / `browser_cookies_set` / `browser_cookies_clear` manage cookies. Cookie values and permission changes are sensitive; `browser_cookies_clear` requires `all: true` and clears the profile. Browser-level permission calls require the remote-debugging port; without it the tool returns a clear CDP-unavailable error instead of pretending it succeeded.
+`browser_set_permission` / `browser_clear_permissions` control browser permissions for an explicit origin using the browser-level CDP endpoint (`--remote-debugging-port=9222`); `browser_emulate` / `browser_clear_emulation` override viewport, device scale, mobile/touch, and screen metrics; `browser_network_conditions` / `browser_clear_network_conditions` emulate offline/latency/throughput; `browser_network_intercept` manages bounded per-tab CDP Fetch rules (`mock`, `block`, `redirect`, `continue`, `set`, `remove`, `clear`, `list`/`status`) with bodies up to 200 KB; and `browser_cookies_list` / `browser_cookies_set` / `browser_cookies_clear` manage cookies. Interception rules live in extension memory for that tab and vanish on detach/close; always clear them after testing. Cookie values and permission changes are sensitive; `browser_cookies_clear` requires `all: true` and clears the profile. Browser-level permission calls require the remote-debugging port; without it the tool returns a clear CDP-unavailable error instead of pretending it succeeded.
 
 ### Windows, bookmarks, history, PDF, downloads
 
@@ -174,7 +174,7 @@ Tab organization includes pin/unpin, duplicate, move (window/index, `-1` appends
 
 `browser_pdf` uses `Page.printToPDF` and writes a local PDF to `output_dir` (default temp), returning path/bytes. `browser_downloads_cancel` cancels an active download, `browser_downloads_show` reveals it in the OS file manager, and `browser_downloads_clear` clears all download history (destructive; `all: true`). Download ids are exposed by `browser_downloads`.
 
-Current limits: capture is point-in-time; the watcher supports bounded polling or bounded CDP event-stream mode; `browser_workflow` is a manual one-shot runner, not a scheduler/recorder/replay; there is no runtime profiler/tracing or network interception/routing/mocking; service worker/storage quotas/caches and automatic extension installation/updates are not exposed. Saved tab groups and profiler/interception/install-auto-update features are not exposed. Permissions, device metrics/network conditions, cookies, windows, bookmarks, history, PDF export, download actions, and isolated Chrome launch are exposed; browser-level permission changes require `--remote-debugging-port=9222`, and cookie clearing is profile-wide.
+Current limits: capture is point-in-time; the watcher supports bounded polling or bounded CDP event-stream mode; `browser_workflow` is a manual one-shot runner, not a scheduler/recorder/replay; there is no runtime profiler/tracing; service worker/storage quotas/caches and automatic extension installation/updates are not exposed. Network interception is per-tab in-memory rules from `browser_network_intercept`, not a persistent proxy. Permissions, device metrics/network conditions, cookies, windows, bookmarks, history, PDF export, download actions, and isolated Chrome launch are exposed; browser-level permission changes require `--remote-debugging-port=9222`, and cookie clearing is profile-wide.
 
 ## MCP tools
 
@@ -241,6 +241,7 @@ Current limits: capture is point-in-time; the watcher supports bounded polling o
 | `browser_clear_emulation` | Clear viewport/device/touch overrides for a tab. |
 | `browser_network_conditions` | Emulate offline, latency, and download/upload throughput for a tab. |
 | `browser_clear_network_conditions` | Clear offline/latency/throughput emulation for a tab. |
+| `browser_network_intercept` | Manage bounded per-tab CDP Fetch interception rules: mock, block, redirect, or continue matching requests. |
 | `browser_cookies_list` | List cookies for the tab, optionally filtered by domain/path/name; values are sensitive. |
 | `browser_cookies_set` | Set one cookie for the tab origin. |
 | `browser_cookies_clear` | Clear all cookies in the profile (destructive; requires `all: true`). |

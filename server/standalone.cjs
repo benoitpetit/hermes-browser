@@ -42415,6 +42415,28 @@ function createBrowserTools(broker, options = {}) {
     inputSchema: { ...base },
     handler: async (args) => broker.request("browser.clear_network_conditions", args)
   });
+  tools.set("browser_network_intercept", {
+    description: "Manages bounded per-tab CDP Fetch interception rules to mock, block, redirect, or continue matching requests. Rules stay in the extension for the tab; clear/remove them to stop interception. Mock bodies may contain sensitive data.",
+    annotations: browserAction,
+    inputSchema: {
+      ...base,
+      action: external_exports.enum(["list", "status", "set", "clear", "remove"]).optional().default("status"),
+      rule_id: external_exports.string().min(1).max(80).optional(),
+      rules: external_exports.array(external_exports.object({
+        id: external_exports.string().min(1).max(80).optional(),
+        url_contains: external_exports.string().min(1).max(2e3).optional(),
+        url_regex: external_exports.string().min(1).max(2e3).optional(),
+        method: external_exports.string().min(1).max(20).optional(),
+        action: external_exports.enum(["mock", "block", "redirect", "continue"]),
+        status: external_exports.number().int().min(100).max(599).optional(),
+        content_type: external_exports.string().max(120).optional(),
+        body: external_exports.string().max(2e5).optional(),
+        headers: external_exports.record(external_exports.string()).optional(),
+        redirect_url: external_exports.string().min(1).max(4e3).optional()
+      })).min(1).max(20).optional()
+    },
+    handler: async (args) => broker.request("browser.network_intercept", args)
+  });
   tools.set("browser_cookies_list", {
     description: "Lists cookies visible to the tab, optionally filtered by domain, path, or name. Cookie values are sensitive; treat the result as secret.",
     annotations: readOnly,
