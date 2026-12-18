@@ -1,7 +1,6 @@
 # Security policy
 
 ## Reporting a vulnerability
-
 Please report security issues privately through GitHub private vulnerability reporting:
 
 https://github.com/benoitpetit/hermes-browser/security/advisories/new
@@ -9,11 +8,9 @@ https://github.com/benoitpetit/hermes-browser/security/advisories/new
 Do not open a public issue containing pairing tokens, captured page/network data, profile paths, or other secrets. Include the affected version, reproduction steps, and impact when possible.
 
 ## Supported versions
-
 The current `0.2.x` line on `main` receives security fixes.
 
 ## Scope
-
 This project is a local Chrome extension plus MCP bridge. Security-relevant areas include:
 
 - Pairing token generation, storage permissions, rotation, and bridge authentication.

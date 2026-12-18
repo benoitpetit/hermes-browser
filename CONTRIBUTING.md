@@ -1,13 +1,13 @@
 # Contributing
 
-## Requirements
+Hermes Browser is a local Chrome extension and MCP server. Keep browser-control changes bounded and redacted by default, and keep end-user documentation focused on the user's goal.
 
+## Requirements
 - Node.js 20 or newer.
 - Google Chrome or Chromium for manifest/live checks.
 - `npm ci` to install development dependencies (`@modelcontextprotocol/sdk`, `ws`, `zod`, `esbuild`).
 
 ## Development checks
-
 ```bash
 npm ci
 npm test
@@ -24,14 +24,12 @@ npm run test:live:headless
 - Run `hermes plugins validate . --json` when changing plugin metadata, skills, or extension/options text.
 
 ## Test environment variables
-
 - `CHROME_PATH`: Chrome/Chromium executable for live tests and the launcher scripts. It is auto-detected by default.
 - `HERMES_LIVE_E2E_PORT`: preferred isolated port for the live suite (default `8776`).
 - `HERMES_LIVE_KEEP=1`: keep the temporary live-E2E directory for debugging.
 - `HERMES_HOME`: `check:full` uses a temporary isolated Hermes home for MCP discovery; do not point it at a live profile for tests.
 
 ## Repository script map
-
 - `scripts/setup-launch.mjs` / `hermes-browser-setup`: interactive guided setup wizard.
 - `scripts/setup-bridge.mjs`: non-interactive setup/check/rotation CLI (`src/setup-command.mjs`).
 - `scripts/pair-bridge.mjs` (`npm run pair`): create/validate the pairing token; `--show-token` displays it.
@@ -43,16 +41,22 @@ npm run test:live:headless
 - `scripts/capability-check.mjs`, `scripts/check-standalone-bundle.mjs`, `scripts/validate-manifest.mjs`: capability, bundle, and manifest gates.
 
 ## Conventions
-
 - Keep all source strings, prompts, logs, comments, and documentation in English.
 - Do not commit pairing tokens, `.env` files, captured evidence, or profile data.
 - Do not add `--no-sandbox` to satisfy headless or CI runs.
 - Keep browser-control changes bounded and redacted by default; add tests for new tools or behavior before changing code.
 - Do not silently install or update extensions from the Chrome Web Store; unpacked/local extension install and reload are consent-gated.
-- Keep documentation end-user focused and update the README tool table and capability checks when the tool set changes.
+- Treat the code source as the source of truth. If a document contradicts the code, correct the document (or report the gap); do not change code to satisfy prose.
+- Keep documentation end-user focused and update `docs/tools.md` and capability checks when the tool set changes.
+
+## Documentation
+- `README.md` is the user-facing entry point: what it is, requirements, install/quickstart, usage, configuration, troubleshooting, development, and links to detailed guides. Keep it concise; put depth in `docs/`.
+- `docs/` holds user guides and the tool reference; `docs/tools.md` is the complete 86-tool reference, grouped by area.
+- Maintainer/agent skills live in `skills/`; keep them operational and avoid duplicating README prose.
+- Update `docs/tools.md` and capability checks when tools change; update `CHANGELOG.md` for user-visible changes.
+- Run a Markdown link/anchor check after documentation changes, and keep internal links/anchors valid.
 
 ## Known limitations
-
 - Automated runs do not install or update extensions from the Chrome Web Store; unpacked/local extension install and reload remain consent-gated.
 - `browser_downloads_show` opens an OS GUI and is intentionally not exercised by the automated live E2E.
 - The Checks workflow relies on a setuid `chrome-sandbox` helper for Chromium. It installs Google Chrome's helper beside the resolved Chromium binary and forces `--disable-namespace-sandbox` because the runner blocks unprivileged user namespaces. If the runner image changes the Chromium path or no helper is available, the workflow fails early with a clear message; revisit the helper setup then.
