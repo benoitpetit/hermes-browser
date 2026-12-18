@@ -1252,6 +1252,21 @@ async function main() {
   assert.equal(traceStatus.active, false);
   console.log('PASS runtime CPU profiler and CDP tracing started, summarized, and stopped');
 
+  const storageOrigin = `http://127.0.0.1:${sitePort}`;
+  await callTool('browser_evaluate', { tab_id: workflowTabId, script: "caches.open('hermes-cache-check').then((cache) => cache.put('/__cache__', new Response('ok')))" });
+  const quota = await callTool('browser_storage', { tab_id: workflowTabId, action: 'quota', origin: storageOrigin });
+  assert.equal(quota.origin, storageOrigin);
+  assert.ok(quota.usage_bytes === null || typeof quota.usage_bytes === 'number');
+  const serviceWorkers = await callTool('browser_storage', { tab_id: workflowTabId, action: 'service_workers', origin: storageOrigin });
+  assert.ok(Array.isArray(serviceWorkers.service_workers));
+  const caches = await callTool('browser_storage', { tab_id: workflowTabId, action: 'caches', origin: storageOrigin });
+  assert.ok(caches.caches.includes('hermes-cache-check'), `Cache Storage did not list hermes-cache-check: ${JSON.stringify(caches)}`);
+  const clearStorage = await callTool('browser_storage', { tab_id: workflowTabId, action: 'clear', origin: storageOrigin, storage_types: 'cache_storage', confirm: true });
+  assert.equal(clearStorage.cleared, true);
+  const cachesAfter = await callTool('browser_storage', { tab_id: workflowTabId, action: 'caches', origin: storageOrigin });
+  assert.ok(!cachesAfter.caches.includes('hermes-cache-check'));
+  console.log('PASS storage quota, service workers, Cache Storage, and confirmed clearing work live');
+
   const frames = await callTool('browser_frames', {});
   const frameRows = Array.isArray(frames) ? frames : Array.isArray(frames?.frames) ? frames.frames : [];
   const sameFrame = frameRows.find((frame) => frame.name === 'frame-same' || String(frame.url ?? '').endsWith('/frame.html'));

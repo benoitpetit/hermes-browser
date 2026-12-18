@@ -2,7 +2,7 @@
 
 User-facing documentation for the local Chrome extension and MCP server that give Hermes Agent and other MCP clients control of an existing Chrome browser.
 
-The plugin exposes **80 MCP tools**. The authoritative tool table is in the main [README](../README.md); this folder explains installation, setup, pairing, token recovery, everyday use, capture/REA, security, and troubleshooting.
+The plugin exposes **81 MCP tools**. The authoritative tool table is in the main [README](../README.md); this folder explains installation, setup, pairing, token recovery, everyday use, capture/REA, security, and troubleshooting.
 
 ## Start here
 

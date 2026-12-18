@@ -19,7 +19,7 @@ function fakeBroker(status = { connected: false, attachedTabs: [] }) {
   };
 }
 
-test('Hermes exposes 80 browser-control tools covering OpenCode’s core workflows', () => {
+test('Hermes exposes 81 browser-control tools covering OpenCode’s core workflows', () => {
   const tools = createBrowserTools(fakeBroker());
   assert.deepEqual([...tools.keys()], [
     'browser_status', 'browser_setup', 'browser_rotate_token', 'browser_pair', 'browser_tabs', 'browser_select_tab', 'browser_activate_tab',
@@ -33,7 +33,7 @@ test('Hermes exposes 80 browser-control tools covering OpenCode’s core workflo
     'browser_watch_start', 'browser_watch_stop', 'browser_watch_events', 'browser_watch_status',
     'browser_workflow',
     'browser_set_permission', 'browser_clear_permissions', 'browser_emulate', 'browser_clear_emulation',
-    'browser_network_conditions', 'browser_clear_network_conditions', 'browser_trace', 'browser_network_intercept', 'browser_cookies_list', 'browser_cookies_set', 'browser_cookies_clear',
+    'browser_network_conditions', 'browser_clear_network_conditions', 'browser_trace', 'browser_network_intercept', 'browser_storage', 'browser_cookies_list', 'browser_cookies_set', 'browser_cookies_clear',
     'browser_windows_list', 'browser_windows_open', 'browser_windows_focus', 'browser_windows_close',
     'browser_bookmarks_list', 'browser_bookmarks_create', 'browser_bookmarks_remove',
     'browser_history_list', 'browser_history_delete',

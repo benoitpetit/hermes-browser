@@ -55,7 +55,7 @@ async function pageTargetFor(tabUrl, tabTitle) {
   return target;
 }
 
-async function openSession(tabUrl, tabTitle, timeoutMs = 5000) {
+export async function openPageSession(tabUrl, tabTitle, timeoutMs = 5000) {
   const target = await pageTargetFor(tabUrl, tabTitle);
   const socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
@@ -125,7 +125,7 @@ export function createRuntimeTracer() {
       };
       sessions.set(tabId, session);
       try {
-        session.cdp = await openSession(tab?.url, tab?.title);
+        session.cdp = await openPageSession(tab?.url, tab?.title);
         if (traceMode === 'cpu') {
           await session.cdp.send('Profiler.enable');
           const interval = Math.min(1000000, Math.max(100, Math.round(Number(intervalUs ?? 1000))));

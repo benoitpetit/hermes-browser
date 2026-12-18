@@ -2,7 +2,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import { callBrowserCdp } from './browser-remote.mjs';
-import { normalizeBrowserUrl } from '../extension/helpers.mjs';
+import { normalizeBrowserUrl, redactUrl } from '../extension/helpers.mjs';
 import {
   loadOrCreatePairingToken,
   isPairingTokenConfigured,
@@ -17,7 +17,7 @@ import {
 import { captureCase } from './capture-case.mjs';
 import { createWatcherManager } from './watch.mjs';
 import { createWorkflowRunner } from './workflow.mjs';
-import { createRuntimeTracer } from './runtime-trace.mjs';
+import { createRuntimeTracer, openPageSession } from './runtime-trace.mjs';
 
 const tabId = z.number().int().positive().optional().describe('ID of an open Chrome tab. Omit only when a tab is selected.');
 const base = { tab_id: tabId };
@@ -650,6 +650,89 @@ export function createBrowserTools(broker, options = {}) {
       })).min(1).max(20).optional(),
     },
     handler: async (args) => broker.request('browser.network_intercept', args),
+  });
+
+  tools.set('browser_storage', {
+    description: 'Inspects origin storage quota, service workers, or Cache Storage, and clears origin storage only with confirm: true. Quota/clear/service-worker/cache inspection requires Chrome remote debugging (--remote-debugging-port=9222). Clearing storage is destructive.',
+    annotations: destructiveAction,
+    inputSchema: {
+      ...base,
+      action: z.enum(['quota', 'caches', 'service_workers', 'clear']).optional().default('quota'),
+      origin: z.string().url().optional(),
+      storage_types: z.enum(['all', 'cookies', 'file_systems', 'indexeddb', 'local_storage', 'shader_cache', 'websql', 'service_workers', 'cache_storage']).optional().default('all'),
+      confirm: z.literal(true).optional(),
+      limit: z.number().int().min(1).max(500).optional().default(100),
+    },
+    handler: async (args) => {
+      const tabs = await broker.request('browser.tabs', {});
+      const tab = Array.isArray(tabs)
+        ? (args.tab_id ? tabs.find((item) => item.id === args.tab_id) : tabs.find((item) => item.selected) ?? tabs[0])
+        : null;
+      const origin = args.origin ?? (tab?.url && /^https?:/i.test(tab.url) ? new URL(tab.url).origin : null);
+      if (args.action === 'clear') {
+        if (args.confirm !== true) throw new Error('browser_storage action clear is destructive and requires confirm: true.');
+        if (!origin) throw new Error('browser_storage clear requires origin or a tab on an http(s) origin.');
+        if (tab) {
+          const session = await openPageSession(tab.url, tab.title);
+          try {
+            await session.send('Storage.clearDataForOrigin', { origin, storageTypes: args.storage_types });
+          } finally {
+            session.close();
+          }
+        } else {
+          await callBrowserCdp('Storage.clearDataForOrigin', { origin, storageTypes: args.storage_types });
+        }
+        return { origin, cleared: true, storage_types: args.storage_types };
+      }
+      if (!origin) throw new Error('browser_storage requires origin or a tab on an http(s) origin.');
+      if (args.action === 'service_workers') {
+        const result = await callBrowserCdp('Target.getTargets', {});
+        const service_workers = (result.targetInfos ?? [])
+          .filter((target) => target.type === 'service_worker')
+          .slice(0, args.limit)
+          .map((target) => ({
+            target_id: String(target.targetId ?? ''),
+            url: redactUrl(String(target.url ?? '')).slice(0, 2000),
+            title: String(target.title ?? '').slice(0, 300),
+            attached: target.attached === true,
+          }));
+        return { origin, service_workers };
+      }
+      if (args.action === 'caches') {
+        if (!tab) throw new Error('browser_storage caches requires a tab.');
+        const session = await openPageSession(tab.url, tab.title);
+        try {
+          const result = await session.send('CacheStorage.requestCacheNames', { securityOrigin: origin });
+          const caches = (result.caches ?? []).slice(0, args.limit).map((item) => (
+            typeof item === 'string' ? item : String(item?.cacheName ?? item?.name ?? item?.cacheId ?? '')
+          )).filter(Boolean);
+          return { origin, caches };
+        } finally {
+          session.close();
+        }
+      }
+      if (tab) {
+        const session = await openPageSession(tab.url, tab.title);
+        try {
+          const result = await session.send('Storage.getUsageAndQuota', { origin });
+          return {
+            origin,
+            usage_bytes: Number.isFinite(result.usage) ? result.usage : null,
+            quota_bytes: Number.isFinite(result.quota) ? result.quota : null,
+            override_active: result.overrideActive === true,
+          };
+        } finally {
+          session.close();
+        }
+      }
+      const result = await callBrowserCdp('Storage.getUsageAndQuota', { origin });
+      return {
+        origin,
+        usage_bytes: Number.isFinite(result.usage) ? result.usage : null,
+        quota_bytes: Number.isFinite(result.quota) ? result.quota : null,
+        override_active: result.overrideActive === true,
+      };
+    },
   });
 
   tools.set('browser_cookies_list', {

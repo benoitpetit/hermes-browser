@@ -14,8 +14,8 @@ test('capability check exposes a positive coverage gate and documented OS GUI ex
   const result = JSON.parse(stdout);
 
   assert.equal(result.ok, true);
-  assert.equal(result.tools, 80);
-  assert.equal(result.e2eReferenced, 79);
+  assert.equal(result.tools, 81);
+  assert.equal(result.e2eReferenced, 80);
   assert.deepEqual(result.e2eUncovered, ['browser_downloads_show']);
   assert.deepEqual(result.osGuiExceptions, ['browser_downloads_show']);
   assert.deepEqual(result.nonGuiUncovered, []);

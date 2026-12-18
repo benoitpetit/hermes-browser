@@ -41891,7 +41891,7 @@ async function pageTargetFor(tabUrl, tabTitle) {
   if (!target) throw new Error("Could not match the selected tab to a Chrome remote-debugging page target. Make sure Chrome exposes the selected page target.");
   return target;
 }
-async function openSession(tabUrl, tabTitle, timeoutMs = 5e3) {
+async function openPageSession(tabUrl, tabTitle, timeoutMs = 5e3) {
   const target = await pageTargetFor(tabUrl, tabTitle);
   const socket = new import_websocket.default(target.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
@@ -41983,7 +41983,7 @@ function createRuntimeTracer() {
       };
       sessions.set(tabId2, session);
       try {
-        session.cdp = await openSession(tab?.url, tab?.title);
+        session.cdp = await openPageSession(tab?.url, tab?.title);
         if (traceMode === "cpu") {
           await session.cdp.send("Profiler.enable");
           const interval = Math.min(1e6, Math.max(100, Math.round(Number(intervalUs ?? 1e3))));
@@ -42638,7 +42638,7 @@ function createBrowserTools(broker, options = {}) {
     handler: async (args) => broker.request("browser.clear_network_conditions", args)
   });
   tools.set("browser_trace", {
-    description: "Starts, stops, or reports a bounded per-tab runtime trace: CPU profile summary or CDP tracing event summary. Trace data stays bounded and may contain page metadata; stop to release it.",
+    description: "Starts, stops, or reports a bounded per-tab runtime trace: CPU profile summary or CDP tracing event summary via the Chrome remote-debugging endpoint (--remote-debugging-port=9222). Trace data stays bounded and may contain page metadata; stop to release it.",
     annotations: browserAction,
     inputSchema: {
       ...base,
@@ -42677,6 +42677,81 @@ function createBrowserTools(broker, options = {}) {
       })).min(1).max(20).optional()
     },
     handler: async (args) => broker.request("browser.network_intercept", args)
+  });
+  tools.set("browser_storage", {
+    description: "Inspects origin storage quota, service workers, or Cache Storage, and clears origin storage only with confirm: true. Quota/clear/service-worker/cache inspection requires Chrome remote debugging (--remote-debugging-port=9222). Clearing storage is destructive.",
+    annotations: destructiveAction,
+    inputSchema: {
+      ...base,
+      action: external_exports.enum(["quota", "caches", "service_workers", "clear"]).optional().default("quota"),
+      origin: external_exports.string().url().optional(),
+      storage_types: external_exports.enum(["all", "cookies", "file_systems", "indexeddb", "local_storage", "shader_cache", "websql", "service_workers", "cache_storage"]).optional().default("all"),
+      confirm: external_exports.literal(true).optional(),
+      limit: external_exports.number().int().min(1).max(500).optional().default(100)
+    },
+    handler: async (args) => {
+      const tabs = await broker.request("browser.tabs", {});
+      const tab = Array.isArray(tabs) ? args.tab_id ? tabs.find((item) => item.id === args.tab_id) : tabs.find((item) => item.selected) ?? tabs[0] : null;
+      const origin = args.origin ?? (tab?.url && /^https?:/i.test(tab.url) ? new URL(tab.url).origin : null);
+      if (args.action === "clear") {
+        if (args.confirm !== true) throw new Error("browser_storage action clear is destructive and requires confirm: true.");
+        if (!origin) throw new Error("browser_storage clear requires origin or a tab on an http(s) origin.");
+        if (tab) {
+          const session = await openPageSession(tab.url, tab.title);
+          try {
+            await session.send("Storage.clearDataForOrigin", { origin, storageTypes: args.storage_types });
+          } finally {
+            session.close();
+          }
+        } else {
+          await callBrowserCdp("Storage.clearDataForOrigin", { origin, storageTypes: args.storage_types });
+        }
+        return { origin, cleared: true, storage_types: args.storage_types };
+      }
+      if (!origin) throw new Error("browser_storage requires origin or a tab on an http(s) origin.");
+      if (args.action === "service_workers") {
+        const result2 = await callBrowserCdp("Target.getTargets", {});
+        const service_workers = (result2.targetInfos ?? []).filter((target) => target.type === "service_worker").slice(0, args.limit).map((target) => ({
+          target_id: String(target.targetId ?? ""),
+          url: redactUrl2(String(target.url ?? "")).slice(0, 2e3),
+          title: String(target.title ?? "").slice(0, 300),
+          attached: target.attached === true
+        }));
+        return { origin, service_workers };
+      }
+      if (args.action === "caches") {
+        if (!tab) throw new Error("browser_storage caches requires a tab.");
+        const session = await openPageSession(tab.url, tab.title);
+        try {
+          const result2 = await session.send("CacheStorage.requestCacheNames", { securityOrigin: origin });
+          const caches = (result2.caches ?? []).slice(0, args.limit).map((item) => typeof item === "string" ? item : String(item?.cacheName ?? item?.name ?? item?.cacheId ?? "")).filter(Boolean);
+          return { origin, caches };
+        } finally {
+          session.close();
+        }
+      }
+      if (tab) {
+        const session = await openPageSession(tab.url, tab.title);
+        try {
+          const result2 = await session.send("Storage.getUsageAndQuota", { origin });
+          return {
+            origin,
+            usage_bytes: Number.isFinite(result2.usage) ? result2.usage : null,
+            quota_bytes: Number.isFinite(result2.quota) ? result2.quota : null,
+            override_active: result2.overrideActive === true
+          };
+        } finally {
+          session.close();
+        }
+      }
+      const result = await callBrowserCdp("Storage.getUsageAndQuota", { origin });
+      return {
+        origin,
+        usage_bytes: Number.isFinite(result.usage) ? result.usage : null,
+        quota_bytes: Number.isFinite(result.quota) ? result.quota : null,
+        override_active: result.overrideActive === true
+      };
+    }
   });
   tools.set("browser_cookies_list", {
     description: "Lists cookies visible to the tab, optionally filtered by domain, path, or name. Cookie values are sensitive; treat the result as secret.",
