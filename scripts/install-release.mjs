@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
@@ -148,7 +148,7 @@ try {
   }
   if (!skipSkills) {
     const skills = capture('hermes', ['skills', 'list']);
-    const pluginSkillsRoot = path.join(os.homedir(), '.hermes/plugins', path.basename(repo), 'skills');
+    const pluginSkillsRoot = path.join(homedir(), '.hermes/plugins', path.basename(repo), 'skills');
     for (const skill of manifest.skills) {
       const globalOk = skills.includes(skill.name);
       const localOk = existsSync(path.join(pluginSkillsRoot, skill.name, 'SKILL.md'));

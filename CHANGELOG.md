@@ -73,6 +73,12 @@ All notable changes to this project are documented here.
 
 - Fixed `scripts/install-release.mjs` install verification: plugin-local skills such as `hermes-browser-setup` are present in the plugin but not listed by `hermes skills list`; verify the plugin skills folder instead of failing a successful install.
 
+## [0.2.7]
+
+### Fixed
+
+- Fixed installer verification crash: use the imported `homedir` instead of the undefined `os` namespace; 0.2.7 includes the fix.
+
 ## [Unreleased]
 
 ## [0.2.0]
