@@ -26,8 +26,18 @@ jobs:
         run: npm run check && npm run validate:manifest
       - name: Prepare Chrome sandbox helper
         run: |
-          # The runner blocks unprivileged user namespaces, so force Chrome's
-          # setuid sandbox helper instead of disabling the sandbox with --no-sandbox.
+          # The runner blocks unprivileged user namespaces. Install Google
+          # Chrome's setuid sandbox helper next to the Chromium binary (if
+          # missing) and force that sandbox instead of --no-sandbox.
+          if [ -f /opt/google/chrome/chrome-sandbox ]; then
+            for candidate in /usr/bin/chromium /usr/bin/chromium-browser; do
+              [ -x "$candidate" ] || continue
+              real="$(readlink -f "$candidate")"
+              dir="$(dirname "$real")"
+              sudo install -o root -g root -m 4755 /opt/google/chrome/chrome-sandbox "$dir/chrome-sandbox"
+              echo "installed $dir/chrome-sandbox for $real"
+            done
+          fi
           for helper in /usr/lib/chromium/chrome-sandbox /usr/lib/chromium-browser/chrome-sandbox /opt/google/chrome/chrome-sandbox; do
             if [ -f "$helper" ]; then
               sudo chmod 4755 "$helper"
