@@ -10,6 +10,7 @@ The plugin exposes 86 MCP tools. Start with the main [README](../README.md) for 
 - [Usage](usage.md) — choosing/controlling tabs, actions, sensitive fields, browser-level controls, windows/bookmarks/history/PDF/downloads, watchers/workflows, headless, and limits.
 
 ## Reference
+- [Releases and versioned installs](releases.md) — tags, release assets, installer, pinned plugin/skills/extension, rollback, and maintainer release steps.
 - [MCP tools](tools.md) — the complete 86-tool reference, grouped by area.
 - [Capture and REA](capture-and-rea.md) — evidence bundles, REA index/run/report, real-site captures, and safety.
 - [Security and privacy](security-and-privacy.md) — permissions, token storage, redaction, untrusted content, and approval boundaries.
@@ -21,9 +22,9 @@ The plugin exposes 86 MCP tools. Start with the main [README](../README.md) for 
 - [Changelog](../CHANGELOG.md) — release history.
 
 ## Quick start
-1. Install the plugin: `hermes plugins install benoitpetit/hermes-browser --enable`.
+1. Install the plugin: `hermes plugins install --force --enable benoitpetit/hermes-browser`. This self-hosted plugin triggers a caution from Hermes' security scan; `--force` is required for it. Review the scan output.
 2. Run the setup wizard: `hermes-browser-setup` (or `node ~/.hermes/plugins/hermes-browser/scripts/setup-launch.mjs` if the bin is not on PATH).
 3. Load the bundled extension in Chrome if needed, then paste the token into **Extension options → Save pairing**.
 4. Ask the agent to use the browser; start with `browser_setup`/`browser_status` if anything is offline.
 
-After an update: `hermes plugins update hermes-browser`, open a new session, reload the unpacked extension, and re-check with `browser_setup`/`browser_status`.
+After an update: `hermes plugins update hermes-browser`, open a new session, reload the unpacked extension, and re-check with `browser_setup`/`browser_status`. For a versioned install/update/rollback, use `node scripts/install-release.mjs --version 0.2.1 --apply` from a checkout (or the pinned commands in [Releases](releases.md)).

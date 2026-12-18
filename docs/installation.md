@@ -12,8 +12,10 @@ The repository ships `server/standalone.cjs`, so the MCP server can start withou
 
 ## Option A: install the Hermes plugin
 ```bash
-hermes plugins install benoitpetit/hermes-browser --enable
+hermes plugins install --force --enable benoitpetit/hermes-browser
 ```
+
+This self-hosted plugin triggers a caution from Hermes' security scan; `--force` is required for it. Review the scan output.
 
 Open a new Hermes session so the MCP server and tools are discovered. If MCP support is missing, install it with `hermes pm install --extra mcp`.
 
@@ -36,6 +38,27 @@ After an update:
 hermes plugins update hermes-browser
 ```
 Open a new session, reload the unpacked extension in `chrome://extensions`, and re-run setup/status.
+
+### Releases and versioned updates
+Latest release: [GitHub Releases](https://github.com/benoitpetit/hermes-browser/releases/latest). From a checkout, the installer installs/updates the plugin, skills, and extension with checksum verification:
+
+```bash
+node scripts/install-release.mjs --version 0.2.1 --apply
+```
+
+Without `--apply` it only prints the plan. It fetches `release.json`/assets/checksums (preferring authenticated `gh` for this private repo), verifies SHA-256, installs the plugin pinned to the release commit, re-pins the skills tap, extracts the extension zip, and verifies the installed names. Use `--release-dir <dir>` for a downloaded release, or `--skip-plugin`/`--skip-skills`/`--skip-extension` to limit steps.
+
+Pinned manual equivalents:
+```bash
+# commit/release.json ref:
+hermes plugins install --ref <commit> --force --enable benoitpetit/hermes-browser
+hermes skills tap remove benoitpetit/hermes-browser || true
+hermes skills tap remove benoitpetit/hermes-browser@<previous-commit> || true
+hermes skills tap add benoitpetit/hermes-browser@<commit>
+hermes skills install benoitpetit/hermes-browser/hermes-browser --yes
+hermes skills install benoitpetit/hermes-browser/hermes-browser-setup --yes
+```
+Download the extension zip, verify it, unzip, and load the new folder; remove/reload the old unpacked copy if Chrome complains about the pinned extension ID. Rollback uses the previous release/commit and has no automatic downgrade. See [Releases and versioned installs](releases.md) for the full procedure, asset list, troubleshooting, and maintainer release steps.
 
 ## Option B: source checkout
 ```bash

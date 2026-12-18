@@ -17,11 +17,21 @@ npm run test:live:headless
 ```
 
 - `npm test` rebuilds `server/standalone.cjs`, verifies the bundle and capability gates, and runs the unit test suite.
-- `npm run check` runs syntax checks for every source/script/extension file plus the bundle and capability checks.
+- `npm run check` runs syntax checks for every source/script/extension file plus the bundle, capability, and version-sync checks.
+- `npm run check:versions` verifies `package.json`, `plugin.json`, and `extension/manifest.json` share a semantic version.
 - `npm run check:full` runs the complete verification including MCP discovery on an isolated port, a temporary headless Chrome when needed, and a default Hermes agent check against the host gateway on port 8766. It never kills 8766; the host gateway must be running.
 - `npm run test:live:headless` runs the 48-check live E2E suite against an isolated bridge (prefers port 8776 and falls back to a free loopback port).
 - After changing `src/` or `server/`, run `npm run build` (or `npm test`, which builds first) and commit the updated `server/standalone.cjs`.
 - Run `hermes plugins validate . --json` when changing plugin metadata, skills, or extension/options text.
+
+## Releases
+The distribution channel is Git/GitHub Releases; `package.json` is `private`, so the package is not published to npm. Versions live in `package.json`, `plugin.json`, and `extension/manifest.json` and must stay identical.
+
+- `npm run release -- patch|minor|major [--dry-run]` bumps the three versions and promotes `CHANGELOG.md` `[Unreleased]` notes into the new section. It does not commit, tag, or push.
+- `npm run release -- check --changelog --clean --tag` verifies versions, changelog, clean tree, and that the release tag does not exist.
+- Create an annotated tag (`git tag -a vX.Y.Z -m "vX.Y.Z"`) after merging to `main`; pushing the tag runs the `Release` workflow, which verifies the tag, builds the extension/skills/standalone assets, checks checksums, and creates the GitHub release with generated notes.
+- Published releases are immutable: if a release fails or needs changes, cut a new patch. Never move or replace a published release/tag.
+- See [Releases and versioned installs](docs/releases.md) for asset, install, rollback, and troubleshooting details.
 
 ## Test environment variables
 - `CHROME_PATH`: Chrome/Chromium executable for live tests and the launcher scripts. It is auto-detected by default.
@@ -39,6 +49,7 @@ npm run test:live:headless
 - `scripts/live-e2e.mjs` (`npm run test:live` / `test:live:headless`): live 48-check browser E2E suite.
 - `scripts/full-checkup.mjs` / `scripts/full-checkup-lib.mjs` (`npm run check:full`): complete repository/setup/live/agent verification.
 - `scripts/capability-check.mjs`, `scripts/check-standalone-bundle.mjs`, `scripts/validate-manifest.mjs`: capability, bundle, and manifest gates.
+- `scripts/check-version.mjs`, `scripts/release.mjs`, `scripts/build-release.mjs`, `scripts/release-notes.mjs`, `scripts/install-release.mjs`: version sync, release prep/build/notes, and release installer.
 
 ## Conventions
 - Keep all source strings, prompts, logs, comments, and documentation in English.
@@ -48,15 +59,19 @@ npm run test:live:headless
 - Do not silently install or update extensions from the Chrome Web Store; unpacked/local extension install and reload are consent-gated.
 - Treat the code source as the source of truth. If a document contradicts the code, correct the document (or report the gap); do not change code to satisfy prose.
 - Keep documentation end-user focused and update `docs/tools.md` and capability checks when the tool set changes.
+- Keep `package.json`, `plugin.json`, and `extension/manifest.json` on the same semantic version, and add a `CHANGELOG.md` section before a release.
+- Do not publish the npm package (`private: true`); use Git tags/GitHub Releases for distribution.
 
 ## Documentation
 - `README.md` is the user-facing entry point: what it is, requirements, install/quickstart, usage, configuration, troubleshooting, development, and links to detailed guides. Keep it concise; put depth in `docs/`.
 - `docs/` holds user guides and the tool reference; `docs/tools.md` is the complete 86-tool reference, grouped by area.
+- `docs/releases.md` documents tags/assets, the release installer, pinned plugin/skills/extension installs, rollback, troubleshooting, and the maintainer release process.
 - Maintainer/agent skills live in `skills/`; keep them operational and avoid duplicating README prose.
 - Update `docs/tools.md` and capability checks when tools change; update `CHANGELOG.md` for user-visible changes.
 - Run a Markdown link/anchor check after documentation changes, and keep internal links/anchors valid.
 
 ## Known limitations
+- The self-hosted plugin triggers a caution from Hermes' security scan; its install/update commands use `--force` after review. Do not use `--force` for unknown plugins.
 - Automated runs do not install or update extensions from the Chrome Web Store; unpacked/local extension install and reload remain consent-gated.
 - `browser_downloads_show` opens an OS GUI and is intentionally not exercised by the automated live E2E.
 - The Checks workflow relies on a setuid `chrome-sandbox` helper for Chromium. It installs Google Chrome's helper beside the resolved Chromium binary and forces `--disable-namespace-sandbox` because the runner blocks unprivileged user namespaces. If the runner image changes the Chromium path or no helper is available, the workflow fails early with a clear message; revisit the helper setup then.

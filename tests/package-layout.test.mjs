@@ -24,10 +24,11 @@ test('Chrome manifest uses a stable extension ID and grants agent-driven browser
 });
 
 test('Hermes portable plugin launches the bundled MCP server with no account credentials', async () => {
+  const pkg = await readJson('package.json');
   const plugin = await readJson('plugin.json');
   const mcp = await readJson('mcp.json');
   assert.equal(plugin.name, 'hermes-browser');
-  assert.equal(plugin.version, '0.2.0');
+  assert.equal(plugin.version, pkg.version);
   assert.equal(plugin.extensions['com.nousresearch.hermes'].servers['hermes-browser'].trust, 'untrusted');
   const server = mcp.mcpServers['hermes-browser'];
   assert.equal(server.type, 'stdio');
@@ -37,6 +38,7 @@ test('Hermes portable plugin launches the bundled MCP server with no account cre
   assert.deepEqual(server.env, { HERMES_BROWSER_PORT: '8766' });
 
   const manifest = await readJson('extension/manifest.json');
+  assert.equal(manifest.version, pkg.version);
   assert.match(manifest.content_security_policy.extension_pages, /ws:\/\/127\.0\.0\.1:\*/);
   assert.match(manifest.content_security_policy.extension_pages, /http:\/\/127\.0\.0\.1:\*/);
   const background = await readFile(path.join(root, 'extension/background.js'), 'utf8');

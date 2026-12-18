@@ -1,0 +1,46 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const readJson = (file) => JSON.parse(readFileSync(path.join(root, file), 'utf8'));
+const readText = (file) => readFileSync(path.join(root, file), 'utf8');
+
+const pkg = readJson('package.json');
+const plugin = readJson('plugin.json');
+const manifest = readJson('extension/manifest.json');
+const versions = {
+  package: pkg.version,
+  plugin: plugin.version,
+  extension: manifest.version,
+};
+const semver = /^\d+\.\d+\.\d+$/;
+const problems = [];
+
+for (const [name, version] of Object.entries(versions)) {
+  if (!semver.test(version)) problems.push(`${name} version is not major.minor.patch: ${version}`);
+}
+if (new Set(Object.values(versions)).size !== 1) {
+  problems.push(`version mismatch: package.json=${versions.package}, plugin.json=${versions.plugin}, extension/manifest.json=${versions.extension}`);
+}
+if (plugin.name !== pkg.name) {
+  problems.push(`plugin name ${plugin.name} does not match package name ${pkg.name}`);
+}
+
+const version = pkg.version;
+if (process.argv.includes('--changelog')) {
+  const changelog = readText('CHANGELOG.md');
+  const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (!new RegExp(`^## \\[${escaped}\\]`, 'm').test(changelog)) {
+    problems.push(`CHANGELOG.md has no "## [${version}]" section`);
+  }
+}
+
+if (problems.length > 0) {
+  console.error('Version check failed:');
+  for (const problem of problems) console.error(`- ${problem}`);
+  process.exit(1);
+}
+
+console.log(`Versions OK: ${version} (package.json, plugin.json, extension/manifest.json)`);
+if (process.argv.includes('--changelog')) console.log('CHANGELOG: version section present');

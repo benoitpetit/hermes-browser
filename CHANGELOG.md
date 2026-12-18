@@ -2,16 +2,29 @@
 
 All notable changes to this project are documented here.
 
-## [Unreleased]
+## [0.2.1]
+
+### Added
+
+- GitHub release workflow (`v*.*.*` tags) that verifies versions/changelog, builds versioned extension/skills/standalone assets, checks SHA-256 checksums, and creates the GitHub release.
+- Machine-readable `release.json` plus versioned extension/skills/standalone assets, and a one-command installer (`node scripts/install-release.mjs`) for plugin/skills/extension updates with checksum verification and rollback guidance.
+- Version-sync check (`npm run check:versions`) and release helpers (`scripts/release.mjs`, `scripts/build-release.mjs`, `scripts/release-notes.mjs`, `scripts/install-release.mjs`), plus `docs/releases.md`.
 
 ### Documentation
 
 - Reorganized the README and `docs/` into user-facing guides, a consolidated 86-tool reference, and project/development material; no runtime behavior changes.
 - Kept the README concise and moved the tool list to `docs/tools.md`.
+- Documented pinned release installs, the private-repo `gh` download requirement, the self-hosted plugin scan/`--force` behavior, skipped Node dependencies (bundled standalone), skills tap re-pinning, extension ID/reload behavior, and rollback.
+
+### Changed
+
+- Plugin install examples now use `--force` because this self-hosted plugin triggers a Hermes security-scan caution; review the scan before forcing.
 
 ### Fixed
 
 - CI live E2E now forces Chrome's setuid sandbox helper when the runner blocks user namespaces, selects a build that starts DevTools and exposes the extension pairing form, and uses a free debug port instead of a hardcoded one.
+
+## [Unreleased]
 
 ## [0.2.0]
 

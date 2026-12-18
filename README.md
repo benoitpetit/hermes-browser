@@ -42,8 +42,10 @@ The repository includes `server/standalone.cjs`, so the MCP server can start wit
 
 ### Option A: Hermes plugin (recommended)
 ```bash
-hermes plugins install benoitpetit/hermes-browser --enable
+hermes plugins install --force --enable benoitpetit/hermes-browser
 ```
+
+This self-hosted plugin triggers a caution from Hermes' security scan; `--force` is required for it. Review the scan output. For a pinned release, use the commit/ref from the release notes or `release.json` (see [Releases and updates](#releases-and-updates)).
 
 Open a new Hermes session so the MCP server and tools are discovered. If MCP support is missing, install it with `hermes pm install --extra mcp`.
 
@@ -56,11 +58,15 @@ node ~/.hermes/plugins/hermes-browser/scripts/setup-launch.mjs
 
 The wizard checks Chrome/Chromium, asks before installing the bundled extension, handles the private pairing token and clipboard handoff, opens Extension options, and waits for the connection. The only manual Chrome steps are choosing the `extension/` folder with **Load unpacked** and clicking **Save pairing** with the copied token.
 
-Update:
+Update latest:
 ```bash
 hermes plugins update hermes-browser
 ```
-Then open a new session, reload the unpacked extension, and re-check. A plugin install provides no npm scripts; use the MCP tools or the setup script by path. Find the plugin with `hermes plugins show hermes-browser` or `find ~/.hermes/plugins -maxdepth 3 -name setup-bridge.mjs`.
+For a versioned install/update/rollback, use the release commit and pinned commands, or the installer from a checkout:
+```bash
+node scripts/install-release.mjs --version 0.2.1 --apply
+```
+See [Releases and updates](#releases-and-updates). Then open a new session, reload the unpacked extension, and re-check. A plugin install provides no npm scripts; use the MCP tools or the setup script by path. Find the plugin with `hermes plugins show hermes-browser` or `find ~/.hermes/plugins -maxdepth 3 -name setup-bridge.mjs`.
 
 ### Option B: source checkout
 ```bash
@@ -79,6 +85,9 @@ Load the extension: open `chrome://extensions`, enable **Developer mode**, choos
 - CLI: `node scripts/setup-bridge.mjs --check` for read-only checks, or `--rotate-token --show-token` to replace the token and print the new one; restart Hermes/MCP and re-pair.
 - The default token file is `~/.hermes/hermes-browser/bridge-token` (0600 in a 0700 directory). `HERMES_BROWSER_TOKEN`, `HERMES_BROWSER_TOKEN_FILE`, `HERMES_BROWSER_PORT`, and `HERMES_BROWSER_EXTENSION_ID` override the defaults. Rotation requires a server restart and re-pairing.
 - Full recovery table and commands: [Setup and pairing](docs/setup-and-pairing.md).
+
+## Releases and updates
+Latest release: [GitHub Releases](https://github.com/benoitpetit/hermes-browser/releases/latest). From a checkout, `node scripts/install-release.mjs --version 0.2.1 --apply` installs/updates the plugin, skills, and extension zip with checksum verification (dry run without `--apply`). Pinned plugin installs use `--ref <commit>`; skills use a commit-pinned tap; the extension has a versioned zip. Rollback uses the previous release/commit. See [Releases and versioned installs](docs/releases.md).
 
 ## Configuration
 
@@ -154,6 +163,7 @@ Start with `browser_setup`/`browser_status` in Hermes or `node /path/to/hermes-b
 ## Development
 - Node 20+ and Chrome/Chromium; run `npm ci`, then `npm test`, `npm run check`, `npm run validate:manifest`, and `npm run test:live:headless`.
 - After changing `src/` or `server/`, run `npm run build` and commit the updated `server/standalone.cjs`. When changing plugin metadata, skills, or documentation, run `hermes plugins validate . --json` if available.
+- Releases: `npm run release -- patch` (or `minor`/`major`), then push and tag `vX.Y.Z`; the Release workflow publishes versioned assets. See [Releases](docs/releases.md).
 - Full development setup, script map, test environment variables, and conventions: [Contributing](CONTRIBUTING.md).
 
 ## Documentation
@@ -167,6 +177,7 @@ Start with `browser_setup`/`browser_status` in Hermes or `node /path/to/hermes-b
 | Evidence bundles and REA | [Capture and REA](docs/capture-and-rea.md) |
 | Security model and data handling | [Security and privacy](docs/security-and-privacy.md) |
 | Troubleshooting | [Troubleshooting](docs/troubleshooting.md) |
+| Releases and versioned installs | [Releases](docs/releases.md) |
 | Development and conventions | [Contributing](CONTRIBUTING.md) |
 | Vulnerability reporting | [Security policy](SECURITY.md) |
 | Release history | [Changelog](CHANGELOG.md) |
