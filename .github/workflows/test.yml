@@ -29,20 +29,27 @@ jobs:
           # The runner blocks unprivileged user namespaces. Install Google
           # Chrome's setuid sandbox helper next to the Chromium binary (if
           # missing) and force that sandbox instead of --no-sandbox.
-          if [ -f /opt/google/chrome/chrome-sandbox ]; then
-            for candidate in /usr/bin/chromium /usr/bin/chromium-browser; do
-              [ -x "$candidate" ] || continue
-              real="$(readlink -f "$candidate")"
-              dir="$(dirname "$real")"
+          helpers=""
+          for candidate in /usr/bin/chromium /usr/bin/chromium-browser; do
+            [ -x "$candidate" ] || continue
+            real="$(readlink -f "$candidate")"
+            dir="$(dirname "$real")"
+            if [ -f /opt/google/chrome/chrome-sandbox ]; then
               sudo install -o root -g root -m 4755 /opt/google/chrome/chrome-sandbox "$dir/chrome-sandbox"
               echo "installed $dir/chrome-sandbox for $real"
-            done
-          fi
-          for helper in /usr/lib/chromium/chrome-sandbox /usr/lib/chromium-browser/chrome-sandbox /opt/google/chrome/chrome-sandbox; do
-            if [ -f "$helper" ]; then
-              sudo chmod 4755 "$helper"
-              echo "setuid sandbox helper: $helper"
             fi
+            if [ -x "$dir/chrome-sandbox" ]; then
+              helpers="$helpers $dir/chrome-sandbox"
+            fi
+          done
+          if [ -z "$helpers" ]; then
+            echo "ERROR: no usable chrome-sandbox helper found for Chromium." >&2
+            echo "The Checks workflow needs a setuid helper or a runner with unprivileged user namespaces." >&2
+            exit 1
+          fi
+          for helper in $helpers; do
+            sudo chmod 4755 "$helper"
+            echo "using sandbox helper: $helper"
           done
 
       - name: Select a Chrome build for the live E2E

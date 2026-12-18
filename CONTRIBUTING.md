@@ -50,3 +50,9 @@ npm run test:live:headless
 - Keep browser-control changes bounded and redacted by default; add tests for new tools or behavior before changing code.
 - Do not silently install or update extensions from the Chrome Web Store; unpacked/local extension install and reload are consent-gated.
 - Keep documentation end-user focused and update the README tool table and capability checks when the tool set changes.
+
+## Known limitations
+
+- Automated runs do not install or update extensions from the Chrome Web Store; unpacked/local extension install and reload remain consent-gated.
+- `browser_downloads_show` opens an OS GUI and is intentionally not exercised by the automated live E2E.
+- The Checks workflow relies on a setuid `chrome-sandbox` helper for Chromium. It installs Google Chrome's helper beside the resolved Chromium binary and forces `--disable-namespace-sandbox` because the runner blocks unprivileged user namespaces. If the runner image changes the Chromium path or no helper is available, the workflow fails early with a clear message; revisit the helper setup then.
