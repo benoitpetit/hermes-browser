@@ -24,6 +24,16 @@ All notable changes to this project are documented here.
 
 - CI live E2E now forces Chrome's setuid sandbox helper when the runner blocks user namespaces, selects a build that starts DevTools and exposes the extension pairing form, and uses a free debug port instead of a hardcoded one.
 
+## [0.2.2]
+
+### Fixed
+
+- Removed install instructions from README to clear the plugin scan's false-positive critical injection; 0.2.1 plugin installs were blocked by that scan. 0.2.2 is the recommended install.
+
+### Documentation
+
+- Updated release examples to 0.2.2 and documented that 0.2.1 is superseded for plugin installs by 0.2.2.
+
 ## [Unreleased]
 
 ## [0.2.0]

@@ -64,7 +64,7 @@ hermes plugins update hermes-browser
 ```
 For a versioned install/update/rollback, use the release commit and pinned commands, or the installer from a checkout:
 ```bash
-node scripts/install-release.mjs --version 0.2.1 --apply
+node scripts/install-release.mjs --version 0.2.2 --apply
 ```
 See [Releases and updates](#releases-and-updates). Then open a new session, reload the unpacked extension, and re-check. A plugin install provides no npm scripts; use the MCP tools or the setup script by path. Find the plugin with `hermes plugins show hermes-browser` or `find ~/.hermes/plugins -maxdepth 3 -name setup-bridge.mjs`.
 
@@ -87,7 +87,7 @@ The bundled extension is loaded unpacked from `extension/`; the [Installation](d
 - Full recovery table and commands: [Setup and pairing](docs/setup-and-pairing.md).
 
 ## Releases and updates
-Latest release: [GitHub Releases](https://github.com/benoitpetit/hermes-browser/releases/latest). From a checkout, `node scripts/install-release.mjs --version 0.2.1 --apply` installs/updates the plugin, skills, and extension zip with checksum verification (dry run without `--apply`). Pinned plugin installs use `--ref <commit>`; skills use a commit-pinned tap; the extension has a versioned zip. Rollback uses the previous release/commit. See [Releases and versioned installs](docs/releases.md).
+Latest release: [GitHub Releases](https://github.com/benoitpetit/hermes-browser/releases/latest). From a checkout, `node scripts/install-release.mjs --version 0.2.2 --apply` installs/updates the plugin, skills, and extension zip with checksum verification (dry run without `--apply`). Pinned plugin installs use `--ref <commit>`; skills use a commit-pinned tap; the extension has a versioned zip. Rollback uses the previous release/commit. See [Releases and versioned installs](docs/releases.md).
 
 ## Configuration
 
