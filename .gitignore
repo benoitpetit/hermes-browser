@@ -3,6 +3,7 @@ coverage/
 .env
 .env.*
 !.env.example
+.ci-chrome/
 *.pem
 *.key
 *.log

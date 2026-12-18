@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+env:
+  CFT_VERSION: 159.0.8154.112
+
 jobs:
   tests:
     name: Tests and validation
@@ -24,10 +27,24 @@ jobs:
         run: npm test
       - name: Static checks
         run: npm run check && npm run validate:manifest
+      - name: Restore Chrome for Testing
+        uses: actions/cache@v4
+        with:
+          path: .ci-chrome
+          key: chrome-for-testing-${{ runner.os }}-${{ runner.arch }}-${{ env.CFT_VERSION }}
+
       - name: Select a Chrome build for the live E2E
         run: |
           unset CHROME_PATH
-          CHROME_PATH="$(node scripts/ci-chrome.mjs)"
+          cft="$(node scripts/fetch-chrome-for-testing.mjs .ci-chrome "$CFT_VERSION" 2>/tmp/cft-error || true)"
+          if [ -n "$cft" ] && CHROME_PATH="$cft" node scripts/ci-chrome.mjs > /tmp/cft-chrome 2>/tmp/cft-error; then
+            CHROME_PATH="$(cat /tmp/cft-chrome)"
+            printf 'Using Chrome for Testing: %s\n' "$CHROME_PATH"
+          else
+            echo "Chrome for Testing is unavailable or failed; trying system Chrome." >&2
+            cat /tmp/cft-error >&2 || true
+            CHROME_PATH="$(node scripts/ci-chrome.mjs)"
+          fi
           printf 'Using CHROME_PATH=%s\n' "$CHROME_PATH"
           echo "CHROME_PATH=$CHROME_PATH" >> "$GITHUB_ENV"
 
