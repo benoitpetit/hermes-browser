@@ -10,6 +10,7 @@ import { createBrowserTools } from '../src/browser-tools.mjs';
 
 function fakeBroker(status = { connected: false, attachedTabs: [] }) {
   return {
+    agentTabIds: new Set(),
     calls: [],
     status: () => status,
     request(method, params) {
@@ -164,6 +165,8 @@ test('tab organization tools forward pin, duplicate, move, close-many, and group
   await tools.get('browser_tabs_duplicate').handler({ tab_id: 7 });
   await tools.get('browser_tabs_move').handler({ tab_id: 7, window_id: 9, index: -1 });
   await tools.get('browser_tabs_close_many').handler({ tab_ids: [7, 8] });
+  broker.agentTabIds.add(7);
+  broker.agentTabIds.add(8);
   await tools.get('browser_tabs_group').handler({ tab_ids: [7, 8], title: 'Organize', color: 'blue' });
   assert.deepEqual(broker.calls, [
     { method: 'browser.tabs.pin', params: { tab_id: 7 } },
@@ -171,7 +174,7 @@ test('tab organization tools forward pin, duplicate, move, close-many, and group
     { method: 'browser.tabs.duplicate', params: { tab_id: 7 } },
     { method: 'browser.tabs.move', params: { tab_id: 7, window_id: 9, index: -1 } },
     { method: 'browser.tabs.close_many', params: { tab_ids: [7, 8] } },
-    { method: 'browser.tabs.group', params: { tab_ids: [7, 8], title: 'Organize', color: 'blue' } },
+    { method: 'browser.tabs.group', params: { tab_ids: [7, 8], title: 'Organize', color: 'blue', collapsed: true } },
   ]);
 });
 
@@ -336,6 +339,37 @@ test('agent can open a task tab and focus or close a tab from the browser invent
     { method: 'browser.tabs.close', params: { tab_id: 7 } },
   ]);
   await assert.rejects(tools.get('browser_tabs_open').handler({ url: 'chrome://settings' }), /http, https, file, or about:blank/i);
+});
+
+test('browser_tabs_group defaults to Hermes-created tabs and auto emoji/color', async () => {
+  const broker = fakeBroker();
+  broker.agentTabIds.add(7);
+  const tools = createBrowserTools(broker);
+  const result = await tools.get('browser_tabs_group').handler({ tab_ids: [7, 8], task: 'portfolio-next fix' });
+  assert.deepEqual(result.grouped_tab_ids, [7]);
+  assert.deepEqual(result.skipped_tab_ids, [8]);
+  assert.match(result.title, /^💻 /);
+  assert.equal(result.color, 'blue');
+  assert.equal(result.collapsed, true);
+  assert.deepEqual(broker.calls[0].params.tab_ids, [7]);
+  assert.equal(broker.calls[0].params.title, result.title);
+});
+
+test('browser_tabs_group includes existing tabs only with agent_only:false', async () => {
+  const broker = fakeBroker();
+  broker.agentTabIds.add(7);
+  const tools = createBrowserTools(broker);
+  const result = await tools.get('browser_tabs_group').handler({ tab_ids: [7, 8], agent_only: false });
+  assert.deepEqual(result.grouped_tab_ids, [7, 8]);
+  assert.deepEqual(result.skipped_tab_ids, []);
+  assert.equal(result.title, '🤖 Hermes');
+  assert.equal(result.color, 'blue');
+  assert.equal(result.collapsed, true);
+});
+
+test('browser_tabs_group rejects an empty agent-only selection', async () => {
+  const tools = createBrowserTools(fakeBroker());
+  await assert.rejects(tools.get('browser_tabs_group').handler({ tab_ids: [8], task: 'portfolio-next' }), /No Hermes-created tabs/i);
 });
 
 test('network and batch tools forward bounded structured actions', async () => {

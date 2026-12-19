@@ -25,6 +25,7 @@ export class BridgeBroker extends EventEmitter {
     super();
     this.defaultTimeoutMs = defaultTimeoutMs;
     this.heartbeatTimeoutMs = heartbeatTimeoutMs;
+    this.agentTabIds = new Set();
   }
 
   connect(socket) {

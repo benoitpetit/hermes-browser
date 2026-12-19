@@ -1337,7 +1337,7 @@ async function main() {
   assert.equal(recurringDeleted.deleted, true);
   console.log('PASS workflow scheduler ran a one-shot job and cancelled/deleted jobs');
 
-  const savedGroupCreated = await callTool('browser_tabs_group', { tab_ids: [workflowTabId], title: 'e2e-saved-group', color: 'blue' });
+  const savedGroupCreated = await callTool('browser_tabs_group', { tab_ids: [workflowTabId], title: 'e2e-saved-group', color: 'blue', agent_only: false });
   const savedGroup = await callTool('browser_tab_groups', { action: 'save', group_id: savedGroupCreated.group_id });
   assert.ok(savedGroup.saved_id, 'browser_tab_groups save returned no saved_id.');
   assert.equal(savedGroup.tabs_count, 1);
@@ -1405,6 +1405,7 @@ async function main() {
   const grouped = await callTool('browser_tabs_group', {
     tab_ids: tabsBeforeGroup.slice(0, 2).map((tab) => tab.id),
     title: 'Live e2e group',
+    agent_only: false,
   });
   assert.ok(grouped?.groupId || grouped?.group_id, 'browser_tabs_group did not return a group id.');
   const groupedId = grouped.groupId ?? grouped.group_id;
@@ -1417,6 +1418,19 @@ async function main() {
   const afterUngroup = await callTool('browser_tabs', {});
   assert.equal(afterUngroup.find((tab) => tab.id === tabsBeforeGroup[0].id)?.group_id, null, 'The tab is still grouped after ungroup.');
   console.log('PASS browser_tabs_group/browser_tabs_ungroup grouped and ungrouped live tabs');
+
+  const agentGroupTab = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/page2.html`, focus: false });
+  const agentGroupTabId = agentGroupTab.id ?? agentGroupTab.tab_id;
+  assert.ok(agentGroupTabId, 'browser_tabs_open did not return a tab for the default agent group.');
+  const agentGroup = await callTool('browser_tabs_group', { tab_ids: [agentGroupTabId], task: 'portfolio-next' });
+  assert.match(String(agentGroup.title), /^💻 /, `browser_tabs_group did not auto emoji/color: ${JSON.stringify(agentGroup)}`);
+  assert.equal(agentGroup.color, 'blue');
+  assert.equal(agentGroup.collapsed, true);
+  assert.ok(agentGroup.group_id || agentGroup.groupId, 'browser_tabs_group did not return a group id for the default agent group.');
+  assert.deepEqual(agentGroup.skipped_tab_ids, []);
+  await callTool('browser_tabs_ungroup', { tab_ids: [agentGroupTabId] });
+  await callTool('browser_tabs_close', { tab_id: agentGroupTabId });
+  console.log('PASS browser_tabs_group defaults to agent tabs with emoji/color/collapsed');
 
   const organized = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/page2.html`, focus: false });
   const organizedId = organized.id ?? organized.tab_id;

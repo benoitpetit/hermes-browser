@@ -40500,6 +40500,7 @@ var BridgeBroker = class extends import_node_events.EventEmitter {
     super();
     this.defaultTimeoutMs = defaultTimeoutMs;
     this.heartbeatTimeoutMs = heartbeatTimeoutMs;
+    this.agentTabIds = /* @__PURE__ */ new Set();
   }
   connect(socket) {
     if (this.#socket && this.#socket !== socket) {
@@ -42490,6 +42491,29 @@ function createBrowserTools(broker, options = {}) {
   const recorder = createRecorder({ maxSteps: 50 });
   const rea = createReaTools({ root: import_node_path6.default.resolve(settings.extensionDir ? import_node_path6.default.join(settings.extensionDir, "..") : process.cwd()) });
   const detectExtension = (args) => settings.detectExtension?.(args) ?? detectLocalExtensionInstall({ ...args, roots: settings.roots, homeDirectory: settings.homeDirectory });
+  const TAB_GROUP_STYLES = [
+    { match: /code|dev|fix|build|test|deploy|portfolio|agent|bot/i, emoji: "\u{1F4BB}", color: "blue" },
+    { match: /research|learn|docs|read|article|study/i, emoji: "\u{1F50D}", color: "purple" },
+    { match: /design|ui|visual|image|art/i, emoji: "\u{1F3A8}", color: "pink" },
+    { match: /shop|buy|cart|order/i, emoji: "\u{1F6D2}", color: "orange" },
+    { match: /travel|trip|flight|hotel/i, emoji: "\u2708\uFE0F", color: "cyan" },
+    { match: /finance|budget|pay|invoice/i, emoji: "\u{1F4B0}", color: "green" },
+    { match: /social|message|chat/i, emoji: "\u{1F4AC}", color: "yellow" },
+    { match: /video|movie|music|stream/i, emoji: "\u{1F3AC}", color: "red" },
+    { match: /game/i, emoji: "\u{1F3AE}", color: "purple" }
+  ];
+  function resolveTabGroupStyle({ task, title, color }) {
+    if (title) return { title: title.slice(0, 80), color: color ?? "blue" };
+    if (color) {
+      const style = TAB_GROUP_STYLES.find((entry) => entry.match.test(task ?? "")) ?? { emoji: "\u{1F916}", color: "blue" };
+      return { title: `${style.emoji} ${task ?? "Hermes task"}`.slice(0, 80), color };
+    }
+    if (task) {
+      const style = TAB_GROUP_STYLES.find((entry) => entry.match.test(task)) ?? { emoji: "\u{1F916}", color: "blue" };
+      return { title: `${style.emoji} ${task}`.slice(0, 80), color: style.color };
+    }
+    return { title: "\u{1F916} Hermes", color: "blue" };
+  }
   const tools = /* @__PURE__ */ new Map([
     ["browser_status", {
       description: "Reports bridge connectivity and tabs currently attached to the extension. Use browser_tabs to list all open tabs.",
@@ -42570,7 +42594,11 @@ function createBrowserTools(broker, options = {}) {
       description: "Opens a new tab at an HTTP(S), file, or about:blank URL, attaches it, and selects it. Set focus:false to leave it in the background.",
       annotations: browserAction,
       inputSchema: { url: external_exports.string().max(4e3).optional(), focus: external_exports.boolean().optional().default(true) },
-      handler: async ({ url: url2, focus = true } = {}) => broker.request("browser.tabs.open", { url: normalizeBrowserUrl(url2 ?? "about:blank"), focus })
+      handler: async ({ url: url2, focus = true } = {}) => {
+        const result = await broker.request("browser.tabs.open", { url: normalizeBrowserUrl(url2 ?? "about:blank"), focus });
+        broker.agentTabIds?.add(result.id ?? result.tab_id);
+        return result;
+      }
     }],
     ["browser_tabs_focus", {
       description: "Shows a tab to the user by selecting it and focusing its Chrome window.",
@@ -42600,7 +42628,11 @@ function createBrowserTools(broker, options = {}) {
       description: "Duplicates a tab and attaches the copy for control.",
       annotations: browserAction,
       inputSchema: { tab_id: external_exports.number().int().positive() },
-      handler: async ({ tab_id }) => broker.request("browser.tabs.duplicate", { tab_id })
+      handler: async ({ tab_id }) => {
+        const result = await broker.request("browser.tabs.duplicate", { tab_id });
+        if (result.new_tab_id != null) broker.agentTabIds?.add(result.new_tab_id);
+        return result;
+      }
     }],
     ["browser_tabs_move", {
       description: "Moves a tab to another window and/or index; index -1 appends to the target window.",
@@ -42619,14 +42651,26 @@ function createBrowserTools(broker, options = {}) {
       handler: async ({ tab_ids }) => broker.request("browser.tabs.close_many", { tab_ids })
     }],
     ["browser_tabs_group", {
-      description: "Groups open Chrome tabs, optionally naming and coloring the group.",
+      description: "Groups open Chrome tabs, optionally naming and coloring the group. By default only tabs created by Hermes in this session are grouped; set agent_only:false to include explicit existing tabs. Use task to auto-pick an emoji/color; the group is collapsed by default.",
       annotations: browserAction,
       inputSchema: {
         tab_ids: external_exports.array(external_exports.number().int().positive()).min(1).max(100),
-        title: external_exports.string().max(80).optional().default("Hermes task"),
-        color: external_exports.enum(["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"]).optional()
+        agent_only: external_exports.boolean().optional().default(true),
+        task: external_exports.string().max(80).optional(),
+        title: external_exports.string().max(80).optional(),
+        color: external_exports.enum(["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"]).optional(),
+        collapsed: external_exports.boolean().optional().default(true)
       },
-      handler: async ({ tab_ids, title = "Hermes task", color }) => broker.request("browser.tabs.group", { tab_ids, title, color })
+      handler: async ({ tab_ids, agent_only = true, task, title, color, collapsed = true }) => {
+        const selected = agent_only ? tab_ids.filter((id) => broker.agentTabIds?.has(id)) : tab_ids;
+        const skipped = agent_only ? tab_ids.filter((id) => !broker.agentTabIds?.has(id)) : [];
+        if (agent_only && selected.length === 0) {
+          throw new Error("No Hermes-created tabs in this session to group. Open a tab with browser_tabs_open first, or set agent_only:false to group an existing tab explicitly.");
+        }
+        const style = resolveTabGroupStyle({ task, title, color });
+        const result = await broker.request("browser.tabs.group", { tab_ids: selected, title: style.title, color: style.color, collapsed });
+        return { ...result, grouped_tab_ids: selected, skipped_tab_ids: skipped, title: style.title, color: style.color, collapsed };
+      }
     }],
     ["browser_tabs_ungroup", {
       description: "Removes tabs from their current Chrome groups.",
@@ -43966,7 +44010,7 @@ async function start() {
 `);
   }).catch(() => {
   });
-  const mcp = new McpServer({ name: "hermes-browser", version: "0.2.9" });
+  const mcp = new McpServer({ name: "hermes-browser", version: "0.2.10" });
   for (const [name, tool] of createBrowserTools(broker, {
     extensionId,
     port,

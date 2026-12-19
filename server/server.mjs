@@ -86,7 +86,7 @@ void cleanupOldTempDirs()
   })
   .catch(() => {});
 
-const mcp = new McpServer({ name: 'hermes-browser', version: '0.2.9' });
+const mcp = new McpServer({ name: 'hermes-browser', version: '0.2.10' });
 for (const [name, tool] of createBrowserTools(broker, {
   extensionId,
   port,

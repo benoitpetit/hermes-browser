@@ -1203,6 +1203,7 @@ async function handleRequest(message) {
     const groupId = await chrome.tabs.group({ tabIds });
     const groupUpdate = { title: String(params.title ?? 'Hermes task').slice(0, 80) };
     if (params.color !== undefined) groupUpdate.color = params.color;
+    if (params.collapsed !== undefined) groupUpdate.collapsed = params.collapsed !== false;
     await chrome.tabGroups.update(groupId, groupUpdate);
     return { tab_ids: tabIds, group_id: groupId };
   }

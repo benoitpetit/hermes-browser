@@ -30,7 +30,7 @@ Destructive or state-changing tools say so in their descriptions. Confirm with t
 | `browser_tabs_duplicate` | Duplicate a tab and attach the copy. |
 | `browser_tabs_move` | Move a tab to another window and/or index (`-1` appends). |
 | `browser_tabs_close_many` | Close up to 100 existing tabs. |
-| `browser_tabs_group` | Group tabs, optionally naming and coloring the group. |
+| `browser_tabs_group` | Group tabs; by default only Hermes-created tabs in this session, with auto emoji/color from `task` and a collapsed group. Use `agent_only:false` for explicit existing tabs. |
 | `browser_tabs_ungroup` | Remove tabs from their groups. |
 
 ## Reading the page

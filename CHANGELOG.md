@@ -73,6 +73,16 @@ All notable changes to this project are documented here.
 
 - Fixed `scripts/install-release.mjs` install verification: plugin-local skills such as `hermes-browser-setup` are present in the plugin but not listed by `hermes skills list`; verify the plugin skills folder instead of failing a successful install.
 
+## [0.2.10]
+
+### Added
+
+- `browser_tabs_group` now defaults to agent-only tabs (tabs created by Hermes in this session), auto emoji/color from `task`, and collapsed groups; `agent_only:false` explicitly includes existing tabs. Live E2E covers default/emoji/collapsed behavior.
+
+### Documentation
+
+- Skill/docs now document the agent-owned group workflow and the no-display/no-focus rule.
+
 ## [0.2.9]
 
 ### Fixed

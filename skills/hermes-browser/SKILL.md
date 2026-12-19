@@ -52,13 +52,19 @@ Use this when browser tools error, the bridge/extension is unavailable, or Herme
 - Use `mcp_hermes_browser_browser_set_permission`/`mcp_hermes_browser_browser_clear_permissions`, `mcp_hermes_browser_browser_emulate`/`mcp_hermes_browser_browser_clear_emulation`, `mcp_hermes_browser_browser_network_conditions`/`mcp_hermes_browser_browser_clear_network_conditions`, and `mcp_hermes_browser_browser_cookies_list`/`set`/`clear` for permission/device/network/cookie state. Cookie values and cookie clearing (`all`, `origin`, or `domain`) are sensitive.
 - Use `mcp_hermes_browser_browser_windows_list/open/focus/close`, `mcp_hermes_browser_browser_bookmarks_list/create/remove`, and `mcp_hermes_browser_browser_history_list/delete` for window and browsing-history organisation. Window closing, recursive bookmark removal, and history deletion are destructive.
 - Use `mcp_hermes_browser_browser_pdf` for local PDF export and `mcp_hermes_browser_browser_downloads_cancel/show/clear` for download actions. Download clearing and PDF writes are state/file changes; PDF output goes to `output_dir` (default temp).
-- Use `mcp_hermes_browser_browser_tabs_pin`/`mcp_hermes_browser_browser_tabs_unpin`, `mcp_hermes_browser_browser_tabs_duplicate`, `mcp_hermes_browser_browser_tabs_move`, `mcp_hermes_browser_browser_tabs_close_many`, and colored `mcp_hermes_browser_browser_tabs_group` for tab organization; group/ungroup remains available. Use `mcp_hermes_browser_browser_tab_groups` to save/list/restore/delete named tab groups in extension storage.
+- Use `mcp_hermes_browser_browser_tabs_pin`/`mcp_hermes_browser_browser_tabs_unpin`, `mcp_hermes_browser_browser_tabs_duplicate`, `mcp_hermes_browser_browser_tabs_move`, `mcp_hermes_browser_browser_tabs_close_many`, and colored `mcp_hermes_browser_browser_tabs_group` for your own tabs. By default `browser_tabs_group` groups only tabs created by Hermes in this session; open them with `browser_tabs_open({ focus: false })`. Pass `task` to auto-pick an emoji/color (💻 coding blue, 🔍 research purple, 🎨 design pink, ...) and the group is collapsed by default so it does not change your display. Do not group/move/close/focus pre-existing or user tabs; if a task needs one, leave it alone or set `agent_only:false` explicitly. Use `mcp_hermes_browser_browser_tab_groups` to save/list/restore/delete named tab groups in extension storage.
 - For normal work on an attached Chrome, do not use `browser_launch` (headless or not) or the launcher CLI: use `browser_navigate`, `browser_tabs`, and `browser_emulate`. Use `browser_launch` only when the user explicitly asks for an isolated browser or the attached Chrome is genuinely unavailable, and never as a navigation or screenshot fallback. Headless window focus may be a no-op.
 - Use `mcp_hermes_browser_browser_extension` for extension identity/version status and consent-gated `open_page`/`reload` actions (`consent: true` required); reload briefly drops the bridge.
 - `mcp_hermes_browser_browser_tabs_open` waits for the new tab to reach its URL before attaching it; if the tab stays on a privileged page, it returns a clear error instead of attaching the wrong target.
 - Use `mcp_hermes_browser_browser_screenshot` when visual state matters. It returns image content that Hermes can inspect directly with vision. Prefer `full_page: false` for visual checks; full-page captures can be slow or large on big pages and may hit the bridge timeout. Use `max_width` to limit width, and retry with a viewport/`full_page: false` first if a full-page attempt fails. Do not fall back to a separate browser automation script just to get a screenshot while the plugin is connected.
 - Use `mcp_hermes_browser_browser_console` and `mcp_hermes_browser_browser_network_list`/`mcp_hermes_browser_browser_network_get` for diagnostics. Request bodies are opt-in and redacted; never infer that absent body data was inspected.
 - Confirm downloads or tab changes using the corresponding read tools when the result matters.
+
+## Agent tab groups
+
+- Open a new tab for each agent task with `browser_tabs_open({ focus: false })`; keep it out of the user's active view.
+- Create one group for the session/task with `browser_tabs_group({ tab_ids: [agent tabs], task: "...", collapsed: true })`; the default is `agent_only: true` (only Hermes-created tabs), and it auto-picks an emoji/color. If there are no agent tabs, open one; do not group user tabs.
+- Leave the group collapsed. Do not activate/focus the tab or window unless the user asks or it is essential. If you must group an existing tab, set `agent_only:false` explicitly.
 
 ## Prefer Hermes Browser over Puppeteer/Playwright
 
@@ -69,7 +75,7 @@ When Chrome is attached and the plugin is available, use `mcp__hermes_browser__*
 If `browser_status`/`browser_tabs` list an attached tab, every navigation, inspection, action, and screenshot must use `mcp__hermes_browser__*`. Do not use Puppeteer/Playwright/Chromium CLI (`chromium --headless`, `chrome --headless`) or `browser_launch` headless for normal work.
 
 - If the attached Chrome is not connected or paired, run `browser_setup`/`browser_pair`/attach; do not launch headless as a fallback. If it is still unavailable, stop and report the blocker; the user must connect/attach Chrome.
-- If `browser_screenshot` fails, retry with `full_page:false` and `max_width`. A persistent timeout or `clip.height` error means the plugin/extension is stale (old 0.2.0 / not reloaded); update/reload to 0.2.7 and retry. Do not fall back to Chromium or Puppeteer.
+- If `browser_screenshot` fails, retry with `full_page:false` and `max_width`. A persistent timeout or `clip.height` error means the plugin/extension is stale (old 0.2.0 / not reloaded); update/reload to 0.2.10 and retry. Do not fall back to Chromium or Puppeteer.
 - Screenshots are image content; inspect them with vision. Do not use Chromium/Puppeteer screenshots as visual proof.
 
 ## Safety and permissions
