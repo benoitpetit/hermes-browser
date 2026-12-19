@@ -31,7 +31,7 @@ Find the plugin directory with `hermes plugins show hermes-browser` or:
 ```bash
 find ~/.hermes/plugins -maxdepth 3 -name setup-bridge.mjs
 ```
-The script self-locates its plugin root and `extension/` directory, so it works from any current directory. A Hermes plugin install does not provide npm scripts such as `npm run setup`; in Hermes use `browser_setup` (read-only, never returns the token), `browser_pair` (approval-gated, returns the token), and `browser_rotate_token` (destructive, no token, restart/re-pair). For non-interactive checks, run the script by path with `--check`, `--json`, or `--help`.
+The script self-locates its plugin root and `extension/` directory, so it works from any current directory. A Hermes plugin install does not provide npm scripts such as `npm run setup`; in Hermes use `browser_setup` (read-only, never returns the token), `browser_pair` (returns the token; treat it as a one-time secret), and `browser_rotate_token` (destructive, no token, restart/re-pair). For non-interactive checks, run the script by path with `--check`, `--json`, or `--help`.
 
 After an update:
 ```bash

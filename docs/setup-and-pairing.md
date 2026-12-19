@@ -3,7 +3,7 @@
 Setup checks the local bridge, generates or reuses the pairing token, and scans standard Chrome/Chromium profiles for the pinned Hermes Browser extension. The non-interactive command never shares a token unless `--show-token` is passed; the interactive wizard copies the token to the clipboard and waits for the extension to connect.
 
 There are two runtimes for the same setup logic:
-- **In Hermes:** `browser_setup` (read-only), `browser_pair` (approval-gated, returns the token), and `browser_rotate_token` (destructive, does not return it).
+- **In Hermes:** `browser_setup` (read-only), `browser_pair` (returns the token; treat it as a one-time secret; the approval layer may prompt for the secret), and `browser_rotate_token` (destructive, does not return it).
 - **In a shell:** `scripts/setup-bridge.mjs` directly, `hermes-browser-setup` (or `node scripts/setup-launch.mjs`) for the interactive wizard, or `npm run setup` in a source checkout. A Hermes plugin install does not install npm scripts.
 
 ## Interactive setup
@@ -44,7 +44,7 @@ Find the plugin with `hermes plugins show hermes-browser` or `find ~/.hermes/plu
 ## In Hermes
 Ask Hermes to set up Hermes Browser:
 1. `browser_setup` — read-only; checks bridge, extension registration, token configuration, and returns next steps plus the token path. It never returns the token.
-2. If the token is missing or the extension is not connected, `browser_pair` and ask the user to paste the token into **Extension options → Details → Extension options → Save pairing**. It is approval-gated and returns a secret.
+2. If the token is missing or the extension is not connected, `browser_pair` and ask the user to paste the token into **Extension options → Details → Extension options → Save pairing**. It returns a secret; treat it as a one-time pairing secret (the approval layer may prompt for the secret).
 3. If the token is invalid/malformed or the store is not private, `browser_rotate_token`, tell the user to restart Hermes/MCP, then `browser_pair` and re-pair.
 4. Verify with `browser_setup`/`browser_status` and `browser_tabs`.
 

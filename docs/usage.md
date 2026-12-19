@@ -8,7 +8,7 @@ This page covers everyday browser control. The complete 86-tool reference is [MC
 - `HERMES_BROWSER_PORT`, `HERMES_BROWSER_EXTENSION_ID`, `HERMES_BROWSER_TOKEN`, `HERMES_BROWSER_TOKEN_FILE`, and `REA_CLI` are documented in the main [README configuration table](../README.md#configuration).
 
 ## Default runtime and approval
-This setup enables `hermes-browser` in the CLI platform toolsets (`platform_toolsets.cli`), so a default Hermes session exposes `mcp__hermes_browser__*` without needing `-t hermes-browser`. Verify with `hermes tools list` and a default chat. The plugin is untrusted; approve write-capable tool calls once in an interactive session. `--yolo` bypasses approvals for the whole run and is only for controlled tests; do not make it the default. The bridge starts with the MCP server and stops with the session; it is not a persistent daemon.
+This setup enables `hermes-browser` in the CLI platform toolsets (`platform_toolsets.cli`), so a default Hermes session exposes `mcp__hermes_browser__*` without needing `-t hermes-browser`. Verify with `hermes tools list` and a default chat. The plugin is trusted (0.2.8), so browser tools should not require per-call approval; terminal/shell approvals remain. The bridge is owned by the Hermes host gateway and runs in background on 127.0.0.1:8766; it persists across chat sessions. Do not start a second standalone/bridge on 8766. If the bridge/extension is unavailable, check `browser_status`/`browser_tabs`, then the gateway/extension pairing; do not launch a competing bridge or fall back to Chromium/Puppeteer.
 
 ## Choose and control a tab
 1. Ask the agent to call `browser_status` (bridge/attached tabs) and `browser_tabs` (all controllable tabs).

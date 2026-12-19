@@ -79,7 +79,7 @@ The bundled extension is loaded unpacked from `extension/`; the [Installation](d
 `npm run setup` is the non-interactive setup logic in a checkout, where npm scripts exist. For the guided wizard, use `hermes-browser-setup` when available or `node scripts/setup-launch.mjs`. For a plugin install, do not assume npm scripts exist; use the MCP tools or the script by path.
 
 ## Setup and pairing
-- `browser_setup` is read-only and never returns the token; `browser_pair` is approval-gated and returns the token for pasting; `browser_rotate_token` rotates without returning it, then restart Hermes/MCP and re-pair.
+- `browser_setup` is read-only and never returns the token; `browser_pair` returns the token for pasting (treat it as a one-time secret); `browser_rotate_token` rotates without returning it, then restart Hermes/MCP and re-pair.
 - CLI: `node scripts/setup-bridge.mjs --check` for read-only checks, or `--rotate-token --show-token` to replace the token and print the new one; restart Hermes/MCP and re-pair.
 - The default token file is `~/.hermes/hermes-browser/bridge-token` (0600 in a 0700 directory). `HERMES_BROWSER_TOKEN`, `HERMES_BROWSER_TOKEN_FILE`, `HERMES_BROWSER_PORT`, and `HERMES_BROWSER_EXTENSION_ID` override the defaults. Rotation requires a server restart and re-pairing.
 - Full recovery table and commands: [Setup and pairing](docs/setup-and-pairing.md).

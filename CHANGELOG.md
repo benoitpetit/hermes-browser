@@ -73,6 +73,13 @@ All notable changes to this project are documented here.
 
 - Fixed `scripts/install-release.mjs` install verification: plugin-local skills such as `hermes-browser-setup` are present in the plugin but not listed by `hermes skills list`; verify the plugin skills folder instead of failing a successful install.
 
+## [0.2.8]
+
+### Changed
+
+- Plugin server trust changed from `untrusted` to `trusted` so browser tools do not require per-call approval; terminal/shell approvals remain.
+- Documented the gateway-owned background bridge on `127.0.0.1:8766`, the do-not-start-a-second-bridge rule, and the bridge/extension/approval recovery flow in the skills and docs.
+
 ## [0.2.7]
 
 ### Fixed

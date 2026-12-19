@@ -9,7 +9,7 @@ Use this workflow when installing, pairing, or verifying the local Chrome extens
 
 ## Default runtime and approval
 
-This setup enables `hermes-browser` in the CLI platform toolsets (`platform_toolsets.cli`), so a default Hermes session exposes `mcp__hermes_browser__*` without needing `-t hermes-browser`. Verify with `hermes tools list` and a default chat. The plugin is untrusted; approve write-capable tool calls once in an interactive session. `--yolo` bypasses approvals for the whole run and is only for controlled tests; do not make it the default. The bridge starts with the MCP server and stops with the session; it is not a persistent daemon.
+This setup enables `hermes-browser` in the CLI platform toolsets (`platform_toolsets.cli`), so a default Hermes session exposes `mcp__hermes_browser__*` without needing `-t hermes-browser`. Verify with `hermes tools list` and a default chat. The plugin is trusted (0.2.8), so browser tools should not require per-call approval; terminal/shell approvals remain. The bridge is owned by the Hermes host gateway and runs in background; do not start a second standalone/bridge on 8766. If the bridge/extension is unavailable, check `browser_status`/`browser_tabs`, then the gateway/extension pairing; do not launch a competing bridge or fall back to Chromium/Puppeteer. See the `hermes-browser` skill's "Bridge unavailable and approvals" flow.
 
 Before a live check, ensure no orphaned `standalone.cjs` is holding 8766 or 8776; the isolated live suite uses 8776 and a stale 8766 can confuse port/pairing checks. Check `ss -ltnp | grep -E ':8766|:8776'` and stop only the known hermes-browser process.
 
@@ -18,7 +18,7 @@ Before a live check, ensure no orphaned `standalone.cjs` is holding 8766 or 8776
 A Hermes plugin installation does not provide npm scripts such as `npm run setup`. Use the MCP tools:
 
 1. `mcp_hermes_browser_browser_setup` — read-only. Checks the bridge, extension registration, token configuration, and returns next steps plus the token path/recovery guidance. It never returns the token.
-2. If a token is missing or the extension is not connected, call `mcp_hermes_browser_browser_pair` — it creates/returns the local token so the user can paste it into **Extension options → Details → Extension options → Save pairing**. It is approval-gated and returns a secret; treat it as a one-time pairing secret.
+2. If a token is missing or the extension is not connected, call `mcp_hermes_browser_browser_pair` — it creates/returns the local token so the user can paste it into **Extension options → Details → Extension options → Save pairing**. It returns a secret; treat it as a one-time pairing secret. If the approval layer prompts, approve it; do not disable approvals globally.
 3. If the token is invalid/malformed or the token store is not private, call `mcp_hermes_browser_browser_rotate_token` — destructive; it rotates the token without returning it. Tell the user to restart Hermes/MCP, then call `mcp_hermes_browser_browser_pair` and re-pair.
 4. Verify with `mcp_hermes_browser_browser_setup`/`mcp_hermes_browser_browser_status` and `mcp_hermes_browser_browser_tabs`.
 
