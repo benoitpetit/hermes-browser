@@ -73,6 +73,12 @@ All notable changes to this project are documented here.
 
 - Fixed `scripts/install-release.mjs` install verification: plugin-local skills such as `hermes-browser-setup` are present in the plugin but not listed by `hermes skills list`; verify the plugin skills folder instead of failing a successful install.
 
+## [0.2.9]
+
+### Fixed
+
+- Changed the Hermes plugin trust value to `full`, the value accepted by Hermes' plugin schema (`untrusted` or `full`), so 0.2.9 installs; 0.2.8 used the invalid `trusted` value.
+
 ## [0.2.8]
 
 ### Changed

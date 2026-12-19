@@ -29,7 +29,7 @@ test('Hermes portable plugin launches the bundled MCP server with no account cre
   const mcp = await readJson('mcp.json');
   assert.equal(plugin.name, 'hermes-browser');
   assert.equal(plugin.version, pkg.version);
-  assert.equal(plugin.extensions['com.nousresearch.hermes'].servers['hermes-browser'].trust, 'trusted');
+  assert.equal(plugin.extensions['com.nousresearch.hermes'].servers['hermes-browser'].trust, 'full');
   const server = mcp.mcpServers['hermes-browser'];
   assert.equal(server.type, 'stdio');
   assert.equal(server.command, 'node');
