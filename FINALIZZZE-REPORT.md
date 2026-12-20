@@ -207,7 +207,7 @@ Docs gate (timed out, no answer; safest non-interactive defaults applied and rec
 - [ ] final A-Z re-audit recorded in the report (phase 6)
 - [x] no secrets in tracked files (tree 0, history 0)
 - [x] .gitignore covers the stack
-- [ ] nothing tracked that should be ignored -> 3 `.finalizzze/` evidence files pending untrack confirmation (To decide)
+- [x] nothing tracked that should be ignored (3 `.finalizzze/` evidence files untracked in `8b235f8`)
 - [x] README claims verified against source, LICENSE present (MIT), no design/plan/spec doc at the root (internal docs quarantined; report disposition decided at the report gate)
 - [x] branch name and commit messages readable
 - [x] remote configured; the push stays the user's decision (never executed)
@@ -230,9 +230,9 @@ Verdict: READY (core verdict `READY`; checks green, Baseline repaired with user 
 - [x] P1 Leftover `.tmp-capability-check/` + cleanup in `scripts/capability-check.mjs` (clean + code) - `7be61a7`, stale dir quarantined.
 - [x] P1 Stale docs: "48-check" in `CONTRIBUTING.md`; script map and env notes refreshed (docs) - `71741d4`.
 - [x] P1 CI alignment: workflow now runs `npm run verify` + `npm run validate:manifest` (git) - `9688b54`.
-- [ ] P2 Duplicate `redactUrl` helpers (`extension/helpers.mjs` vs `src/bridge-core.mjs`) - To decide (behaviour differs; not merged).
+- [x] P2 Duplicate `redactUrl` helpers (`extension/helpers.mjs` vs `src/bridge-core.mjs`) - resolved in `2af69a0` (shared helper re-exported; hash redaction + non-string cases tested).
 - [x] P2 CHANGELOG `[0.2.0]` ordering (docs) - `04f6caa`.
-- [ ] P2 `FINALIZZZE-REPORT.md` disposition - gate timed out, kept (non-interactive default); can be moved/deleted later.
+- [x] P2 `FINALIZZZE-REPORT.md` disposition - decided: kept at the repo root (see Decisions).
 
 ### Skipped
 - None of the phases were skipped.
@@ -284,16 +284,16 @@ Quarantine dir: `.finalizzze/quarantine/2026-12-20T03-23-20-4b23/` (3 entries ve
 - README claims checked: 106 tool entries (`check-tool-docs` PASS), 22 env keys (0 undocumented), 27 scripts (0 undocumented), 27 script path refs (all exist), 63 relative links (all exist), version 0.2.11 and MIT license consistent.
 - secrets: none - tree 0 findings (136 files scanned), history 0 findings (`secret-scan --history`; gitleaks/trufflehog unavailable).
 - quarantine: 3 entries verified (`quarantine verify` -> 0 issue), all dispositioned `kept`.
-- git status: clean on `finalizzze/2026-12-20` (tracked-but-ignored `.finalizzze/` evidence files listed under To decide); `dist/`, `node_modules/` ignored.
+- git status: clean on `finalizzze/2026-12-20`; `dist/`, `node_modules/`, `.finalizzze/` ignored (the 3 evidence files were untracked in the Decisions step).
 - report disposition: kept at the repo root (gate timed out; default).
-- commits: 15 since `960541e` (WIP `2c8d363` .. final report commit).
+- commits: 19 since `960541e` (WIP `2c8d363` .. decisions commit; see Decisions below).
 
 ### Pre-push checklist
 - [x] checks green (247/247; check, manifest, live E2E; Baseline repaired)
 - [x] final A-Z re-audit recorded
 - [x] no secrets in tracked files (tree + history 0)
 - [x] `.gitignore` covers the stack
-- [ ] nothing tracked that should be ignored -> 3 `.finalizzze/` evidence files, untrack pending confirmation (To decide)
+- [x] nothing tracked that should be ignored (3 `.finalizzze/` evidence files untracked in `8b235f8`)
 - [x] README claims verified, LICENSE MIT present, no design/plan doc at the root
 - [x] branch name and commit messages readable
 - [x] remote configured (`origin`), push NOT executed (user decision)
@@ -306,3 +306,15 @@ Quarantine dir: `.finalizzze/quarantine/2026-12-20T03-23-20-4b23/` (3 entries ve
 - secrets: tree 0 finding(s), history 0 finding(s)
 - quarantine: 1 run(s), 3 entries
 - repo: finalizzze/2026-12-20 @ 6921fbb
+
+## Decisions (2026-12-20, user: "finalise et tranche pour le reste a decider")
+
+All remaining "To decide" items were resolved and committed on the branch:
+- Untracked the 3 tracked-but-ignored evidence files (`8b235f8`): `.finalizzze/checks-baseline.json`, `.finalizzze/checks-config.json`, `.finalizzze/secrets.json`; the files stay on disk (ignored). `git ls-files -ci --exclude-standard` is now empty.
+- `CODE_OF_CONDUCT.md` added (Contributor Covenant 2.1, enforcement through GitHub private reporting/owner; `00f0d24`) and linked from `CONTRIBUTING.md`.
+- Duplicate `redactUrl` resolved (`2af69a0`): `src/bridge-core.mjs` now re-exports the shared `extension/helpers.mjs` implementation (hash-fragment redaction and non-string coercion covered by new assertions in `tests/bridge-core.test.mjs`); `server/standalone.cjs` rebuilt.
+- Quarantine disposition: kept (3 entries verified, hashes OK, in `.finalizzze/quarantine/2026-12-20T03-23-20-4b23/`).
+- Report disposition: kept at the repo root (`FINALIZZZE-REPORT.md`).
+- README kept as verified; license kept MIT.
+
+Verification after the decisions: `npm test` PASS 247/247, `npm run check` PASS, `npm run validate:manifest` PASS, `npm run test:live:headless` PASS; Baseline compare `fixed`; core verdict `READY`. Git status clean; 19 commits since `960541e`. The user authorized the merge to `main`, the push and the `v0.2.11` release: merge, push, tag `v0.2.11`, GitHub Release workflow.
