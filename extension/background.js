@@ -1783,6 +1783,7 @@ async function handleRequest(message) {
         });
       }
       const emulated = { ...metrics, touch: Boolean(params.touch) };
+      const warnings = [];
       if (params.user_agent != null || params.accept_language != null || params.platform != null) {
         await chrome.debugger.sendCommand({ tabId }, 'Emulation.setUserAgentOverride', {
           userAgent: params.user_agent ?? '',
@@ -1794,8 +1795,15 @@ async function handleRequest(message) {
         emulated.platform = params.platform ?? null;
       }
       if (params.locale != null) {
-        await chrome.debugger.sendCommand({ tabId }, 'Emulation.setLocaleOverride', { locale: params.locale });
-        emulated.locale = params.locale;
+        try {
+          await chrome.debugger.sendCommand({ tabId }, 'Emulation.setLocaleOverride', { locale: params.locale });
+          emulated.locale = params.locale;
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          if (!/trusted clients/i.test(message)) throw error;
+          warnings.push(`Locale override is not available to this Chrome build (${message}); navigator.language follows accept_language when provided.`);
+          if (params.accept_language != null) emulated.locale = params.locale;
+        }
       }
       if (params.timezone != null) {
         await chrome.debugger.sendCommand({ tabId }, 'Emulation.setTimezoneOverride', { timezoneId: params.timezone });
@@ -1819,10 +1827,15 @@ async function handleRequest(message) {
         const override = {};
         if (idle.active != null) override.isUserActive = idle.active;
         if (idle.screen_unlocked != null) override.isScreenUnlocked = idle.screen_unlocked;
-        await chrome.debugger.sendCommand({ tabId }, 'Emulation.setIdleOverride', override);
+        try {
+          await chrome.debugger.sendCommand({ tabId }, 'Emulation.setIdleOverride', override);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          if (!/trusted clients/i.test(message)) throw error;
+          warnings.push(`Idle override is not available to this Chrome build (${message}); requested values were not applied.`);
+        }
         emulated.idle = { active: idle.active ?? null, screen_unlocked: idle.screen_unlocked ?? null };
       }
-      const warnings = [];
       if (params.features) {
         const requested = ['webrtc', 'webgpu', 'webxr'].filter((key) => params.features[key] === true);
         if (requested.length > 0) {
@@ -1848,12 +1861,22 @@ async function handleRequest(message) {
       cleared_items.push('touch');
       await chrome.debugger.sendCommand({ tabId }, 'Emulation.setScriptExecutionDisabled', { value: false });
       cleared_items.push('script_execution');
-      await chrome.debugger.sendCommand({ tabId }, 'Emulation.clearIdleOverride');
-      cleared_items.push('idle');
+      try {
+        await chrome.debugger.sendCommand({ tabId }, 'Emulation.clearIdleOverride');
+        cleared_items.push('idle');
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (!/trusted clients/i.test(message)) throw error;
+      }
       await chrome.debugger.sendCommand({ tabId }, 'Emulation.clearGeolocationOverride');
       cleared_items.push('geolocation');
-      await chrome.debugger.sendCommand({ tabId }, 'Emulation.setLocaleOverride', { locale: '' });
-      cleared_items.push('locale');
+      try {
+        await chrome.debugger.sendCommand({ tabId }, 'Emulation.setLocaleOverride', { locale: '' });
+        cleared_items.push('locale');
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (!/trusted clients/i.test(message)) throw error;
+      }
       await chrome.debugger.sendCommand({ tabId }, 'Emulation.setTimezoneOverride', { timezoneId: '' });
       cleared_items.push('timezone');
       await chrome.debugger.sendCommand({ tabId }, 'Emulation.setUserAgentOverride', { userAgent: '', acceptLanguage: '', platform: '' });
