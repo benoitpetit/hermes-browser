@@ -1597,7 +1597,7 @@ async function main() {
   assert.ok(visualNew.dimensions.width > 0 && visualNew.dimensions.height > 0);
   assert.equal((await stat(visualBaseline)).mode & 0o777, 0o600);
   const visualSame = await callTool('browser_visual_diff', { tab_id: workflowTabId, baseline_path: visualBaseline, full_page: false, tolerance: 0.5 });
-  assert.equal(visualSame.status, 'identical');
+  assert.equal(visualSame.status, 'identical', `visual diff status: ${JSON.stringify(visualSame)}`);
   assert.equal(visualSame.severity, 'none');
   assert.equal(visualSame.changed_pixels, 0);
   await callTool('browser_evaluate', { tab_id: workflowTabId, script: "document.querySelector('h1') && (document.querySelector('h1').style.color = 'rgb(255,0,0)')" });

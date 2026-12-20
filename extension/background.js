@@ -1032,7 +1032,15 @@ async function captureScreenshot(tabId, params = {}) {
       const activeTabs = await chrome.tabs.query({ windowId: tab.windowId, active: true }).catch(() => []);
       restoreTabId = activeTabs[0]?.id ?? null;
       await chrome.tabs.update(tabId, { active: true });
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      // Wait until the newly active tab has settled at the window viewport size;
+      // capturing mid-resize yields a baseline with the wrong dimensions.
+      let previousSize = '';
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        const size = await evaluate(tabId, '`${innerWidth}x${innerHeight}`').catch(() => '');
+        if (size && size === previousSize) break;
+        previousSize = size;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
     }
     if (params.full_page === true || maxWidth !== null && !params.ref) {
       const metrics = await chrome.debugger.sendCommand({ tabId }, 'Page.getLayoutMetrics');
