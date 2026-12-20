@@ -97,6 +97,7 @@ Latest release: [GitHub Releases](https://github.com/benoitpetit/hermes-browser/
 | `HERMES_BROWSER_TOKEN_FILE` | `~/.hermes/hermes-browser/bridge-token` | Private token file used when `HERMES_BROWSER_TOKEN` is unset. |
 | `CHROME_PATH` | auto-detected | Chrome/Chromium executable used by `browser_launch`, the launcher CLI, real-site capture, and live tests. |
 | `HERMES_BROWSER_REMOTE_DEBUG_URL` | `http://127.0.0.1:9222` | Browser-level CDP endpoint for permissions, emulation, cookies, tracing, and related tools. |
+| `HERMES_BROWSER_SESSION_ID` | `hermes-browser` | Session identifier recorded in audit log entries. |
 | `REA_CLI` | `npx -y rea-agents@6.7.0` | Overrides the REA CLI command for `browser_rea run` and the capture-REA scripts. |
 
 The extension Options page stores the pairing token, **Local bridge port** (default 8766), and the sensitive-field opt-in in Chrome extension storage for that profile. Never commit or share the token.

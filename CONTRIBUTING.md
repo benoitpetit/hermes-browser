@@ -20,7 +20,7 @@ npm run test:live:headless
 - `npm run check` runs syntax checks for every source/script/extension file plus the bundle, capability, and version-sync checks.
 - `npm run check:versions` verifies `package.json`, `plugin.json`, and `extension/manifest.json` share a semantic version.
 - `npm run check:full` runs the complete verification including MCP discovery on an isolated port, a temporary headless Chrome when needed, and a default Hermes agent check against the host gateway on port 8766. It never kills 8766; the host gateway must be running.
-- `npm run test:live:headless` runs the 48-check live E2E suite against an isolated bridge (prefers port 8776 and falls back to a free loopback port).
+- `npm run test:live:headless` runs the full live E2E suite against an isolated bridge (prefers port 8776 and falls back to a free loopback port).
 - After changing `src/` or `server/`, run `npm run build` (or `npm test`, which builds first) and commit the updated `server/standalone.cjs`.
 - Run `hermes plugins validate . --json` when changing plugin metadata, skills, or extension/options text.
 
@@ -38,6 +38,7 @@ The distribution channel is Git/GitHub Releases; `package.json` is `private`, so
 - `HERMES_LIVE_E2E_PORT`: preferred isolated port for the live suite (default `8776`).
 - `HERMES_LIVE_KEEP=1`: keep the temporary live-E2E directory for debugging.
 - `HERMES_HOME`: `check:full` uses a temporary isolated Hermes home for MCP discovery; do not point it at a live profile for tests.
+- Internal/CI-only variables are not user configuration: `CHROME_CANDIDATES` (`scripts/ci-chrome.mjs`), `GITHUB_REPOSITORY`/`GITHUB_SERVER_URL` (provided by GitHub Actions to `scripts/build-release.mjs`), and `LOCALAPPDATA`/`PROGRAMFILES` (Windows Chrome path detection in `scripts/chrome-launch.mjs`).
 
 ## Repository script map
 - `scripts/setup-launch.mjs` / `hermes-browser-setup`: interactive guided setup wizard.
@@ -46,9 +47,11 @@ The distribution channel is Git/GitHub Releases; `package.json` is `private`, so
 - `scripts/launch-chrome.mjs` (`npm run launch:chrome`) and `scripts/chrome-launch.mjs`: Chrome launcher/helper with extension loading, debugging port readiness, optional pairing, and temporary-profile cleanup.
 - `scripts/ci-chrome.mjs`: CI helper that probes Chrome/Chromium builds for DevTools readiness and extension loading, then prints the first usable path. The Checks workflow sets `CHROME_EXTRA_ARGS=--disable-namespace-sandbox` and ensures the setuid sandbox helper is executable, because the runner blocks user namespaces.
 - `scripts/capture-real-site.mjs`, `scripts/capture-rea.mjs`, `scripts/capture-rea-run.mjs`, `scripts/capture-rea-report.mjs`: real-site capture and REA handoff scripts.
-- `scripts/live-e2e.mjs` (`npm run test:live` / `test:live:headless`): live 48-check browser E2E suite.
+- `scripts/live-e2e.mjs` (`npm run test:live` / `test:live:headless`): full live browser E2E suite.
 - `scripts/full-checkup.mjs` / `scripts/full-checkup-lib.mjs` (`npm run check:full`): complete repository/setup/live/agent verification.
 - `scripts/capability-check.mjs`, `scripts/check-standalone-bundle.mjs`, `scripts/validate-manifest.mjs`: capability, bundle, and manifest gates.
+- `scripts/expected-tools.mjs`, `scripts/check-tool-coverage.mjs`, `scripts/check-tool-docs.mjs`, `scripts/export-schemas.mjs`: canonical tool registry, live-coverage and docs drift gates, and the JSON Schema export (`docs/schemas/tools.schema.json`, `npm run export:schemas` / `check:schemas`).
+- `scripts/verify.mjs` (`npm run verify`): aggregated gate (check + tests/gates + live E2E headless). `scripts/clean.mjs` (`npm run clean`): removes the git-ignored build/test artifacts (`dist/`, `hermes-browser-extension/`, `coverage/`).
 - `scripts/check-version.mjs`, `scripts/release.mjs`, `scripts/build-release.mjs`, `scripts/release-notes.mjs`, `scripts/install-release.mjs`: version sync, release prep/build/notes, and release installer.
 
 ## Conventions
