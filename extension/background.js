@@ -1806,17 +1806,29 @@ async function handleRequest(message) {
         }
       }
       if (params.timezone != null) {
-        await chrome.debugger.sendCommand({ tabId }, 'Emulation.setTimezoneOverride', { timezoneId: params.timezone });
-        emulated.timezone = params.timezone;
+        try {
+          await chrome.debugger.sendCommand({ tabId }, 'Emulation.setTimezoneOverride', { timezoneId: params.timezone });
+          emulated.timezone = params.timezone;
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          if (!/trusted clients/i.test(message)) throw error;
+          warnings.push(`Timezone override is not available to this Chrome build (${message}); the system timezone applies.`);
+        }
       }
       if (params.geolocation != null) {
         const geolocation = params.geolocation;
-        await chrome.debugger.sendCommand({ tabId }, 'Emulation.setGeolocationOverride', {
-          latitude: geolocation.latitude,
-          longitude: geolocation.longitude,
-          accuracy: geolocation.accuracy ?? 0,
-        });
-        emulated.geolocation = { latitude: geolocation.latitude, longitude: geolocation.longitude, accuracy: geolocation.accuracy ?? 0 };
+        try {
+          await chrome.debugger.sendCommand({ tabId }, 'Emulation.setGeolocationOverride', {
+            latitude: geolocation.latitude,
+            longitude: geolocation.longitude,
+            accuracy: geolocation.accuracy ?? 0,
+          });
+          emulated.geolocation = { latitude: geolocation.latitude, longitude: geolocation.longitude, accuracy: geolocation.accuracy ?? 0 };
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          if (!/trusted clients/i.test(message)) throw error;
+          warnings.push(`Geolocation override is not available to this Chrome build (${message}); requested values were not applied.`);
+        }
       }
       if (params.script_execution != null) {
         await chrome.debugger.sendCommand({ tabId }, 'Emulation.setScriptExecutionDisabled', { value: !params.script_execution });
@@ -1868,8 +1880,13 @@ async function handleRequest(message) {
         const message = error instanceof Error ? error.message : String(error);
         if (!/trusted clients/i.test(message)) throw error;
       }
-      await chrome.debugger.sendCommand({ tabId }, 'Emulation.clearGeolocationOverride');
-      cleared_items.push('geolocation');
+      try {
+        await chrome.debugger.sendCommand({ tabId }, 'Emulation.clearGeolocationOverride');
+        cleared_items.push('geolocation');
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (!/trusted clients/i.test(message)) throw error;
+      }
       try {
         await chrome.debugger.sendCommand({ tabId }, 'Emulation.setLocaleOverride', { locale: '' });
         cleared_items.push('locale');
@@ -1877,8 +1894,13 @@ async function handleRequest(message) {
         const message = error instanceof Error ? error.message : String(error);
         if (!/trusted clients/i.test(message)) throw error;
       }
-      await chrome.debugger.sendCommand({ tabId }, 'Emulation.setTimezoneOverride', { timezoneId: '' });
-      cleared_items.push('timezone');
+      try {
+        await chrome.debugger.sendCommand({ tabId }, 'Emulation.setTimezoneOverride', { timezoneId: '' });
+        cleared_items.push('timezone');
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (!/trusted clients/i.test(message)) throw error;
+      }
       await chrome.debugger.sendCommand({ tabId }, 'Emulation.setUserAgentOverride', { userAgent: '', acceptLanguage: '', platform: '' });
       cleared_items.push('user_agent');
       return { tab_id: tabId, cleared: true, cleared_items };
