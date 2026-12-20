@@ -23,13 +23,13 @@ Use this when browser tools error, the bridge/extension is unavailable, or Herme
 2. If the bridge/extension is still unavailable, check `hermes gateway status`. If the gateway is healthy, restart the hermes-browser MCP server/plugin through the supported gateway/plugin path; if the gateway is down/outdated, restart it from a separate shell/SSH (the agent cannot run gateway lifecycle commands) and poll ~30 s. Then re-run setup/status/tabs.
 3. If the extension is registered but disconnected/not paired: run `browser_setup` (read-only), then `browser_pair`/reload in `chrome://extensions` if needed; check the bridge port/token; re-pair after a token rotation. If the bridge is up but no extension is connected, guide the user to enable/reload/pair the extension; do not launch headless/Puppeteer/Chromium as a workaround. Use an isolated browser only if the user explicitly asks.
 4. If Hermes asks for a browser tool approval: with the trusted plugin it should not; if it still does, approve once or check the toolset/session. Do not set `approvals.mode: off`/`--yolo` globally to silence it. If the tools are missing, add `hermes-browser` to `platform_toolsets.cli`, start with `-t hermes-browser`, or open a new session.
-5. If a screenshot/clip error persists, the plugin/extension is stale; update/reload to 0.2.8 and retry. No Chromium/Puppeteer fallback.
+5. If a screenshot/clip error persists, the plugin/extension is stale; update/reload to 0.2.11 and retry. No Chromium/Puppeteer fallback.
 
 ## Full checkup
 
-1. `npm run check:full` runs the repo tests, static checks, manifest/plugin validation, the 48-check live E2E, MCP discovery on an isolated 8786 port, then a default chat through the host bridge on 8766 and an exact-title fixture page. It never kills 8766. If the bridge has no extension connected, it launches a temporary headless Chrome paired to 8766; if an extension is already connected, it uses the active paired extension. The host gateway must be running.
-2. `hermes mcp test hermes-browser` should report 86 tools when no other Hermes bridge holds 8766; inside an active host gateway, run the isolated check through `npm run check:full` instead of spawning a competing server.
-3. `npm run test:live:headless` should pass the full 48-check live suite. The isolated suite prefers 8776 and falls back to a free loopback port if 8776 is busy; the normal bridge uses 8766. Check `ss -ltnp | grep -E ':8766|:8776'` and stop only the known hermes-browser process if it is stale.
+1. `npm run check:full` runs the repo tests, static checks, manifest/plugin validation, the live E2E, MCP discovery on an isolated 8786 port, then a default chat through the host bridge on 8766 and an exact-title fixture page. It never kills 8766. If the bridge has no extension connected, it launches a temporary headless Chrome paired to 8766; if an extension is already connected, it uses the active paired extension. The host gateway must be running.
+2. `hermes mcp test hermes-browser` should report 106 tools when no other Hermes bridge holds 8766; inside an active host gateway, run the isolated check through `npm run check:full` instead of spawning a competing server.
+3. `npm run test:live:headless` should pass the full live suite. The isolated suite prefers 8776 and falls back to a free loopback port if 8776 is busy; the normal bridge uses 8766. Check `ss -ltnp | grep -E ':8766|:8776'` and stop only the known hermes-browser process if it is stale.
 
 ## Choose and attach a target tab
 
@@ -75,7 +75,7 @@ When Chrome is attached and the plugin is available, use `mcp__hermes_browser__*
 If `browser_status`/`browser_tabs` list an attached tab, every navigation, inspection, action, and screenshot must use `mcp__hermes_browser__*`. Do not use Puppeteer/Playwright/Chromium CLI (`chromium --headless`, `chrome --headless`) or `browser_launch` headless for normal work.
 
 - If the attached Chrome is not connected or paired, run `browser_setup`/`browser_pair`/attach; do not launch headless as a fallback. If it is still unavailable, stop and report the blocker; the user must connect/attach Chrome.
-- If `browser_screenshot` fails, retry with `full_page:false` and `max_width`. A persistent timeout or `clip.height` error means the plugin/extension is stale (old 0.2.0 / not reloaded); update/reload to 0.2.10 and retry. Do not fall back to Chromium or Puppeteer.
+- If `browser_screenshot` fails, retry with `full_page:false` and `max_width`. A persistent timeout or `clip.height` error means the plugin/extension is stale (old 0.2.0 / not reloaded); update/reload to 0.2.11 and retry. Do not fall back to Chromium or Puppeteer.
 - Screenshots are image content; inspect them with vision. Do not use Chromium/Puppeteer screenshots as visual proof.
 
 ## Safety and permissions

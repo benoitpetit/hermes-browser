@@ -11,6 +11,7 @@ import {
   buildDefaultAgentPrompt,
   renderIsolatedHermesConfig,
 } from './full-checkup-lib.mjs';
+import { expectedTools } from './expected-tools.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const hermesHome = path.join(process.env.HOME ?? process.cwd(), '.hermes');
@@ -101,8 +102,8 @@ async function isolatedMcpDiscovery() {
       HERMES_HOME: directory,
     });
     const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
-    if (!/Tools discovered:\s*86/.test(output)) {
-      console.error('\nFULL CHECKUP: FAIL at MCP discovery — expected 86 tools.');
+    if (!new RegExp(`Tools discovered:\\s*${expectedTools.length}\\b`).test(output)) {
+      console.error(`\nFULL CHECKUP: FAIL at MCP discovery — expected ${expectedTools.length} tools.`);
       process.exit(1);
     }
   } finally {

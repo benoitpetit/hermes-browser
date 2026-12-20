@@ -28,9 +28,16 @@ if (plugin.name !== pkg.name) {
 }
 
 const version = pkg.version;
+const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const serverSource = readText('server/server.mjs');
+const standaloneSource = readText('server/standalone.cjs');
+const skill = readText('skills/hermes-browser/SKILL.md');
+const serverVersionPattern = new RegExp(`version:\\s*["']${escaped}["']`);
+if (!serverVersionPattern.test(serverSource)) problems.push(`server/server.mjs does not contain the MCP server version ${version}`);
+if (!serverVersionPattern.test(standaloneSource)) problems.push(`server/standalone.cjs does not contain the MCP server version ${version}`);
+if (!skill.includes(version)) problems.push(`skills/hermes-browser/SKILL.md does not mention ${version}`);
 if (process.argv.includes('--changelog')) {
   const changelog = readText('CHANGELOG.md');
-  const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   if (!new RegExp(`^## \\[${escaped}\\]`, 'm').test(changelog)) {
     problems.push(`CHANGELOG.md has no "## [${version}]" section`);
   }
@@ -42,5 +49,5 @@ if (problems.length > 0) {
   process.exit(1);
 }
 
-console.log(`Versions OK: ${version} (package.json, plugin.json, extension/manifest.json)`);
+console.log(`Versions OK: ${version} (package.json, plugin.json, extension/manifest.json, server/server.mjs, server/standalone.cjs, skill)`);
 if (process.argv.includes('--changelog')) console.log('CHANGELOG: version section present');

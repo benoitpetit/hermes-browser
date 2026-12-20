@@ -3,27 +3,9 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createBrowserTools } from '../src/browser-tools.mjs';
+import { expectedTools, osGuiExceptionTools, coverageSummary } from './expected-tools.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const expectedTools = [
-  'browser_status', 'browser_setup', 'browser_rotate_token', 'browser_pair', 'browser_tabs', 'browser_select_tab', 'browser_activate_tab',
-  'browser_tabs_open', 'browser_tabs_focus', 'browser_tabs_close', 'browser_tabs_pin', 'browser_tabs_unpin',
-  'browser_tabs_duplicate', 'browser_tabs_move', 'browser_tabs_close_many', 'browser_tabs_group', 'browser_tabs_ungroup',
-  'browser_snapshot', 'browser_navigate', 'browser_back', 'browser_forward', 'browser_reload', 'browser_stop',
-  'browser_frames', 'browser_find', 'browser_evaluate', 'browser_accessibility_snapshot',
-  'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_fill_form', 'browser_upload', 'browser_select', 'browser_check',
-  'browser_type', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_screenshot', 'browser_dialog',
-  'browser_requests', 'browser_network_list', 'browser_network_get', 'browser_clear_requests', 'browser_console', 'browser_capture_case', 'browser_downloads', 'browser_batch',
-  'browser_watch_start', 'browser_watch_stop', 'browser_watch_events', 'browser_watch_status', 'browser_workflow',
-  'browser_set_permission', 'browser_clear_permissions', 'browser_emulate', 'browser_clear_emulation',
-  'browser_network_conditions', 'browser_clear_network_conditions', 'browser_trace', 'browser_network_intercept', 'browser_storage', 'browser_cookies_list', 'browser_cookies_set', 'browser_cookies_clear',
-  'browser_windows_list', 'browser_windows_open', 'browser_windows_focus', 'browser_windows_close',
-  'browser_bookmarks_list', 'browser_bookmarks_create', 'browser_bookmarks_remove',
-  'browser_history_list', 'browser_history_delete',
-  'browser_pdf', 'browser_downloads_cancel', 'browser_downloads_show', 'browser_downloads_clear',
-  'browser_launch', 'browser_record', 'browser_schedule', 'browser_tab_groups', 'browser_extension', 'browser_rea',
-];
-
 const hardFailures = [];
 const warnings = [];
 const checks = [];
@@ -53,7 +35,7 @@ const tools = createBrowserTools(broker, {
   detectExtension: () => ({ detected: false, profiles: [], rootsScanned: 0, note: 'not checked' }),
 });
 
-check('tool registry exposes the expected 86 tools', tools.size === expectedTools.length, `found ${tools.size}`);
+check('tool registry exposes the expected tools', tools.size === expectedTools.length, `found ${tools.size}, expected ${expectedTools.length}`);
 check('tool names are exact and ordered', JSON.stringify([...tools.keys()]) === JSON.stringify(expectedTools));
 
 for (const name of expectedTools) {
@@ -76,15 +58,15 @@ const liveE2e = await read('scripts/live-e2e.mjs');
 const captureReal = await read('scripts/capture-real-site.mjs');
 const packageJson = await readJson('package.json');
 
-const e2eNames = expectedTools.filter((name) => liveE2e.includes(`callTool('${name}'`));
+const { covered: e2eNames } = coverageSummary(liveE2e);
 const schemaTest = await read('tests/browser-tools.test.mjs');
-check('tool registration test covers every tool', expectedTools.every((name) => schemaTest.includes(`'${name}'`)));
+check('tool registration test uses the canonical registry', /expected-tools\.mjs/.test(schemaTest));
 check('README documents every tool', expectedTools.every((name) => readme.includes(`\`${name}\``)));
 
 const docsFiles = ['docs/README.md', 'docs/installation.md', 'docs/setup-and-pairing.md', 'docs/usage.md', 'docs/capture-and-rea.md', 'docs/security-and-privacy.md', 'docs/troubleshooting.md'];
 const docs = await Promise.all(docsFiles.map((file) => read(file)));
 check('user docs exist and cover install, setup/token recovery, usage, capture, security, and troubleshooting', docsFiles.every((_, index) => docs[index].length > 0) && docs.join('\n').includes('--rotate-token') && docs.join('\n').includes('browser_rotate_token') && docs.join('\n').includes('token recovery') && docs.join('\n').includes('does not provide npm scripts'));
-check('README reflects 86 tools and the non-npm/Hermes setup flow', /86 .*tools/.test(readme) && readme.includes('browser_rotate_token') && /--rotate-token/.test(readme) && /no npm scripts|no npm required/i.test(readme) && !/44 browser MCP tools/.test(readme) && !/pins\/uns/.test(readme));
+check('README reflects the canonical tool count and the non-npm/Hermes setup flow', new RegExp(`${expectedTools.length} .*tools`).test(readme) && readme.includes('browser_rotate_token') && /--rotate-token/.test(readme) && /no npm scripts|no npm required/i.test(readme) && !/44 browser MCP tools/.test(readme) && !/pins\/uns/.test(readme));
 check('package exposes the setup bin and checks the setup command modules', ['scripts/setup-launch.mjs', 'scripts/setup-bridge.mjs'].includes(packageJson.bin?.['hermes-browser-setup']) && /src\/setup-command\.mjs/.test(packageJson.scripts?.check ?? '') && /src\/setup-wizard\.mjs/.test(packageJson.scripts?.check ?? '') && /scripts\/setup-launch\.mjs/.test(packageJson.scripts?.check ?? ''));
 
 const tabTools = expectedTools.filter((name) => name.startsWith('browser_tabs_'));
@@ -114,10 +96,10 @@ check('HAR entries include required size fields', captureSource.includes('header
 check('capture supports opt-in source maps and bounded bodies', ['include_source_maps', 'max_source_maps', 'include_bodies', 'max_bodies', 'max_dom_chars'].every((flag) => toolsSource.includes(flag)));
 check('REA index/runner/report scripts are wired to npm', ['capture-rea', 'capture-rea-run', 'capture-rea-report'].every((script) => packageJson.scripts?.[script]));
 
-const usedPermissions = ['debugger', 'downloads', 'tabs', 'tabGroups', 'storage', 'alarms', 'bookmarks', 'history'].filter((permission) => background.includes(`chrome.${permission}.`));
+const usedPermissions = ['debugger', 'downloads', 'tabs', 'tabGroups', 'storage', 'alarms', 'bookmarks', 'history', 'sessions'].filter((permission) => background.includes(`chrome.${permission}.`));
 const unusedPermissions = [...new Set(manifest.permissions ?? [])].filter((permission) => !usedPermissions.includes(permission));
 check('manifest declares only used permissions', unusedPermissions.length === 0, unusedPermissions.join(', '));
-check('debugger, downloads, tabs, tab groups, storage, alarms, bookmarks, and history are used', usedPermissions.length === 8);
+check('debugger, downloads, tabs, tab groups, storage, alarms, bookmarks, history and sessions are used', usedPermissions.length === 9);
 if (unusedPermissions.length) {
   warn('unused browser permissions', `These manifest permissions are not exercised by the current background code: ${unusedPermissions.join(', ')}. Remove unused permissions from the manifest.`);
 }
@@ -127,7 +109,8 @@ const exposedAutomation = expectedTools.filter((name) => /batch|workflow|schedul
 check('bounded batch, polling watcher, sequential workflow, tracing, interception, recording, and scheduling are exposed', exposedAutomation.length === 10 && exposedAutomation.every((name) => ['browser_batch', 'browser_watch_start', 'browser_watch_stop', 'browser_watch_events', 'browser_watch_status', 'browser_workflow', 'browser_trace', 'browser_network_intercept', 'browser_record', 'browser_schedule'].includes(name)));
 check('network interception uses bounded CDP Fetch rules', background.includes('Fetch.enable') && background.includes('Fetch.requestPaused') && background.includes('Fetch.fulfillRequest') && background.includes('Fetch.failRequest') && background.includes('rules.length > 20'));
 check('runtime tracing uses bounded CDP Profiler/Tracing', runtimeTraceSource.includes('Profiler.enable') && runtimeTraceSource.includes('Profiler.stop') && runtimeTraceSource.includes('Tracing.start') && runtimeTraceSource.includes('Tracing.end') && runtimeTraceSource.includes('50000'));
-check('storage inspection and clearing use bounded CDP Storage/CacheStorage/Target', toolsSource.includes('Storage.getUsageAndQuota') && toolsSource.includes('Storage.clearDataForOrigin') && toolsSource.includes('CacheStorage.requestCacheNames') && toolsSource.includes('Target.getTargets'));
+check('storage inspection, service worker control, and cache eviction use bounded CDP Storage/CacheStorage and the page Registration API', toolsSource.includes('Storage.getUsageAndQuota') && toolsSource.includes('Storage.clearDataForOrigin') && toolsSource.includes('caches.keys()') && toolsSource.includes('caches.delete') && toolsSource.includes('navigator.serviceWorker.getRegistrations') && toolsSource.includes('registration.update()') && toolsSource.includes('registration.unregister()') && toolsSource.includes('SKIP_WAITING') && toolsSource.includes('scope_url'));
+check('extended emulation covers UA/platform/locale/timezone/geolocation/script execution/idle and clears them', toolsSource.includes('user_agent') && toolsSource.includes('accept_language') && toolsSource.includes('platform') && toolsSource.includes('locale') && toolsSource.includes('timezone') && toolsSource.includes('geolocation') && toolsSource.includes('script_execution') && toolsSource.includes('idle') && background.includes('Emulation.setUserAgentOverride') && background.includes('Emulation.setLocaleOverride') && background.includes('Emulation.setTimezoneOverride') && background.includes('Emulation.setGeolocationOverride') && background.includes('Emulation.setScriptExecutionDisabled') && background.includes('Emulation.setIdleOverride') && background.includes('Emulation.clearGeolocationOverride') && background.includes('Emulation.clearIdleOverride') && background.includes('not per-tab CDP emulation'));
 check('action recorder is bounded and replay uses the workflow runner', recorderSource.includes('maxSteps') && recorderSource.includes('50') && recorderSource.includes('replaying') && toolsSource.includes("recorder.replay(args.recording_id") && toolsSource.includes('workflow.run'));
 check('scheduler is bounded in-memory and uses the workflow runner', schedulerSource.includes('maxJobs') && schedulerSource.includes('100') && schedulerSource.includes('maxRuns') && schedulerSource.includes('unref') && toolsSource.includes('createScheduler') && toolsSource.includes('interval_ms'));
 check('saved tab groups are bounded and use extension storage', background.includes('savedTabGroups') && background.includes('browser.tab_groups') && background.includes('groups.length >= 50') && background.includes('tabs.length >= 100'));
@@ -149,7 +132,6 @@ check('headless status is accurate', headlessStatus.startsWith('Headless launch 
 check('headless launcher CLI is wired', launcherSource.includes('launchChrome') && launcherModule.includes('buildChromeArgs') && liveE2e.includes('chrome-launch.mjs'));
 
 const e2eUncovered = expectedTools.filter((name) => !e2eNames.includes(name));
-const osGuiExceptionTools = new Set(['browser_downloads_show']);
 const osGuiUncovered = e2eUncovered.filter((name) => osGuiExceptionTools.has(name));
 const nonGuiUncovered = e2eUncovered.filter((name) => !osGuiExceptionTools.has(name));
 check('non-GUI tools are live-covered', nonGuiUncovered.length === 0, nonGuiUncovered.join(', '));
@@ -197,10 +179,10 @@ const result = {
     batch: 'browser_batch (20 ordered steps, one tab)',
     watcher: true,
     workflow: true,
-    scheduler: false,
-    replay: false,
-    profiler: false,
-    interception: false,
+    scheduler: true,
+    replay: true,
+    profiler: true,
+    interception: true,
     permissions: true,
     deviceEmulation: true,
     networkConditions: true,
@@ -235,8 +217,8 @@ if (json) {
   console.log('  browser_network_intercept: bounded per-tab CDP Fetch interception (mock/block/redirect/continue); clear rules to stop.');
   console.log('  browser_trace: bounded per-tab CPU profiler or CDP tracing summaries; stop to release.');
   console.log('  browser_storage: origin quota, service workers, Cache Storage names, and confirmed origin storage clearing.');
-  console.log('  browser_record: bounded in-memory action-tool recording and replay through browser_workflow.');
-  console.log('  browser_schedule: bounded in-memory one-shot/recurring workflow jobs; lost on server restart.');
+  console.log('  browser_record: bounded action-tool recording and replay through browser_workflow; recordings persist across restarts in the state directory.');
+  console.log('  browser_schedule: bounded one-shot/recurring workflow jobs; jobs persist across restarts in the state directory, and are lost only when that state is removed.');
   console.log('  browser_tab_groups: save/list/restore/delete named Chrome tab groups in extension storage.');
   console.log('  browser_extension: status/open page/reload with explicit consent; store installation/update is not automated.');
   console.log('  browser_rea: native index/plan/run/report wrapper around the REA capture scripts.');

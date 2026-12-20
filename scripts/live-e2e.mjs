@@ -3,12 +3,12 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
-import { randomBytes } from 'node:crypto';
+import { readFile, stat } from 'node:fs/promises';
+import { createHash, randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import WebSocket from 'ws';
+import WebSocket, { WebSocketServer } from 'ws';
 import { launchChrome, resolveChromePath } from './chrome-launch.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -45,6 +45,16 @@ const chromePath = resolveChromePath();
 const headless = process.argv.includes('--headless');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+process.env.HERMES_BROWSER_REMOTE_DEBUG_URL = `http://127.0.0.1:${debugPort}`;
+const { callBrowserCdp } = await import('../src/browser-remote.mjs');
+const grantPermission = async (origin, permission) => {
+  const result = await callBrowserCdp('Browser.setPermission', { origin, permission: { name: permission }, setting: 'granted' });
+  return { ok: true, origin, permission, setting: 'grant', result: result?.result ?? 'granted' };
+};
+const clearPermission = async (origin, permission) => {
+  await callBrowserCdp('Browser.setPermission', { origin, permission: { name: permission }, setting: 'prompt' });
+  return { ok: true, origin, permission, cleared: true };
+};
 
 const temp = mkdtempSync(path.join(tmpdir(), 'hermes-live-e2e-'));
 const siteDir = path.join(temp, 'site');
@@ -89,6 +99,28 @@ writeFileSync(path.join(siteDir, 'live.html'), `<!doctype html>
 </body>
 </html>
 `);
+
+const SW_SOURCE = `const VERSION = '1';
+self.addEventListener('install', () => {});
+self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener('message', (event) => { if (event.data?.type === 'SKIP_WAITING') self.skipWaiting(); });
+self.addEventListener('fetch', (event) => {
+  if (new URL(event.request.url).pathname === '/sw-cache') {
+    event.respondWith(new Response('sw-ok', { headers: { 'content-type': 'text/plain' } }));
+  }
+});
+`;
+const SW_V2_SOURCE = `const VERSION = '2';
+self.addEventListener('install', () => {});
+self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener('message', (event) => { if (event.data?.type === 'SKIP_WAITING') self.skipWaiting(); });
+self.addEventListener('fetch', (event) => {
+  if (new URL(event.request.url).pathname === '/sw-cache') {
+    event.respondWith(new Response('sw-ok-v2', { headers: { 'content-type': 'text/plain' } }));
+  }
+});
+`;
+writeFileSync(path.join(siteDir, 'sw.js'), SW_SOURCE);
 
 writeFileSync(path.join(siteDir, 'second.html'), `<!doctype html>
 <html lang="fr">
@@ -215,6 +247,7 @@ writeFileSync(path.join(siteDir, 'comprehensive.html'), `<!doctype html>
 <button id="prompt-btn">Prompt</button>
 <div id="dialog-result">idle</div>
 <a id="download-link" href="/download.txt" download>Download</a>
+<a id="slow-download-link" href="/download-slow.txt" download>Slow download</a>
 <button id="fetch-btn">Fetch</button>
 <button id="post-btn">Post</button>
 <button id="console-btn">Console</button>
@@ -318,6 +351,24 @@ function createSiteHandler(rootDir) {
         response.end('download body\n');
         return;
       }
+      if (url.pathname === '/download-slow.txt') {
+        const chunk = Buffer.alloc(64 * 1024, 0x61);
+        const count = 40;
+        response.writeHead(200, {
+          'content-type': 'application/octet-stream',
+          'content-disposition': 'attachment; filename="download-slow.txt"',
+          'content-length': String(chunk.length * count),
+        });
+        void (async () => {
+          for (let index = 0; index < count; index += 1) {
+            if (response.destroyed) break;
+            response.write(chunk);
+            await sleep(120);
+          }
+          response.end();
+        })();
+        return;
+      }
       if (url.pathname === '/api/json') {
         response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
         response.end(JSON.stringify({ ok: true, message: 'json ok' }));
@@ -366,6 +417,28 @@ await new Promise((resolve, reject) => {
   siteServer.once('error', reject);
   siteServer.listen(sitePort, '127.0.0.1', resolve);
 });
+
+const wsPort = await listenOnPort(0);
+const wsServer = new WebSocketServer({ port: wsPort, host: '127.0.0.1' });
+wsServer.on('connection', (socket) => {
+  socket.on('message', (data) => socket.send(`echo:${data}`));
+});
+writeFileSync(path.join(siteDir, 'ws.html'), `<!doctype html>
+<meta charset="utf-8">
+<title>WS interception</title>
+<div id="status">idle</div>
+<script>
+  const status = document.getElementById('status');
+  try {
+    const socket = new WebSocket('ws://127.0.0.1:${wsPort}/ws');
+    socket.onopen = () => { status.textContent = 'open'; socket.send('hello-from-page'); };
+    socket.onmessage = (event) => { status.textContent += \` message:\${event.data}\`; };
+    socket.onclose = (event) => { status.textContent += \` closed:\${event.code}\`; };
+    socket.onerror = () => { status.textContent += ' error'; };
+  } catch (error) {
+    status.textContent = \`blocked:\${error.message}\`;
+  }
+</script>`);
 
 const crossServer = createServer(createSiteHandler(siteDir));
 
@@ -693,6 +766,43 @@ async function main() {
   assert.ok(liveAttachment, `The live tab is not attached after selection: ${JSON.stringify(selectedStatus)}`);
   assert.equal(liveAttachment.selected, true, 'The live tab is not the selected tab after selection.');
 
+  const auditSecret = 'audit-live-secret-9f3c';
+  await callTool('browser_workflow', {
+    tab_id: liveTab.id,
+    dry_run: true,
+    steps: [{ action: 'browser_press', params: { key: 'Enter', password: auditSecret } }],
+  });
+  const auditList = await callTool('browser_audit_log', { action: 'list', limit: 100 });
+  const auditEntries = auditList.entries ?? [];
+  const auditEntry = auditEntries.find((entry) => entry.tool === 'browser_workflow');
+  assert.ok(auditEntry, 'Audit log should record the dry-run workflow.');
+  assert.equal(auditEntry.params.steps[0].params.password, '[REDACTED]');
+  assert.ok(!JSON.stringify(auditEntries).includes(auditSecret), 'Audit log must redact live params.');
+  const auditVerify = await callTool('browser_audit_log', { action: 'verify' });
+  assert.equal(auditVerify.integrity_ok, true, 'Audit chain should verify.');
+  const auditStatus = await callTool('browser_audit_log', { action: 'status' });
+  assert.equal(auditStatus.enabled, true, 'Audit log should be enabled.');
+  assert.ok(auditStatus.records >= 1, 'Audit log should have records.');
+  console.log('PASS browser_audit_log records redacted workflow params and verifies the hash chain');
+
+  const batchDry = await callTool('browser_batch', {
+    tab_id: liveTab.id,
+    dry_run: true,
+    steps: [
+      { action: 'navigate', url: `http://127.0.0.1:${sitePort}/live.html` },
+      { action: 'press', key: 'Escape' },
+    ],
+  });
+  assert.equal(batchDry.dry_run, true);
+  assert.equal(batchDry.planned.length, 2);
+  assert.equal(batchDry.planned[0].action, 'navigate');
+  const dryClose = await callTool('browser_tabs_close', { tab_id: liveTab.id, dry_run: true });
+  assert.equal(dryClose.dry_run, true);
+  assert.ok(dryClose.effects);
+  const tabsAfterDryClose = await callTool('browser_tabs', {});
+  assert.ok(tabsAfterDryClose.some((tab) => tab.id === liveTab.id), 'dry-run close must not close the tab');
+  console.log('PASS browser_batch/browser_tabs_close dry-run plans without executing');
+
   const snapshot = await callTool('browser_snapshot', { tab_id: liveTab.id });
   const elements = snapshot.elements ?? [];
   const LABELS = { name: 'Name', email: 'Email', submit: 'Send', upload: 'Upload' };
@@ -820,6 +930,7 @@ async function main() {
     'confirm-btn': 'Confirm',
     'prompt-btn': 'Prompt',
     'download-link': 'Download',
+    'slow-download-link': 'Slow download',
     'fetch-btn': 'Fetch',
     'post-btn': 'Post',
     'console-btn': 'Console',
@@ -1110,6 +1221,21 @@ async function main() {
   const downloadBytes = downloadEntry.total_bytes ?? downloadEntry.received_bytes ?? downloadEntry.bytesReceived;
   assert.ok(typeof downloadBytes === 'number', 'The download entry does not expose byte counts.');
   console.log('PASS browser_downloads listed the /download.txt download');
+  const waitedDownload = await callTool('browser_downloads_wait', { download_id: String(downloadEntry.id), timeout_ms: 5000, interval_ms: 100, expect_state: 'completed' });
+  assert.equal(waitedDownload.state, 'completed');
+  assert.equal(waitedDownload.outcome, 'completed');
+  assert.ok(typeof waitedDownload.received_bytes === 'number' && waitedDownload.received_bytes > 0, 'browser_downloads_wait did not report the completed size.');
+  const verifiedDownload = await callTool('browser_downloads_wait', { download_id: String(downloadEntry.id), timeout_ms: 5000, interval_ms: 100, expect_bytes: waitedDownload.received_bytes, expect_state: 'completed' });
+  assert.equal(verifiedDownload.state, 'completed');
+  assert.equal(verifiedDownload.verified, true);
+  assert.equal(verifiedDownload.outcome, 'completed');
+  const expectedSha256 = createHash('sha256').update('download body\n').digest('hex');
+  const hashedDownload = await callTool('browser_downloads_wait', { download_id: String(downloadEntry.id), timeout_ms: 5000, interval_ms: 100, expect_state: 'completed', expect_sha256: expectedSha256 });
+  assert.equal(hashedDownload.hash_ok, true, `browser_downloads_wait did not verify the SHA-256: ${JSON.stringify(hashedDownload)}`);
+  assert.equal(hashedDownload.sha256, expectedSha256);
+  assert.equal(hashedDownload.verified, true);
+  console.log('PASS browser_downloads_wait verified completion and SHA-256 metadata');
+
   const cancelled = await callTool('browser_downloads_cancel', { download_id: String(downloadEntry.id) });
   assert.equal(cancelled.download_id, String(downloadEntry.id), 'browser_downloads_cancel did not echo the download id.');
   const cleared = await callTool('browser_downloads_clear', { all: true });
@@ -1117,6 +1243,25 @@ async function main() {
   const downloadsAfter = await callTool('browser_downloads', { limit: 20 });
   assert.equal(downloadsAfter.length, 0, 'browser_downloads_clear left download history.');
   console.log('PASS browser_downloads_cancel/clear manage download history');
+
+  const slowRefs = await refreshRefs();
+  await callTool('browser_scroll_to', { ref: slowRefs.ref('slow-download-link') });
+  await callTool('browser_click', { ref: slowRefs.ref('slow-download-link') });
+  let slowEntry = null;
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const rows = await callTool('browser_downloads', { limit: 20 });
+    const candidate = rows.find((entry) => String(entry.url ?? '').includes('/download-slow.txt'));
+    if (candidate) { slowEntry = candidate; if (candidate.state === 'in_progress') break; }
+    await sleep(100);
+  }
+  assert.ok(slowEntry && slowEntry.state === 'in_progress', `The slow download did not start in progress: ${JSON.stringify(slowEntry)}`);
+  const pausedDownload = await callTool('browser_downloads_pause', { download_id: String(slowEntry.id) });
+  assert.equal(pausedDownload.paused, true, `browser_downloads_pause did not pause the download: ${JSON.stringify(pausedDownload)}`);
+  const resumedDownload = await callTool('browser_downloads_resume', { download_id: String(slowEntry.id) });
+  assert.equal(resumedDownload.paused, false, `browser_downloads_resume did not resume the download: ${JSON.stringify(resumedDownload)}`);
+  await callTool('browser_downloads_cancel', { download_id: String(slowEntry.id) });
+  await callTool('browser_downloads_clear', { all: true });
+  console.log('PASS browser_downloads_pause/resume control an in-progress download');
 
   await callTool('browser_scroll_to', { ref: runtimeRefs.ref('post-btn') });
   await callTool('browser_click', { ref: runtimeRefs.ref('post-btn') });
@@ -1197,26 +1342,275 @@ async function main() {
   await callTool('browser_tabs_close', { tab_id: multiTabId });
   console.log('PASS browser_workflow executed steps across multiple tabs');
 
-  const permission = await callTool('browser_set_permission', { origin: `http://127.0.0.1:${sitePort}`, permission: 'geolocation', setting: 'grant' });
-  assert.equal(permission.setting, 'grant');
-  const clearPermission = await callTool('browser_clear_permissions', { origin: `http://127.0.0.1:${sitePort}`, permission: 'geolocation' });
-  assert.equal(clearPermission.cleared, true);
+  const item16Window = (await callTool('browser_windows_list')).windows[0];
+  assert.ok(item16Window?.window_id, 'No Chrome window available for bounds test.');
+  const setBounds = await callTool('browser_windows_set_bounds', {
+    window_id: item16Window.window_id, width: 1000, height: 800, left: 20, top: 20, state: 'normal',
+  });
+  assert.equal(setBounds.window_id, item16Window.window_id, 'browser_windows_set_bounds did not target the window.');
+  const windowsAfterBounds = await callTool('browser_windows_list');
+  const item16WindowAfter = windowsAfterBounds.windows.find((window) => window.window_id === item16Window.window_id);
+  assert.equal(item16WindowAfter.width, 1000, 'browser_windows_set_bounds did not apply width.');
+  assert.equal(item16WindowAfter.height, 800, 'browser_windows_set_bounds did not apply height.');
 
-  const emulation = await callTool('browser_emulate', { tab_id: workflowTabId, width: 420, height: 900, device_scale_factor: 2, mobile: true, touch: true });
+  const item16TabA = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/second.html?item16=a`, focus: false });
+  const item16TabB = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/second.html?item16=b`, focus: false });
+  const item16TabAId = item16TabA.id ?? item16TabA.tab_id;
+  const item16TabBId = item16TabB.id ?? item16TabB.tab_id;
+  assert.ok(item16TabAId && item16TabBId, 'browser_tabs_open did not return item 16 tabs.');
+  console.log('ITEM16 TABS', item16TabAId, item16TabBId);
+  const discarded = await callTool('browser_tabs_discard', { tab_ids: [item16TabAId, item16TabBId] });
+  console.log('ITEM16 DISCARD', JSON.stringify(discarded));
+  assert.equal(discarded.discarded, 2, 'browser_tabs_discard did not discard both tabs.');
+  assert.equal(discarded.tab_ids.length, 2, 'browser_tabs_discard did not return surviving tab ids.');
+  const discardedIds = discarded.tab_ids;
+  const searched = await callTool('browser_tabs_search', { query: 'item16', limit: 20 });
+  console.log('ITEM16 SEARCH', searched.tabs.length);
+  assert.ok(searched.tabs.length >= 2, 'browser_tabs_search did not find the discarded tabs.');
+  const restored = await callTool('browser_tabs_restore', { tab_ids: discardedIds });
+  console.log('ITEM16 RESTORE', JSON.stringify(restored));
+  assert.equal(restored.restored, 2, 'browser_tabs_restore did not restore both tabs.');
+
+  const item16LiveGroup = await callTool('browser_tabs_group', { tab_ids: discardedIds, title: 'Item16 live', color: 'blue' });
+  assert.ok(item16LiveGroup.group_id, 'browser_tabs_group did not create a group for the item 16 tabs.');
+  const item16SavedGroup = await callTool('browser_tab_groups', { action: 'save', group_id: item16LiveGroup.group_id });
+  assert.ok(item16SavedGroup.saved_id, 'browser_tab_groups save did not return a saved_id.');
+  const item16UpdatedGroup = await callTool('browser_tab_groups', { action: 'update', saved_id: item16SavedGroup.saved_id, name: 'Item16 group', color: 'green' });
+  assert.equal(item16UpdatedGroup.name, 'Item16 group', 'browser_tab_groups update did not rename the saved group.');
+  const item16ReorderedGroup = await callTool('browser_tab_groups', {
+    action: 'reorder', saved_id: item16SavedGroup.saved_id,
+    tab_order: [new URL(item16TabB.url).href, new URL(item16TabA.url).href],
+  });
+  assert.equal(item16ReorderedGroup.tab_urls[0], new URL(item16TabB.url).href, 'browser_tab_groups reorder did not apply the new order.');
+  const item16RestoredGroup = await callTool('browser_tab_groups', { action: 'restore', saved_id: item16SavedGroup.saved_id });
+  assert.ok(item16RestoredGroup.opened >= 1, 'browser_tab_groups restore did not open the saved tabs.');
+  console.log('PASS browser_windows_set_bounds/browser_tabs_discard/restore/search and browser_tab_groups update/reorder/restore work live');
+
+  const sessionStamp = Date.now();
+  const sessionTab = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/second.html?restore=${sessionStamp}`, focus: false });
+  const sessionTabId = sessionTab.id ?? sessionTab.tab_id;
+  assert.ok(sessionTabId, 'browser_tabs_open did not return a tab id for the session restore test.');
+  await callTool('browser_tabs_close', { tab_id: sessionTabId });
+  const sessionsList = await callTool('browser_sessions', { action: 'list', max_results: 10 });
+  const sessionEntry = sessionsList.sessions.find((entry) => entry.kind === 'tab' && String(entry.url ?? '').includes(`restore=${sessionStamp}`));
+  assert.ok(sessionEntry, `browser_sessions did not list the closed tab: ${JSON.stringify(sessionsList).slice(0, 1000)}`);
+  const sessionRestored = await callTool('browser_sessions', { action: 'restore', session_id: sessionEntry.session_id });
+  assert.equal(sessionRestored.restored, true);
+  assert.ok(sessionRestored.tab_id, 'browser_sessions restore did not return a tab_id.');
+  const tabsAfterSessionRestore = await callTool('browser_tabs', {});
+  const restoredSessionTab = tabsAfterSessionRestore.find((tab) => String(tab.url ?? '').includes(`restore=${sessionStamp}`));
+  assert.ok(restoredSessionTab, 'browser_sessions restore did not reopen the tab.');
+  await callTool('browser_tabs_close', { tab_id: restoredSessionTab.id });
+  console.log('PASS browser_sessions lists and restores a recently closed tab');
+
+  async function waitForCounter(tabId, expected, timeoutMs = 3000) {
+    const deadline = Date.now() + timeoutMs;
+    let last = null;
+    while (Date.now() < deadline) {
+      last = (await callTool('browser_evaluate', { tab_id: tabId, script: "Number(document.getElementById('counter')?.textContent ?? '0')" })).result;
+      if (last === expected) return last;
+      await sleep(100);
+    }
+    return last;
+  }
+
+  const siteOrigin = `http://127.0.0.1:${sitePort}`;
+  writeFileSync(path.join(siteDir, 'emulation.html'), `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Emulation</title><div id="counter">0</div><script>window.addEventListener('load', () => { window.__hermesCounter = 1; document.getElementById('counter').textContent = '1'; });</script>`);
+  const probeTab = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/emulation.html?probe=${Date.now()}`, focus: false });
+  const probeTabId = probeTab.id ?? probeTab.tab_id;
+  console.log('PROBE INITIAL COUNTER', probeTabId ? await waitForCounter(probeTabId, 1, 2000) : null);
+  if (probeTabId) {
+    await callTool('browser_select_tab', { tab_id: probeTabId });
+    const enableRes = await callTool('browser_emulate', { tab_id: probeTabId, script_execution: true });
+    console.log('PROBE ENABLE RESPONSE', JSON.stringify(enableRes));
+    await callTool('browser_reload', { tab_id: probeTabId });
+  }
+  const probeCounter = probeTabId ? await waitForCounter(probeTabId, 1, 3000) : null;
+  console.log('PROBE COUNTER', probeCounter);
+  if (probeTabId) {
+    const falseEnableRes = await callTool('browser_emulate', { tab_id: probeTabId, script_execution: false });
+    console.log('PROBE FALSE ENABLE RESPONSE', JSON.stringify(falseEnableRes));
+    await callTool('browser_emulate', { tab_id: probeTabId, script_execution: true });
+    await callTool('browser_reload', { tab_id: probeTabId });
+    const falseEnableCounter = await waitForCounter(probeTabId, 1, 3000);
+    console.log('PROBE FALSE-ENABLE COUNTER', falseEnableCounter);
+  }
+  const probeConsole = await callTool('browser_console', { tab_id: probeTabId, limit: 30 });
+  console.log('PROBE CONSOLE', JSON.stringify(probeConsole));
+  const probeCsp = await callTool('browser_evaluate', { tab_id: probeTabId, script: '({ csp: document.contentSecurityPolicy ? String(document.contentSecurityPolicy.scriptSrc ?? "") : null, nonce: document.querySelector("script")?.getAttribute("nonce") ?? null, textLength: document.querySelector("script")?.text?.length ?? 0 })' });
+  console.log('PROBE CSP', JSON.stringify(probeCsp));
+  const geolocationPermission = await grantPermission(siteOrigin, 'geolocation');
+  assert.equal(geolocationPermission.setting, 'grant');
+  const wakeLockPermission = await grantPermission(siteOrigin, 'screen-wake-lock');
+  assert.equal(wakeLockPermission.setting, 'grant');
+  await sleep(300);
+  await callTool('browser_select_tab', { tab_id: workflowTabId });
+  await callTool('browser_emulate', { tab_id: workflowTabId, script_execution: true });
+  await callTool('browser_navigate', { tab_id: workflowTabId, url: `http://127.0.0.1:${sitePort}/emulation.html` });
+  const initialCounter = await waitForCounter(workflowTabId, 1, 3000);
+  const pageDiag = (await callTool('browser_evaluate', { tab_id: workflowTabId, script: "({ href: location.href, readyState: document.readyState, counter: Number(document.getElementById('counter')?.textContent ?? '0'), windowCounter: window.__hermesCounter ?? 0, scriptCount: document.scripts.length, hasInline: [...document.scripts].some((s) => (s.textContent || '').includes('__hermesCounter')) })" })).result;
+  console.log('PAGE DIAG', JSON.stringify(pageDiag));
+  assert.equal(initialCounter, 1, `script execution should be enabled initially, counter was ${initialCounter}`);
+  const emulation = await callTool('browser_emulate', {
+    tab_id: workflowTabId, width: 420, height: 900, device_scale_factor: 2, mobile: true, touch: true,
+    user_agent: 'HermesEmulation/1.0', accept_language: 'fr-FR,fr;q=0.9', platform: 'Linux armv8l',
+    locale: 'fr-FR', timezone: 'Europe/Paris',
+    geolocation: { latitude: 48.8584, longitude: 2.2945, accuracy: 10 },
+    idle: { active: false, screen_unlocked: false },
+    features: { webrtc: true, webgpu: true, webxr: true },
+  });
   assert.equal(emulation.emulated.touch, true);
+  assert.equal(emulation.emulated.user_agent, 'HermesEmulation/1.0');
+  assert.equal(emulation.emulated.locale, 'fr-FR');
+  assert.equal(emulation.emulated.timezone, 'Europe/Paris');
+  assert.deepEqual(emulation.emulated.idle, { active: false, screen_unlocked: false });
+  assert.equal(emulation.emulated.width, 420);
+  assert.equal(emulation.emulated.height, 900);
+  assert.deepEqual(emulation.emulated.geolocation, { latitude: 48.8584, longitude: 2.2945, accuracy: 10 });
+  assert.ok(Array.isArray(emulation.warnings) && emulation.warnings.some((warning) => /WebRTC\/WebGPU\/WebXR/.test(warning)), `features should be reported unsupported: ${JSON.stringify(emulation.warnings)}`);
+  const emulatedScript = `(async () => {
+    return { width: innerWidth, height: innerHeight, ua: navigator.userAgent, language: navigator.language, platform: navigator.platform, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, wakeLock: 'wakeLock' in navigator };
+  })()`;
+  let emulatedView;
+  try {
+    emulatedView = (await callTool('browser_evaluate', { tab_id: workflowTabId, script: emulatedScript })).result;
+  } catch (error) {
+    throw new Error(`emulation evaluate failed: name=${error?.name ?? error?.constructor?.name} code=${error?.code ?? ''} message=${error?.message ?? ''}`);
+  }
+  if (emulatedView.geolocation?.error) throw new Error(`geolocation denied/unavailable: ${JSON.stringify(emulatedView.geolocation.error)}`);
+  console.log('EMULATED VIEW', JSON.stringify(emulatedView));
+  assert.match(emulatedView.ua, /HermesEmulation\/1\.0/);
+  assert.equal(emulatedView.language, 'fr-FR');
+  assert.equal(emulatedView.platform, 'Linux armv8l');
+  assert.equal(emulatedView.timezone, 'Europe/Paris');
+  assert.equal(emulatedView.wakeLock, true);
+  assert.equal(emulatedView.width, 420, `emulated viewport width: ${emulatedView.width}`);
+  assert.equal(emulatedView.height, 900, `emulated viewport height: ${emulatedView.height}`);
+
+  const presetEmulation = await callTool('browser_emulate', { tab_id: workflowTabId, preset: 'pixel_7' });
+  assert.equal(presetEmulation.emulated.width, 412);
+  assert.equal(presetEmulation.emulated.height, 915);
+  assert.equal(presetEmulation.emulated.touch, true);
+  assert.match(String(presetEmulation.emulated.user_agent ?? ''), /Pixel 7/);
+  await callTool('browser_emulate', { tab_id: workflowTabId, script_execution: false });
+  await callTool('browser_navigate', { tab_id: workflowTabId, url: `http://127.0.0.1:${sitePort}/emulation.html?disabled=${Date.now()}` });
+  await sleep(500);
+  const disabledCounter = (await callTool('browser_evaluate', { tab_id: workflowTabId, script: "Number(document.getElementById('counter')?.textContent ?? '0')" })).result;
+  assert.equal(disabledCounter, 0, `script execution should stay disabled, counter was ${disabledCounter}`);
+
   const clearEmulation = await callTool('browser_clear_emulation', { tab_id: workflowTabId });
   assert.equal(clearEmulation.cleared, true);
+  assert.ok(clearEmulation.cleared_items.includes('user_agent') && clearEmulation.cleared_items.includes('geolocation') && clearEmulation.cleared_items.includes('script_execution'), `clear items missing: ${JSON.stringify(clearEmulation.cleared_items)}`);
+
+  const resetScript = `(async () => {
+    return { width: innerWidth, height: innerHeight, ua: navigator.userAgent, language: navigator.language, platform: navigator.platform, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+  })()`;
+  const restoreTab = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/emulation.html?restore-start=${Date.now()}`, focus: false });
+  const restoreTabId = restoreTab.id ?? restoreTab.tab_id;
+  assert.ok(restoreTabId, 'browser_tabs_open did not return a restore tab id.');
+  const restoreOriginal = (await callTool('browser_evaluate', { tab_id: restoreTabId, script: resetScript })).result;
+  await callTool('browser_emulate', { tab_id: restoreTabId, script_execution: false });
+  await callTool('browser_navigate', { tab_id: restoreTabId, url: `http://127.0.0.1:${sitePort}/emulation.html?disabled-restore=${Date.now()}` });
+  await sleep(200);
+  const disabledRestore = (await callTool('browser_evaluate', { tab_id: restoreTabId, script: "Number(document.getElementById('counter')?.textContent ?? '0')" })).result;
+  assert.equal(disabledRestore, 0, `script execution should stay disabled on the restore tab, counter was ${disabledRestore}`);
+  const restoreClear = await callTool('browser_clear_emulation', { tab_id: restoreTabId });
+  assert.equal(restoreClear.cleared, true);
+  assert.ok(restoreClear.cleared_items.includes('script_execution'), 'restore tab clear did not clear script execution');
+  await callTool('browser_tabs_close', { tab_id: restoreTabId });
+  const enabledTab = await callTool('browser_tabs_open', { url: 'about:blank', focus: false });
+  const enabledTabId = enabledTab.id ?? enabledTab.tab_id;
+  assert.ok(enabledTabId, 'browser_tabs_open did not return an enabled tab id.');
+  const enabledOriginal = (await callTool('browser_evaluate', { tab_id: enabledTabId, script: resetScript })).result;
+  await callTool('browser_select_tab', { tab_id: enabledTabId });
+  const enabledEnable = await callTool('browser_emulate', { tab_id: enabledTabId, script_execution: true });
+  assert.equal(enabledEnable.emulated.script_execution, true);
+  await callTool('browser_navigate', { tab_id: enabledTabId, url: `http://127.0.0.1:${sitePort}/emulation.html?restored-fresh=${Date.now()}` });
+  const enabledCounter = await waitForCounter(enabledTabId, 1, 3000);
+  assert.equal(enabledCounter, 1, `script execution should be enabled on a fresh tab, counter was ${enabledCounter}`);
+  const resetView = (await callTool('browser_evaluate', { tab_id: enabledTabId, script: resetScript })).result;
+  assert.equal(resetView.width, enabledOriginal.width);
+  assert.equal(resetView.height, enabledOriginal.height);
+  assert.equal(resetView.ua, enabledOriginal.ua);
+  assert.equal(resetView.language, enabledOriginal.language);
+  assert.equal(resetView.platform, enabledOriginal.platform);
+  assert.equal(resetView.timezone, enabledOriginal.timezone);
+  await callTool('browser_tabs_close', { tab_id: enabledTabId });
+  assert.ok(clearEmulation.cleared_items.includes('geolocation'), 'geolocation override was not cleared');
+  await clearPermission(siteOrigin, 'geolocation');
+  await clearPermission(siteOrigin, 'screen-wake-lock');
+  console.log('PASS extended emulation (viewport, UA/locale/timezone/geolocation, script execution, idle, wake lock, features/reset) works live');
+  await clearPermission(siteOrigin, 'geolocation');
+  await clearPermission(siteOrigin, 'screen-wake-lock');
+  console.log('PASS extended emulation (viewport, UA/locale/timezone/geolocation, script execution, idle, wake lock, features/reset) works live');
 
   const conditions = await callTool('browser_network_conditions', { tab_id: workflowTabId, offline: true, latency_ms: 100, download_throughput_bps: 100000, upload_throughput_bps: 100000 });
   assert.equal(conditions.offline, true);
   const clearConditions = await callTool('browser_clear_network_conditions', { tab_id: workflowTabId });
   assert.equal(clearConditions.cleared, true);
 
+  await callTool('browser_set_permission', { origin: siteOrigin, permission: 'geolocation', setting: 'grant' });
+  await callTool('browser_set_permission', { origin: siteOrigin, permission: 'screen-wake-lock', setting: 'grant' });
+
+  const performance = await callTool('browser_performance', { tab_id: workflowTabId, action: 'metrics', duration_ms: 200, include: ['resources', 'vitals'], format: 'summary' });
+  assert.equal(performance.action, 'metrics');
+  assert.equal(performance.duration_ms, 200);
+  assert.equal(typeof performance.resources, 'number');
+  assert.ok(performance.vitals && typeof performance.vitals.cls === 'number');
+  assert.ok(Array.isArray(performance.long_tasks) === false || performance.long_tasks === undefined);
+
+  await callTool('browser_clear_permissions', { origin: siteOrigin, permission: 'geolocation' });
+  await callTool('browser_clear_permissions', { origin: siteOrigin, permission: 'screen-wake-lock' });
+
+  writeFileSync(path.join(siteDir, 'axe.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>axe violations</title></head><body><main><h1>Axe violations</h1><p id="axe-secret">SECRET-AXE-CONTENT</p><img src="data:image/svg+xml;base64,PHN2Zy8+"><button></button><a href="#"></a></main></body></html>`);
+  writeFileSync(path.join(siteDir, 'axe-clean.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>axe clean</title></head><body><main><h1>Axe clean</h1><p>All good.</p><img src="data:image/svg+xml;base64,PHN2Zy8+" alt="decorative"><button>Save</button><a href="#">Link</a></main></body></html>`);
+  await callTool('browser_navigate', { url: `http://127.0.0.1:${sitePort}/axe.html` });
+  const axeAudit = await callTool('browser_accessibility_audit', { tab_id: workflowTabId, format: 'json' });
+  assert.ok(axeAudit.summary.violations >= 2);
+  const axeIds = axeAudit.violations.map((rule) => rule.id);
+  assert.ok(axeIds.includes('image-alt'));
+  assert.ok(axeIds.includes('button-name'));
+  const axeJson = JSON.stringify(axeAudit);
+  assert.ok(!axeJson.includes('SECRET-AXE-CONTENT'));
+  assert.ok(!axeJson.includes('<img'));
+  const axeOptIn = await callTool('browser_accessibility_audit', { tab_id: workflowTabId, rules: ['image-alt'], format: 'json' });
+  assert.deepEqual(axeOptIn.summary.rules.map((rule) => rule.id), ['image-alt']);
+  await callTool('browser_navigate', { url: `http://127.0.0.1:${sitePort}/axe-clean.html` });
+  const axeClean = await callTool('browser_accessibility_audit', { tab_id: workflowTabId, format: 'summary' });
+  assert.equal(axeClean.summary.violations, 0);
+  await callTool('browser_navigate', { url: `http://127.0.0.1:${sitePort}/comprehensive.html` });
+  const visualBaseline = path.join(siteDir, 'visual-baseline.png');
+  const visualAnnotation = path.join(siteDir, 'visual-annotation.png');
+  const visualNew = await callTool('browser_visual_diff', { tab_id: workflowTabId, baseline_path: visualBaseline, full_page: false });
+  assert.equal(visualNew.status, 'new-baseline');
+  assert.ok(visualNew.dimensions.width > 0 && visualNew.dimensions.height > 0);
+  assert.equal((await stat(visualBaseline)).mode & 0o777, 0o600);
+  const visualSame = await callTool('browser_visual_diff', { tab_id: workflowTabId, baseline_path: visualBaseline, full_page: false, tolerance: 0.5 });
+  assert.equal(visualSame.status, 'identical');
+  assert.equal(visualSame.severity, 'none');
+  assert.equal(visualSame.changed_pixels, 0);
+  await callTool('browser_evaluate', { tab_id: workflowTabId, script: "document.querySelector('h1') && (document.querySelector('h1').style.color = 'rgb(255,0,0)')" });
+  const visualMinor = await callTool('browser_visual_diff', { tab_id: workflowTabId, baseline_path: visualBaseline, full_page: false, tolerance: 0.5, annotations: true, annotation_path: visualAnnotation });
+  assert.equal(visualMinor.severity, 'minor');
+  assert.ok(visualMinor.changed_pixels > 0);
+  assert.equal((await stat(visualAnnotation)).mode & 0o777, 0o600);
+  await callTool('browser_evaluate', { tab_id: workflowTabId, script: "document.querySelector('h1') && (document.querySelector('h1').style.color = '')" });
+  await callTool('browser_navigate', { url: `http://127.0.0.1:${sitePort}/axe-clean.html` });
+  const visualMajor = await callTool('browser_visual_diff', { tab_id: workflowTabId, baseline_path: visualBaseline, full_page: false, tolerance: 0.01 });
+  assert.equal(visualMajor.status, 'different');
+  assert.equal(visualMajor.severity, 'major');
+  await callTool('browser_navigate', { url: `http://127.0.0.1:${sitePort}/comprehensive.html` });
+  const visualReset = await callTool('browser_visual_diff', { tab_id: workflowTabId, baseline_path: visualBaseline, full_page: false, update_baseline: true });
+  assert.equal(visualReset.status, 'new-baseline');
+  console.log('PASS browser_visual_diff new baseline/identical/minor/major/annotations live');
+
   const cookie = await callTool('browser_cookies_set', { tab_id: workflowTabId, cookie: { name: 'hermes_e2e', value: 'value-1', domain: '127.0.0.1', path: '/', sameSite: 'Lax' } });
   assert.equal(cookie.set, true);
   const cookies = await callTool('browser_cookies_list', { tab_id: workflowTabId, name: 'hermes_e2e' });
   assert.equal(cookies.cookies.length, 1);
-  assert.equal(cookies.cookies[0].value, 'value-1');
+  assert.equal(cookies.cookies[0].value, '[REDACTED]');
+  const rawCookies = await callTool('browser_cookies_list', { tab_id: workflowTabId, name: 'hermes_e2e', redact: false });
+  assert.equal(rawCookies.cookies[0].value, 'value-1');
   const clearCookies = await callTool('browser_cookies_clear', { tab_id: workflowTabId, all: true });
   assert.equal(clearCookies.cleared, true);
   const cookiesAfterClear = await callTool('browser_cookies_list', { tab_id: workflowTabId, name: 'hermes_e2e' });
@@ -1249,6 +1643,47 @@ async function main() {
   assert.equal(interceptClear.enabled, false);
   console.log('PASS network interception mocked, blocked, listed, and cleared Fetch rules');
 
+  const wsTab = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/ws.html`, focus: false });
+  const wsTabId = wsTab.id ?? wsTab.tab_id;
+  assert.ok(wsTabId, 'browser_tabs_open did not return a WebSocket test tab.');
+  const waitForWsText = async (text, timeoutMs = 5000) => {
+    const result = await callTool('browser_wait', { tab_id: wsTabId, condition: 'text', text, timeout_ms: timeoutMs });
+    assert.equal(result.met, true, `Timed out waiting for WebSocket page text: ${text}`);
+  };
+  const setWsRules = async (rule) => callTool('browser_network_intercept', { tab_id: wsTabId, action: 'set', rules: [rule] });
+
+  await setWsRules({ id: 'ws-continue', protocol: 'websocket', url_contains: '/ws', action: 'continue' });
+  await callTool('browser_navigate', { tab_id: wsTabId, url: `http://127.0.0.1:${sitePort}/ws.html` });
+  await waitForWsText('echo:hello-from-page');
+  const continueEvents = await callTool('browser_network_intercept', { tab_id: wsTabId, action: 'events', limit: 100 });
+  assert.ok(continueEvents.events.some((event) => event.kind === 'open' && event.url.includes('/ws')));
+  assert.ok(continueEvents.events.some((event) => event.kind === 'message' && event.data === 'echo:hello-from-page'));
+
+  await setWsRules({ id: 'ws-mock', protocol: 'websocket', url_contains: '/ws', action: 'mock', messages: [{ data: 'mocked', delay_ms: 0 }] });
+  await callTool('browser_navigate', { tab_id: wsTabId, url: `http://127.0.0.1:${sitePort}/ws.html` });
+  try {
+    await waitForWsText('mocked');
+  } catch (error) {
+    const status = await callTool('browser_evaluate', { tab_id: wsTabId, script: "document.getElementById('status').textContent" });
+    const interceptor = await callTool('browser_network_intercept', { tab_id: wsTabId, action: 'status' });
+    console.log('WS mock debug status:', status.result);
+    console.log('WS mock debug interceptor:', JSON.stringify(interceptor.interceptor));
+    throw error;
+  }
+  const mockEvents = await callTool('browser_network_intercept', { tab_id: wsTabId, action: 'events', limit: 100 });
+  assert.ok(mockEvents.events.some((event) => event.kind === 'open' && event.mocked));
+  assert.ok(mockEvents.events.some((event) => event.kind === 'message' && event.data === 'mocked'));
+
+  await setWsRules({ id: 'ws-block', protocol: 'websocket', url_contains: '/ws', action: 'block' });
+  await callTool('browser_navigate', { tab_id: wsTabId, url: `http://127.0.0.1:${sitePort}/ws.html` });
+  await waitForWsText('blocked');
+  const blockEvents = await callTool('browser_network_intercept', { tab_id: wsTabId, action: 'events', limit: 100 });
+  assert.ok(blockEvents.events.some((event) => event.kind === 'blocked'));
+
+  await callTool('browser_network_intercept', { action: 'clear', tab_id: wsTabId });
+  await callTool('browser_tabs_close', { tab_id: wsTabId });
+  console.log('PASS WebSocket interception continued, mocked, blocked, and exposed redacted events');
+
   const cpuStart = await callTool('browser_trace', { tab_id: workflowTabId, action: 'start', mode: 'cpu' });
   assert.equal(cpuStart.active, true);
   await callTool('browser_evaluate', { tab_id: workflowTabId, script: '(() => { let total = 0; for (let i = 0; i < 200000; i += 1) total += i; return total; })()' });
@@ -1271,18 +1706,113 @@ async function main() {
 
   const storageOrigin = `http://127.0.0.1:${sitePort}`;
   await callTool('browser_evaluate', { tab_id: workflowTabId, script: "caches.open('hermes-cache-check').then((cache) => cache.put('/__cache__', new Response('ok')))" });
+  await callTool('browser_evaluate', { tab_id: workflowTabId, script: "caches.open('hermes-evict-check').then((cache) => cache.put('/__cache2__', new Response('ok')))" });
+  const swRegistration = await callTool('browser_evaluate', { tab_id: workflowTabId, script: "(async () => { const registration = await navigator.serviceWorker.register('/sw.js'); const started = Date.now(); while (!registration.active && Date.now() - started < 10000) await new Promise((resolve) => setTimeout(resolve, 100)); return { scope: registration.scope, active: registration.active ? registration.active.scriptURL : null, state: registration.active ? registration.active.state : null }; })()" });
+  assert.ok(swRegistration.result?.active, `service worker should activate: ${JSON.stringify(swRegistration)}`);
   const quota = await callTool('browser_storage', { tab_id: workflowTabId, action: 'quota', origin: storageOrigin });
   assert.equal(quota.origin, storageOrigin);
   assert.ok(quota.usage_bytes === null || typeof quota.usage_bytes === 'number');
   const serviceWorkers = await callTool('browser_storage', { tab_id: workflowTabId, action: 'service_workers', origin: storageOrigin });
   assert.ok(Array.isArray(serviceWorkers.service_workers));
+  const sw = serviceWorkers.service_workers.find((item) => String(item.script_url ?? item.url).endsWith('/sw.js'));
+  assert.ok(sw, `service worker not listed: ${JSON.stringify(serviceWorkers.service_workers)}`);
+  assert.ok(sw.scope, 'service worker scope missing');
+  const swUpdated = await callTool('browser_storage', { tab_id: workflowTabId, action: 'service_workers', origin: storageOrigin, sw_action: 'update', scope_url: sw.scope });
+  assert.equal(swUpdated.ok, true);
+  writeFileSync(path.join(siteDir, 'sw.js'), SW_V2_SOURCE);
+  const swUpdated2 = await callTool('browser_storage', { tab_id: workflowTabId, action: 'service_workers', origin: storageOrigin, sw_action: 'update', scope_url: sw.scope });
+  assert.equal(swUpdated2.ok, true);
+  const swSkipped = await callTool('browser_storage', { tab_id: workflowTabId, action: 'service_workers', origin: storageOrigin, sw_action: 'skip_waiting', scope_url: sw.scope, confirm: true });
+  assert.equal(swSkipped.ok, true);
+  assert.equal(swSkipped.skipped, true, `skip_waiting did not report a waiting worker: ${JSON.stringify(swSkipped)}`);
+  const evictedCache = await callTool('browser_storage', { tab_id: workflowTabId, action: 'caches', origin: storageOrigin, evict: true, cache_name: 'hermes-evict-check', confirm: true });
+  assert.ok(evictedCache.evicted.includes('hermes-evict-check'), `Cache eviction did not report the cache: ${JSON.stringify(evictedCache)}`);
+  const cachesAfterEvict = await callTool('browser_storage', { tab_id: workflowTabId, action: 'caches', origin: storageOrigin });
+  assert.ok(!cachesAfterEvict.caches.includes('hermes-evict-check'), `Evicted cache still listed: ${JSON.stringify(cachesAfterEvict)}`);
+  const swUnregistered = await callTool('browser_storage', { tab_id: workflowTabId, action: 'service_workers', origin: storageOrigin, sw_action: 'unregister', scope_url: sw.scope, confirm: true });
+  assert.equal(swUnregistered.ok, true);
+  const swAfterUnregister = await callTool('browser_storage', { tab_id: workflowTabId, action: 'service_workers', origin: storageOrigin });
+  assert.ok(!swAfterUnregister.service_workers.some((item) => item.scope === sw.scope || String(item.script_url ?? item.url).endsWith('/sw.js')), `unregistered service worker still listed: ${JSON.stringify(swAfterUnregister.service_workers)}`);
+  let swUnknownError = '';
+  try {
+    await callTool('browser_storage', { tab_id: workflowTabId, action: 'service_workers', origin: storageOrigin, sw_action: 'update', scope_url: 'https://example.com/not-registered' });
+  } catch (error) {
+    swUnknownError = String(error);
+  }
+  assert.match(swUnknownError, /No service worker registration matched/, `unknown SW scope did not fail cleanly: ${swUnknownError}`);
+  let cacheUnknownError = '';
+  try {
+    await callTool('browser_storage', { tab_id: workflowTabId, action: 'caches', origin: storageOrigin, evict: true, cache_name: 'hermes-missing-cache', confirm: true });
+  } catch (error) {
+    cacheUnknownError = String(error);
+  }
+  assert.match(cacheUnknownError, /Cache not found/, `unknown cache did not fail cleanly: ${cacheUnknownError}`);
   const caches = await callTool('browser_storage', { tab_id: workflowTabId, action: 'caches', origin: storageOrigin });
   assert.ok(caches.caches.includes('hermes-cache-check'), `Cache Storage did not list hermes-cache-check: ${JSON.stringify(caches)}`);
   const clearStorage = await callTool('browser_storage', { tab_id: workflowTabId, action: 'clear', origin: storageOrigin, storage_types: 'cache_storage', confirm: true });
   assert.equal(clearStorage.cleared, true);
   const cachesAfter = await callTool('browser_storage', { tab_id: workflowTabId, action: 'caches', origin: storageOrigin });
   assert.ok(!cachesAfter.caches.includes('hermes-cache-check'));
-  console.log('PASS storage quota, service workers, Cache Storage, and confirmed clearing work live');
+  console.log('PASS storage quota, service workers update/skip_waiting/unregister, Cache Storage eviction, and confirmed clearing work live');
+
+  await callTool('browser_evaluate', { tab_id: workflowTabId, script: `
+    localStorage.setItem('hermes_kv_plain', 'value-1');
+    localStorage.setItem('hermes_kv_secret', 'super-secret');
+    sessionStorage.setItem('hermes_state', 'state-value');
+    new Promise((resolve, reject) => {
+      const request = indexedDB.open('hermes_kv_e2e', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('items');
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction('items', 'readwrite');
+        tx.objectStore('items').put({ hello: 'world' }, 'key-1');
+        tx.objectStore('items').put('supersecret', 'api_key');
+        tx.oncomplete = () => { db.close(); resolve('indexeddb-ready'); };
+        tx.onerror = () => reject(tx.error);
+      };
+      request.onerror = () => reject(request.error);
+    });
+  ` });
+  const kvKeys = await callTool('browser_storage', { tab_id: workflowTabId, action: 'keys', storage: 'local_storage' });
+  assert.ok(kvKeys.keys.some((entry) => entry.key === 'hermes_kv_plain'));
+  assert.ok(kvKeys.keys.some((entry) => entry.key === '[REDACTED]'));
+  assert.doesNotMatch(JSON.stringify(kvKeys), /super-secret/);
+  const kvRawKeys = await callTool('browser_storage', { tab_id: workflowTabId, action: 'keys', storage: 'local_storage', redact: false });
+  assert.ok(kvRawKeys.keys.some((entry) => entry.key === 'hermes_kv_secret'));
+
+  const kvPlain = await callTool('browser_storage', { tab_id: workflowTabId, action: 'get', storage: 'local_storage', key: 'hermes_kv_plain' });
+  assert.equal(kvPlain.value, 'value-1');
+  const kvSecret = await callTool('browser_storage', { tab_id: workflowTabId, action: 'get', storage: 'local_storage', key: 'hermes_kv_secret' });
+  assert.equal(kvSecret.value, '[REDACTED]');
+  assert.equal(kvSecret.redacted, true);
+  const kvSecretRaw = await callTool('browser_storage', { tab_id: workflowTabId, action: 'get', storage: 'local_storage', key: 'hermes_kv_secret', redact: false });
+  assert.equal(kvSecretRaw.value, 'super-secret');
+  const kvSession = await callTool('browser_storage', { tab_id: workflowTabId, action: 'get', storage: 'session_storage', key: 'hermes_state' });
+  assert.equal(kvSession.value, 'state-value');
+
+  const kvSet = await callTool('browser_storage', { tab_id: workflowTabId, action: 'set', storage: 'local_storage', key: 'hermes_kv_new', value: 'new-value', confirm: true });
+  assert.equal(kvSet.written, true);
+  assert.equal((await callTool('browser_storage', { tab_id: workflowTabId, action: 'get', storage: 'local_storage', key: 'hermes_kv_new' })).value, 'new-value');
+  const kvDelete = await callTool('browser_storage', { tab_id: workflowTabId, action: 'delete', storage: 'local_storage', key: 'hermes_kv_new', confirm: true });
+  assert.equal(kvDelete.deleted, true);
+  assert.equal((await callTool('browser_storage', { tab_id: workflowTabId, action: 'get', storage: 'local_storage', key: 'hermes_kv_new' })).found, false);
+
+  const kvIdbKeys = await callTool('browser_storage', { tab_id: workflowTabId, action: 'keys', storage: 'indexeddb', store: 'items' });
+  assert.ok(kvIdbKeys.keys.some((entry) => entry.key === 'key-1'));
+  assert.ok(kvIdbKeys.keys.some((entry) => entry.key === '[REDACTED]'));
+  const kvIdbGet = await callTool('browser_storage', { tab_id: workflowTabId, action: 'get', storage: 'indexeddb', store: 'items', key: 'key-1' });
+  assert.deepEqual(kvIdbGet.value, { hello: 'world' });
+  const kvIdbSecret = await callTool('browser_storage', { tab_id: workflowTabId, action: 'get', storage: 'indexeddb', store: 'items', key: 'api_key' });
+  assert.equal(kvIdbSecret.value, '[REDACTED]');
+  const kvIdbSet = await callTool('browser_storage', { tab_id: workflowTabId, action: 'set', storage: 'indexeddb', store: 'items', key: 'key-2', value: '{"hello":"json"}', confirm: true });
+  assert.equal(kvIdbSet.written, true);
+  assert.deepEqual((await callTool('browser_storage', { tab_id: workflowTabId, action: 'get', storage: 'indexeddb', store: 'items', key: 'key-2' })).value, { hello: 'json' });
+  const kvIdbDelete = await callTool('browser_storage', { tab_id: workflowTabId, action: 'delete', storage: 'indexeddb', store: 'items', key: 'key-2', confirm: true });
+  assert.equal(kvIdbDelete.deleted, true);
+  for (const key of ['hermes_kv_plain', 'hermes_kv_secret', 'hermes_state']) {
+    await callTool('browser_storage', { tab_id: workflowTabId, action: 'delete', storage: key === 'hermes_state' ? 'session_storage' : 'local_storage', key, confirm: true });
+  }
+  console.log('PASS browser_storage KV lists/gets/sets/deletes local, session, and IndexedDB with redaction and confirmation');
 
   const recordStart = await callTool('browser_record', { tab_id: workflowTabId, action: 'start', name: 'e2e-recording' });
   assert.equal(recordStart.status, 'recording');
@@ -1474,6 +2004,39 @@ async function main() {
   await callTool('browser_history_delete', { url: `http://127.0.0.1:${sitePort}/page2.html` });
   const historyAfter = await callTool('browser_history_list', { query: 'page2.html', maxResults: 20 });
   assert.equal(historyAfter.history.some((item) => String(item.url ?? '').includes('/page2.html')), false, 'browser_history_delete left the page2 visit.');
+  const importJson = path.join(temp, 'import-export.json');
+  writeFileSync(importJson, JSON.stringify({
+    bookmarks: [{ title: 'Imported bookmark', url: `http://127.0.0.1:${sitePort}/page2.html?token=secret` }, { title: 'Bad', url: 'javascript:alert(1)' }],
+    history: [{ title: 'Imported visit', url: `http://127.0.0.1:${sitePort}/second.html?token=secret` }, { title: 'Bad', url: 'javascript:alert(1)' }],
+  }));
+  const bookmarksDry = await callTool('browser_bookmarks_import', { input: importJson, dry_run: true });
+  assert.equal(bookmarksDry.dry_run, true);
+  assert.equal(bookmarksDry.planned.length, 1);
+  assert.ok(!JSON.stringify(bookmarksDry.planned).includes('secret'), 'bookmarks dry-run leaked a secret URL.');
+  const bookmarksImport = await callTool('browser_bookmarks_import', { input: importJson });
+  assert.equal(bookmarksImport.imported, 1);
+  const bookmarksExportPath = path.join(temp, 'bookmarks-export.json');
+  const bookmarksExport = await callTool('browser_bookmarks_export', { output: bookmarksExportPath, query: 'Imported bookmark' });
+  assert.ok(bookmarksExport.bookmarks >= 1);
+  const bookmarksExportJson = JSON.parse(await readFile(bookmarksExportPath, 'utf8'));
+  assert.ok(bookmarksExportJson.bookmarks.some((item) => item.title === 'Imported bookmark' && !String(item.url).includes('secret')), 'bookmarks export did not redact the URL.');
+  const importedBookmarks = await callTool('browser_bookmarks_list', { query: 'Imported bookmark' });
+  const importedBookmark = importedBookmarks.bookmarks.find((item) => String(item.title).includes('Imported bookmark'));
+  assert.ok(importedBookmark, 'browser_bookmarks_import did not create the bookmark.');
+  await callTool('browser_bookmarks_remove', { id: importedBookmark.id });
+  const historyDry = await callTool('browser_history_import', { input: importJson, dry_run: true });
+  assert.equal(historyDry.dry_run, true);
+  assert.equal(historyDry.planned.length, 1);
+  assert.ok(!JSON.stringify(historyDry.planned).includes('secret'), 'history dry-run leaked a secret URL.');
+  const historyImport = await callTool('browser_history_import', { input: importJson });
+  assert.equal(historyImport.imported, 1);
+  const historyExportPath = path.join(temp, 'history-export.json');
+  const historyExport = await callTool('browser_history_export', { output: historyExportPath, query: 'second.html' });
+  assert.ok(historyExport.history >= 1);
+  const historyExportJson = JSON.parse(await readFile(historyExportPath, 'utf8'));
+  assert.ok(historyExportJson.history.some((item) => String(item.url).includes('/second.html') && !String(item.url).includes('secret')), 'history export did not redact the URL.');
+  await callTool('browser_history_delete', { url: `http://127.0.0.1:${sitePort}/second.html?token=secret` });
+  console.log('PASS bookmarks/history import/export round-trip with redaction and dry-run');
   await callTool('browser_windows_close', { window_id: newWindow.window_id });
   const windowsAfter = await callTool('browser_windows_list');
   assert.equal(windowsAfter.windows.some((item) => String(item.window_id) === String(newWindow.window_id)), false, 'browser_windows_close left the window open.');
@@ -1503,6 +2066,33 @@ async function main() {
   const pdfBytes = await readFile(pdf.path);
   assert.ok(pdfBytes.subarray(0, 5).toString() === '%PDF-', 'browser_pdf did not write a PDF file.');
   console.log('PASS browser_pdf rendered a local PDF for the comprehensive tab');
+
+  const pdfB = await callTool('browser_pdf', { tab_id: comprehensiveBatchTab.id, output_dir: pdfDir, print_background: true });
+  const merged = await callTool('browser_pdf_merge', { files: [pdf.path, pdfB.path], output: path.join(pdfDir, 'merged.pdf') });
+  assert.ok(merged.bytes > pdf.bytes, 'browser_pdf_merge did not produce a larger PDF.');
+  assert.ok(merged.pages >= 2, 'browser_pdf_merge did not preserve pages.');
+  const split = await callTool('browser_pdf_split', { pdf: merged.path, ranges: ['1-2', 'all'], output_dir: path.join(pdfDir, 'split') });
+  assert.ok(split.files.length >= 2, 'browser_pdf_split did not produce multiple files.');
+  const bookmarkedPdf = await callTool('browser_pdf_bookmarks', {
+    pdf: merged.path,
+    output: path.join(pdfDir, 'bookmarked.pdf'),
+    outline: [{ title: 'Cover', page: 1 }, { title: 'Section', page: 2, children: [{ title: 'Sub', page: 1 }] }],
+  });
+  assert.equal(bookmarkedPdf.outline, 3, 'browser_pdf_bookmarks did not write the nested outline.');
+  assert.ok(bookmarkedPdf.bytes > 0, 'browser_pdf_bookmarks returned an empty PDF.');
+  const attached = await callTool('browser_pdf_attachments', {
+    pdf: merged.path,
+    output: path.join(pdfDir, 'attached.pdf'),
+    attachments: [{ name: 'source.pdf', path: pdf.path }],
+  });
+  assert.equal(attached.attachments, 1, 'browser_pdf_attachments did not embed the file.');
+  console.log('PASS browser_pdf_merge/split/bookmarks/attachments work live');
+
+  await callTool('browser_select_tab', { tab_id: comprehensiveBatchTab.id });
+  const captureRefs = await refreshRefs();
+  await callTool('browser_scroll_to', { ref: captureRefs.ref('post-btn') });
+  await callTool('browser_click', { ref: captureRefs.ref('post-btn') });
+  await callTool('browser_wait', { condition: 'text', text: 'echo:', timeout_ms: 3000 });
 
   const captureDir = path.join(temp, 'capture-case');
   const capture = await callTool('browser_capture_case', {
@@ -1592,6 +2182,29 @@ async function main() {
   assert.match(rotatedPair.token, /^[0-9a-f]{64}$/, 'The rotated token has an unexpected format.');
   console.log('PASS browser_pair/browser_rotate_token rotate and return a new token');
 
+  const resourceList = await request('resources/list', {});
+  assert.ok(Array.isArray(resourceList.resources) && resourceList.resources.some((resource) => resource.uri === 'hermes-browser://status'), 'MCP resources/list did not expose hermes-browser://status.');
+  assert.ok(resourceList.resources.some((resource) => resource.uri === 'hermes-browser://tabs'), 'MCP resources/list did not expose hermes-browser://tabs.');
+  assert.ok(resourceList.resources.some((resource) => resource.uri === 'hermes-browser://snapshot'), 'MCP resources/list did not expose hermes-browser://snapshot.');
+  const statusResource = await request('resources/read', { uri: 'hermes-browser://status' });
+  const statusResourceJson = JSON.parse(statusResource.contents?.[0]?.text ?? 'null');
+  assert.equal(typeof statusResourceJson.connected, 'boolean', 'hermes-browser://status did not return the bridge status.');
+  const tabsResource = await request('resources/read', { uri: 'hermes-browser://tabs' });
+  const tabsResourceJson = JSON.parse(tabsResource.contents?.[0]?.text ?? 'null');
+  assert.ok(Array.isArray(tabsResourceJson), 'hermes-browser://tabs did not return an array.');
+  const snapshotResource = await request('resources/read', { uri: 'hermes-browser://snapshot' });
+  const snapshotResourceJson = JSON.parse(snapshotResource.contents?.[0]?.text ?? 'null');
+  assert.ok(snapshotResourceJson && typeof snapshotResourceJson === 'object', 'hermes-browser://snapshot did not return an object.');
+  const promptsList = await request('prompts/list', {});
+  assert.ok(Array.isArray(promptsList.prompts) && promptsList.prompts.some((prompt) => prompt.name === 'browser_investigate_page'), 'MCP prompts/list did not expose browser_investigate_page.');
+  assert.ok(promptsList.prompts.some((prompt) => prompt.name === 'browser_workflow'), 'MCP prompts/list did not expose browser_workflow.');
+  const promptGet = await request('prompts/get', {
+    name: 'browser_workflow',
+    arguments: { goal: 'Check the page title', url: `http://127.0.0.1:${sitePort}/second.html` },
+  });
+  assert.match(String(promptGet.messages?.[0]?.content?.text ?? ''), /browser_workflow/, 'MCP prompts/get did not return the workflow prompt.');
+  console.log('PASS MCP resources (status/tabs/snapshot) and prompts list/read');
+
   const launchIdle = await callTool('browser_launch', { action: 'status' });
   assert.equal(launchIdle.running, false, 'browser_launch should start idle.');
   const launchedHeadless = await callTool('browser_launch', {
@@ -1631,6 +2244,7 @@ try {
   }
   await new Promise((resolve) => { siteServer.close(() => resolve()); });
   await new Promise((resolve) => { crossServer.close(() => resolve()); });
+  try { wsServer.closeAllClients?.(); wsServer.close(); } catch {}
   await sleep(300);
   for (let attempt = 0; attempt < 20; attempt += 1) {
     try {

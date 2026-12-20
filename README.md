@@ -4,7 +4,7 @@
 
 Hermes Browser is a local Chrome extension and MCP server that gives Hermes Agent and other MCP clients direct control of an open Chrome browser. The agent can find and select a tab, attach it for control, read page context, interact with controls, and use network, console, accessibility, screenshot, evidence, and automation capabilities.
 
-The plugin exposes 86 MCP tools. Chrome 116+ and Node.js 20+ are required.
+The plugin exposes 106 MCP tools. Chrome 116+ and Node.js 20+ are required.
 
 > Local-first: the bridge listens on loopback and requires a pairing token. Chrome internal and privileged pages cannot be controlled by an extension.
 
@@ -110,7 +110,7 @@ See [Usage](docs/usage.md) for workflows and [MCP tools](docs/tools.md) for the 
 
 ## MCP tools
 
-86 tools across setup/pairing, tabs, page reading/actions, network/console/evidence, automation, browser-level controls, windows/bookmarks/history/PDF/downloads, saved tab groups, and launch/extension/REA.
+106 tools across setup/pairing, tabs, page reading/actions, network/console/evidence, automation, audit, browser-level controls, windows/bookmarks/history/PDF/downloads, saved tab groups, and launch/extension/REA.
 
 Full reference: [MCP tools](docs/tools.md).
 
@@ -119,16 +119,17 @@ Full reference: [MCP tools](docs/tools.md).
 | `browser_status` | Reports bridge connectivity and tabs currently attached to the extension; use `browser_tabs` to list all open tabs. |
 
 <details>
-<summary>All 86 tool names (descriptions and parameters in docs/tools.md)</summary>
+<summary>All 88 tool names (descriptions and parameters in docs/tools.md)</summary>
 
 - **Setup and pairing:** `browser_status`, `browser_setup`, `browser_rotate_token`, `browser_pair`
-- **Tabs:** `browser_tabs`, `browser_select_tab`, `browser_activate_tab`, `browser_tabs_open`, `browser_tabs_focus`, `browser_tabs_close`, `browser_tabs_pin`, `browser_tabs_unpin`, `browser_tabs_duplicate`, `browser_tabs_move`, `browser_tabs_close_many`, `browser_tabs_group`, `browser_tabs_ungroup`
-- **Reading the page:** `browser_snapshot`, `browser_frames`, `browser_find`, `browser_evaluate`, `browser_accessibility_snapshot`
-- **Page actions:** `browser_navigate`, `browser_back`, `browser_forward`, `browser_reload`, `browser_stop`, `browser_click`, `browser_hover`, `browser_drag`, `browser_fill`, `browser_fill_form`, `browser_upload`, `browser_select`, `browser_check`, `browser_type`, `browser_press`, `browser_scroll`, `browser_scroll_to`, `browser_wait`, `browser_screenshot`, `browser_dialog`
+- **Tabs:** `browser_tabs`, `browser_select_tab`, `browser_activate_tab`, `browser_tabs_open`, `browser_tabs_focus`, `browser_tabs_close`, `browser_tabs_pin`, `browser_tabs_unpin`, `browser_tabs_duplicate`, `browser_tabs_move`, `browser_tabs_close_many`, `browser_tabs_group`, `browser_tabs_ungroup`, `browser_tabs_discard`, `browser_tabs_restore`, `browser_tabs_search`, `browser_sessions`
+- **Reading the page:** `browser_snapshot`, `browser_frames`, `browser_find`, `browser_evaluate`, `browser_accessibility_snapshot`, `browser_accessibility_audit`
+- **Page actions:** `browser_navigate`, `browser_back`, `browser_forward`, `browser_reload`, `browser_stop`, `browser_click`, `browser_hover`, `browser_drag`, `browser_fill`, `browser_fill_form`, `browser_upload`, `browser_select`, `browser_check`, `browser_type`, `browser_press`, `browser_scroll`, `browser_scroll_to`, `browser_wait`, `browser_screenshot`, `browser_visual_diff`, `browser_dialog`
 - **Network, console, and evidence:** `browser_requests`, `browser_network_list`, `browser_network_get`, `browser_clear_requests`, `browser_console`, `browser_capture_case`
 - **Automation:** `browser_batch`, `browser_watch_start`, `browser_watch_stop`, `browser_watch_events`, `browser_watch_status`, `browser_workflow`, `browser_record`, `browser_schedule`
-- **Browser-level controls:** `browser_set_permission`, `browser_clear_permissions`, `browser_emulate`, `browser_clear_emulation`, `browser_network_conditions`, `browser_clear_network_conditions`, `browser_trace`, `browser_network_intercept`, `browser_storage`, `browser_cookies_list`, `browser_cookies_set`, `browser_cookies_clear`
-- **Windows, bookmarks, history, PDF, downloads:** `browser_downloads`, `browser_windows_list`, `browser_windows_open`, `browser_windows_focus`, `browser_windows_close`, `browser_bookmarks_list`, `browser_bookmarks_create`, `browser_bookmarks_remove`, `browser_history_list`, `browser_history_delete`, `browser_pdf`, `browser_downloads_cancel`, `browser_downloads_show`, `browser_downloads_clear`
+- **Audit:** `browser_audit_log`
+- **Browser-level controls:** `browser_set_permission`, `browser_clear_permissions`, `browser_emulate`, `browser_clear_emulation`, `browser_network_conditions`, `browser_clear_network_conditions`, `browser_trace`, `browser_performance`, `browser_network_intercept`, `browser_storage`, `browser_cookies_list`, `browser_cookies_set`, `browser_cookies_clear`
+- **Windows, bookmarks, history, PDF, downloads:** `browser_downloads`, `browser_windows_list`, `browser_windows_open`, `browser_windows_focus`, `browser_windows_close`, `browser_windows_set_bounds`, `browser_bookmarks_list`, `browser_bookmarks_create`, `browser_bookmarks_remove`, `browser_bookmarks_export`, `browser_bookmarks_import`, `browser_history_list`, `browser_history_delete`, `browser_history_export`, `browser_history_import`, `browser_pdf`, `browser_pdf_merge`, `browser_pdf_split`, `browser_pdf_bookmarks`, `browser_pdf_attachments`, `browser_downloads_wait`, `browser_downloads_pause`, `browser_downloads_resume`, `browser_downloads_cancel`, `browser_downloads_show`, `browser_downloads_clear`
 - **Saved tab groups:** `browser_tab_groups`
 - **Launch, extension, and REA:** `browser_launch`, `browser_extension`, `browser_rea`
 </details>
@@ -171,7 +172,8 @@ Start with `browser_setup`/`browser_status` in Hermes or `node /path/to/hermes-b
 | Install and verify | [Installation](docs/installation.md) |
 | Setup, pairing, token recovery | [Setup and pairing](docs/setup-and-pairing.md) |
 | Everyday usage and limits | [Usage](docs/usage.md) |
-| Tool reference (86 tools) | [MCP tools](docs/tools.md) |
+| Tool reference (106 tools) | [MCP tools](docs/tools.md) |
+| Capabilities and limits (0.2.11) | [Capabilities](docs/capabilities.md) |
 | Evidence bundles and REA | [Capture and REA](docs/capture-and-rea.md) |
 | Security model and data handling | [Security and privacy](docs/security-and-privacy.md) |
 | Troubleshooting | [Troubleshooting](docs/troubleshooting.md) |

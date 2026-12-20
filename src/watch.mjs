@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { configuredOutputRoots, resolveOutputPath } from './path-policy.mjs';
 
 const digest = (value) => createHash('sha256').update(JSON.stringify(value ?? null)).digest('hex').slice(0, 16);
 const rows = (value) => Array.isArray(value) ? value : Array.isArray(value?.rows) ? value.rows : [];
@@ -13,7 +14,7 @@ const eventKind = (method) => {
   return 'cdp';
 };
 
-export function createWatcherManager({ broker, now = () => Date.now(), outputRoot = process.cwd() } = {}) {
+export function createWatcherManager({ broker, now = () => Date.now(), outputRoot = process.cwd(), allowedRoots = configuredOutputRoots(), watchers: watchersStore = null, restore = true } = {}) {
   if (!broker || typeof broker.request !== 'function') throw new TypeError('A broker with request() is required.');
   const watchers = new Map();
   let sequence = 0;
@@ -45,6 +46,104 @@ export function createWatcherManager({ broker, now = () => Date.now(), outputRoo
       overflow: watcher.overflow,
     };
   }
+
+  const serializableWatcher = (watcher) => ({
+    id: watcher.id,
+    mode: watcher.mode,
+    tab_id: watcher.tab_id,
+    intervalMs: watcher.intervalMs,
+    durationMs: watcher.durationMs,
+    includeDom: watcher.includeDom,
+    includeNetwork: watcher.includeNetwork,
+    includeConsole: watcher.includeConsole,
+    includeScreenshots: watcher.includeScreenshots,
+    outputDir: watcher.outputDir,
+    maxEvents: watcher.maxEvents,
+    startedAt: watcher.startedAt,
+    stoppedAt: watcher.stoppedAt,
+    reason: watcher.reason,
+    lastError: watcher.lastError,
+    fileError: watcher.fileError,
+    overflow: watcher.overflow,
+    eventSeq: watcher.eventSeq,
+    events: watcher.events.slice(-200),
+    persist: watcher.persist !== false,
+  });
+
+  const persistAll = () => {
+    if (!watchersStore) return;
+    try {
+      watchersStore.write([...watchers.values()].map(serializableWatcher));
+    } catch (error) {
+      console.error(`hermes-browser: could not persist watcher state: ${error.message}`);
+    }
+  };
+
+  const persist = (watcher) => {
+    if (!watchersStore || watcher.persist === false) return;
+    persistAll();
+  };
+
+  const restoreWatchers = () => {
+    if (!watchersStore || !restore) return;
+    let stored = [];
+    let readable = true;
+    try {
+      stored = watchersStore.read();
+    } catch (error) {
+      console.warn(`hermes-browser: watcher state unavailable: ${error.message}`);
+      readable = false;
+      stored = [];
+    }
+    let restored = 0;
+    for (const raw of stored) {
+      if (!raw || typeof raw !== 'object') continue;
+      if (typeof raw.id !== 'string' || raw.id === '') continue;
+      const tabId = Number.isInteger(raw.tab_id) && raw.tab_id > 0 ? raw.tab_id : null;
+      const intervalMs = Number.isInteger(raw.intervalMs) && raw.intervalMs >= 250 ? raw.intervalMs : 1000;
+      const durationMs = Number.isInteger(raw.durationMs) && raw.durationMs >= 0 ? raw.durationMs : 0;
+      const startedAt = Number.isFinite(raw.startedAt) ? raw.startedAt : now();
+      const watcher = {
+        id: raw.id,
+        mode: raw.mode === 'events' ? 'events' : 'polling',
+        tab_id: tabId,
+        intervalMs,
+        durationMs,
+        deadline: durationMs > 0 ? startedAt + durationMs : 0,
+        includeDom: raw.includeDom ?? true,
+        includeNetwork: raw.includeNetwork ?? true,
+        includeConsole: raw.includeConsole ?? true,
+        includeScreenshots: raw.includeScreenshots ?? false,
+        outputDir: typeof raw.outputDir === 'string' ? raw.outputDir : null,
+        maxEvents: Number.isInteger(raw.maxEvents) && raw.maxEvents >= 10 ? raw.maxEvents : 1000,
+        events: Array.isArray(raw.events) ? raw.events.slice(-200) : [],
+        seenNetwork: new Set(),
+        seenConsole: new Set(),
+        eventSeq: Number.isInteger(raw.eventSeq) ? raw.eventSeq : 0,
+        running: false,
+        errors: 0,
+        startedAt,
+        stoppedAt: Number.isFinite(raw.stoppedAt) ? raw.stoppedAt : now(),
+        reason: typeof raw.reason === 'string' ? raw.reason : 'server_restart',
+        lastError: typeof raw.lastError === 'string' ? raw.lastError : null,
+        fileError: typeof raw.fileError === 'string' ? raw.fileError : null,
+        overflow: Boolean(raw.overflow),
+        listener: null,
+        timer: null,
+        persist: raw.persist !== false,
+      };
+      if (!watcher.stoppedAt) {
+        watcher.stoppedAt = now();
+        watcher.reason = 'server_restart';
+      }
+      watchers.set(watcher.id, watcher);
+      const match = /^watch_(\d+)$/.exec(watcher.id);
+      if (match) sequence = Math.max(sequence, Number(match[1]));
+      restored += 1;
+    }
+    if (readable && restored > 0) persistAll();
+  };
+  restoreWatchers();
 
   async function emit(watcher, event) {
     if (watcher.events.length >= watcher.maxEvents) {
@@ -183,7 +282,15 @@ export function createWatcherManager({ broker, now = () => Date.now(), outputRoo
     if (!Number.isInteger(durationMs) || durationMs < 0 || durationMs > 86400000) throw new Error('duration_ms must be between 0 and 86400000 (0 means until stopped).');
     const maxEvents = options.max_events ?? 1000;
     if (!Number.isInteger(maxEvents) || maxEvents < 10 || maxEvents > 10000) throw new Error('max_events must be between 10 and 10000.');
-    const outputDir = options.output_dir ? path.resolve(outputRoot, options.output_dir) : null;
+    const requestedOutputDir = options.output_dir ? path.resolve(outputRoot, options.output_dir) : null;
+    const outputDir = requestedOutputDir
+      ? (await resolveOutputPath(requestedOutputDir, {
+        roots: allowedRoots,
+        cwd: outputRoot,
+        allowDirectory: true,
+        label: 'Watcher output directory',
+      })).realPath
+      : null;
 
     const watcher = {
       id: `watch_${++sequence}`,
@@ -211,6 +318,7 @@ export function createWatcherManager({ broker, now = () => Date.now(), outputRoo
       fileError: null,
       lastDomHash: null,
       overflow: false,
+      persist: options.persist !== false,
       listener: null,
       timer: null,
     };
@@ -236,6 +344,7 @@ export function createWatcherManager({ broker, now = () => Date.now(), outputRoo
         });
       };
       broker.on('browser_event', watcher.listener);
+      persist(watcher);
       if (durationMs > 0) {
         watcher.timer = setTimeout(() => {
           watcher.running = false;
@@ -247,6 +356,7 @@ export function createWatcherManager({ broker, now = () => Date.now(), outputRoo
       return summary(watcher);
     }
     void loop(watcher);
+    persist(watcher);
     return summary(watcher);
   }
 
@@ -268,6 +378,7 @@ export function createWatcherManager({ broker, now = () => Date.now(), outputRoo
       watcher.listener = null;
       await broker.request('browser.watch.events_stop', { tab_id: watcher.tab_id }).catch(() => {});
     }
+    persist(watcher);
     return summary(watcher);
   }
 

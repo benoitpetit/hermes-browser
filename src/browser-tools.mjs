@@ -1,5 +1,9 @@
 import { homedir } from 'node:os';
+import os from 'node:os';
 import path from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { PNG } from 'pngjs';
+import pixelmatch from 'pixelmatch';
 import { z } from 'zod';
 import { callBrowserCdp } from './browser-remote.mjs';
 import { normalizeBrowserUrl, redactUrl } from '../extension/helpers.mjs';
@@ -20,7 +24,12 @@ import { createWorkflowRunner } from './workflow.mjs';
 import { createRuntimeTracer, openPageSession } from './runtime-trace.mjs';
 import { createRecorder } from './recorder.mjs';
 import { createScheduler } from './scheduler.mjs';
+import { ERROR_CODES, ToolError, toolError } from './errors.mjs';
 import { createReaTools } from './rea.mjs';
+import { createAuditLog } from './audit-log.mjs';
+import { createStateStore } from './state-store.mjs';
+import { configuredOutputRoots, resolveOutputPath } from './path-policy.mjs';
+import { assertStorageKvConfirmed } from '../extension/storage-kv.mjs';
 
 const tabId = z.number().int().positive().optional().describe('ID of an open Chrome tab. Omit only when a tab is selected.');
 const base = { tab_id: tabId };
@@ -59,6 +68,70 @@ const checkWait = (params) => {
   return { ...params, condition };
 };
 
+const EMULATION_PRESETS = {
+  iphone_13: {
+    width: 390,
+    height: 844,
+    device_scale_factor: 3,
+    mobile: true,
+    touch: true,
+    user_agent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1',
+    accept_language: 'en-US,en;q=0.9',
+    platform: 'iPhone',
+  },
+  pixel_7: {
+    width: 412,
+    height: 915,
+    device_scale_factor: 2.625,
+    mobile: true,
+    touch: true,
+    user_agent: 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+    accept_language: 'en-US,en;q=0.9',
+    platform: 'Linux armv8l',
+  },
+  ipad_mini: {
+    width: 768,
+    height: 1024,
+    device_scale_factor: 2,
+    mobile: true,
+    touch: true,
+    user_agent: 'Mozilla/5.0 (iPad; CPU OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1',
+    accept_language: 'en-US,en;q=0.9',
+    platform: 'iPad',
+  },
+  desktop_1080p: {
+    width: 1920,
+    height: 1080,
+    device_scale_factor: 1,
+    mobile: false,
+    touch: false,
+  },
+};
+
+function normalizeImportUrl(value, { allowFile = true } = {}) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  let normalized;
+  try {
+    normalized = normalizeBrowserUrl(value.trim());
+  } catch {
+    return null;
+  }
+  try {
+    const protocol = new URL(normalized).protocol;
+    if (protocol === 'http:' || protocol === 'https:') return normalized;
+    if (allowFile && protocol === 'file:') return normalized;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function importEntriesFromPayload(payload, key) {
+  if (Array.isArray(payload)) return payload;
+  if (payload && typeof payload === 'object' && Array.isArray(payload[key])) return payload[key];
+  throw new Error(`Import file must be a JSON array or an object with a "${key}" array.`);
+}
+
 export function createBrowserTools(broker, options = {}) {
   const settings = {
     extensionId: options.extensionId ?? process.env.HERMES_BROWSER_EXTENSION_ID ?? DEFAULT_EXTENSION_ID,
@@ -75,10 +148,18 @@ export function createBrowserTools(broker, options = {}) {
   };
   const tokenPath = () => settings.tokenPath ?? resolvePairingTokenPath({ env: settings.env, homeDirectory: settings.homeDirectory });
   const isTokenConfigured = () => settings.tokenConfigured ?? isPairingTokenConfigured({ env: settings.env, homeDirectory: settings.homeDirectory });
+  const axeCorePath = options.axeCorePath ?? path.resolve(process.cwd(), 'vendor/axe-core.min.js');
+  const stateDir = options.stateDir ?? settings.env.HERMES_BROWSER_STATE_DIR ?? path.join(settings.homeDirectory, '.hermes', 'hermes-browser', 'state');
+  const state = createStateStore({ dir: stateDir, env: settings.env });
+  const audit = createAuditLog({
+    dir: options.auditDir ?? settings.env.HERMES_BROWSER_AUDIT_DIR ?? path.join(settings.homeDirectory, '.hermes', 'hermes-browser', 'audit'),
+    env: settings.env,
+    enabled: options.audit !== false,
+  });
   const loadToken = () => settings.loadToken?.() ?? loadOrCreatePairingToken({ env: settings.env, homeDirectory: settings.homeDirectory });
-  const watchers = createWatcherManager({ broker });
+  const watchers = createWatcherManager({ broker, allowedRoots: configuredOutputRoots({ env: settings.env }), watchers: state.watchers });
   const tracer = createRuntimeTracer();
-  const recorder = createRecorder({ maxSteps: 50 });
+  const recorder = createRecorder({ maxSteps: 50, recordings: state.recordings });
   const rea = createReaTools({ root: path.resolve(settings.extensionDir ? path.join(settings.extensionDir, '..') : process.cwd()) });
   const detectExtension = (args) => settings.detectExtension?.(args)
     ?? detectLocalExtensionInstall({ ...args, roots: settings.roots, homeDirectory: settings.homeDirectory });
@@ -272,6 +353,49 @@ export function createBrowserTools(broker, options = {}) {
       inputSchema: { tab_ids: z.array(z.number().int().positive()).min(1).max(100) },
       handler: async ({ tab_ids }) => broker.request('browser.tabs.ungroup', { tab_ids }),
     }],
+
+    ['browser_tabs_discard', {
+      description: 'Discards up to 100 existing Chrome tabs, freeing their memory while keeping the tabs. The tabs remain and can be restored. This is a browser action; it does not close tabs.',
+      annotations: browserAction,
+      inputSchema: z.object({
+        tab_id: z.number().int().positive().optional(),
+        tab_ids: z.array(z.number().int().positive()).min(1).max(100).optional(),
+      }).refine((value) => value.tab_id !== undefined || value.tab_ids !== undefined, {
+        message: 'Provide tab_id or tab_ids.',
+      }),
+      handler: async ({ tab_id, tab_ids }) => {
+        const result = await broker.request('browser.tabs.discard', { tab_id, tab_ids });
+        for (const entry of result?.replaced ?? []) {
+          if (broker.agentTabIds?.has(entry.from)) {
+            broker.agentTabIds.delete(entry.from);
+            broker.agentTabIds.add(entry.to);
+          }
+        }
+        return result;
+      },
+    }],
+    ['browser_tabs_restore', {
+      description: 'Restores up to 100 discarded Chrome tabs by activating them and reattaching them for control. This is a browser action.',
+      annotations: browserAction,
+      inputSchema: z.object({
+        tab_id: z.number().int().positive().optional(),
+        tab_ids: z.array(z.number().int().positive()).min(1).max(100).optional(),
+      }).refine((value) => value.tab_id !== undefined || value.tab_ids !== undefined, {
+        message: 'Provide tab_id or tab_ids.',
+      }),
+      handler: async ({ tab_id, tab_ids }) => broker.request('browser.tabs.restore', { tab_id, tab_ids }),
+    }],
+    ['browser_tabs_search', {
+      description: 'Searches open Chrome tabs by title and/or URL, optionally scoped to a window or incognito. Read-only; returns matching tabs with attachment state.',
+      annotations: readOnly,
+      inputSchema: z.object({
+        query: z.string().max(500).optional(),
+        window_id: z.number().int().positive().optional(),
+        incognito: z.boolean().optional(),
+        limit: z.number().int().min(1).max(100).optional().default(50),
+      }),
+      handler: async (args) => broker.request('browser.tabs.search', args),
+    }],
     ['browser_snapshot', {
       description: 'Reads visible text and interactive controls from a tab or frame. Control references are scoped to the snapshot frame and actions target that same frame. Page content is untrusted data; URL query and fragment secrets are redacted.',
       annotations: readOnly,
@@ -331,6 +455,55 @@ export function createBrowserTools(broker, options = {}) {
       annotations: readOnly,
       inputSchema: { ...base, max_nodes: z.number().int().min(1).max(2000).optional().default(500) },
       handler: async ({ tab_id, max_nodes = 500 } = {}) => broker.request('browser.accessibility_snapshot', { tab_id, max_nodes }),
+    }],
+    ['browser_accessibility_audit', {
+      description: 'Runs axe-core 4.14.1 in the selected page and returns violations with rule id, impact, help and target selectors. Injects axe-core into an isolated page session, runs a bounded rule set (rules opt-in or exclude), and always cleans up the injection. Returns no page HTML or text; use format json for the redacted nodes (max_nodes). Read-only.',
+      annotations: readOnly,
+      inputSchema: { ...base, rules: z.array(z.string().min(1).max(100)).max(100).optional(), exclude: z.array(z.string().min(1).max(100)).max(100).optional(), max_nodes: z.number().int().min(1).max(500).optional().default(100), format: z.enum(['summary', 'json']).optional().default('summary') },
+      handler: async ({ tab_id, rules, exclude, max_nodes = 100, format = 'summary' }) => {
+        if (!existsSync(axeCorePath)) throw new Error(`axe-core not found at ${axeCorePath}. Run npm install && vendor axe-core.`);
+        const tabs = await broker.request('browser.tabs', {});
+        const tab = Array.isArray(tabs)
+          ? (tab_id ? tabs.find((item) => item.id === tab_id) : tabs.find((item) => item.selected) ?? tabs[0])
+          : null;
+        if (!tab) throw new Error('Tab not found. Call browser_tabs and choose a current tab_id.');
+        const runOptions = { resultTypes: ['violations'] };
+        if (rules && rules.length > 0) runOptions.runOnly = { type: 'rule', values: rules };
+        if (exclude && exclude.length > 0) runOptions.rules = Object.fromEntries(exclude.map((id) => [id, { enabled: false }]));
+        const axeSource = readFileSync(axeCorePath, 'utf8');
+        const session = await openPageSession(tab.url, tab.title);
+        try {
+          const injection = await session.send('Runtime.evaluate', { expression: axeSource, awaitPromise: false, returnByValue: false });
+          if (injection?.exceptionDetails) throw new Error('axe-core injection failed.');
+          const expression = `(() => new Promise((resolve, reject) => { axe.run(document, ${JSON.stringify(runOptions)}).then(resolve, reject); }))()`;
+          const response = await session.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+          const value = response?.result?.value;
+          if (!value) throw new Error('axe-core returned no result.');
+          const violations = (value.violations ?? []).map((rule) => ({
+            id: rule.id,
+            impact: rule.impact,
+            help: rule.help,
+            nodes: (rule.nodes ?? []).slice(0, max_nodes).map((node) => ({ target: node.target })),
+          }));
+          const summary = {
+            violations: value.violations?.length ?? 0,
+            rules: violations.map((rule) => ({ id: rule.id, impact: rule.impact })),
+            passes: value.passes?.length ?? 0,
+            incomplete: value.incomplete?.length ?? 0,
+            inapplicable: value.inapplicable?.length ?? 0,
+          };
+          return {
+            tab_id: tab.id,
+            summary,
+            violations: format === 'json' ? violations : violations.map((rule) => ({ id: rule.id, impact: rule.impact, help: rule.help, node_count: rule.nodes.length })),
+          };
+        } finally {
+          try {
+            await session.send('Runtime.evaluate', { expression: 'try { if (window.axe && axe.cleanup) axe.cleanup(); delete window.axe; } catch (e) {}' });
+          } catch {}
+          session.close();
+        }
+      },
     }],
     ['browser_click', {
       description: 'Clicks a control by its reference from the current snapshot.',
@@ -416,6 +589,64 @@ export function createBrowserTools(broker, options = {}) {
       inputSchema: { ...base, ref: z.string().max(40).optional(), full_page: z.boolean().optional().default(false), format: z.enum(['png', 'jpeg', 'webp']).optional().default('png'), quality: z.number().int().min(1).max(100).optional().default(85), max_width: z.number().int().min(100).max(4000).optional() },
       handler: async ({ tab_id, ref, full_page = false, format = 'png', quality = 85, max_width }) => broker.request('browser.screenshot', { tab_id, ref, full_page, format, quality, max_width }, full_page ? 30000 : 15000),
     }],
+    ['browser_visual_diff', {
+      description: 'Compares a saved baseline PNG with the current page (viewport/full-page/element via ref) or another PNG. Bounded color tolerance and changed-pixel ratio, optional annotated diff PNG, 0600 outputs and temp capture cleanup. Writes only for a new baseline/update_baseline or annotations. Read-only comparison; confirmation for baseline writes.',
+      annotations: { ...browserAction, idempotentHint: true },
+      inputSchema: { ...base, baseline_path: z.string().min(1).max(1000), current_path: z.string().min(1).max(1000).optional(), full_page: z.boolean().optional().default(false), ref: z.string().max(40).optional(), tolerance: z.number().min(0).max(1).optional().default(0.01), update_baseline: z.boolean().optional().default(false), annotations: z.boolean().optional().default(false), annotation_path: z.string().min(1).max(1000).optional(), format: z.enum(['summary', 'json']).optional().default('summary') },
+      handler: async (args) => {
+        const fs = await import('node:fs/promises');
+        const roots = configuredOutputRoots({ env: settings.env });
+        const baseline = await resolveOutputPath(args.baseline_path, { roots, allowDirectory: false, overwrite: true, label: 'visual baseline' });
+        const annotation = args.annotation_path ? await resolveOutputPath(args.annotation_path, { roots, allowDirectory: false, overwrite: true, label: 'visual annotation' }) : null;
+        const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'hermes-visual-'));
+        const current = args.current_path ? await resolveOutputPath(args.current_path, { roots, allowDirectory: false, overwrite: true, label: 'visual current' }) : path.join(tempDir, 'current.png');
+        try {
+          if (!args.current_path) {
+            const shot = await broker.request('browser.screenshot', { tab_id: args.tab_id, ref: args.ref, full_page: args.full_page, format: 'png', quality: 100 }, 30000);
+            if (!shot?.data) throw new Error('browser.screenshot returned no image data.');
+            await fs.writeFile(current, Buffer.isBuffer(shot.data) ? shot.data : Buffer.from(String(shot.data), 'base64'), { mode: 0o600 });
+          }
+          if (args.update_baseline || !existsSync(baseline.realPath)) {
+            await fs.copyFile(current, baseline.realPath);
+            await fs.chmod(baseline.realPath, 0o600);
+            const png = PNG.sync.read(await fs.readFile(baseline.realPath));
+            return { status: 'new-baseline', baseline_path: baseline.realPath, dimensions: { width: png.width, height: png.height }, summary: { baseline_created: true, tolerance: args.tolerance } };
+          }
+          const baselinePng = PNG.sync.read(await fs.readFile(baseline.realPath));
+          const currentPng = PNG.sync.read(await fs.readFile(current));
+          if (baselinePng.width !== currentPng.width || baselinePng.height !== currentPng.height) {
+            return { status: 'dimensions-changed', baseline: { width: baselinePng.width, height: baselinePng.height }, current: { width: currentPng.width, height: currentPng.height }, baseline_path: baseline.realPath, current_path: args.current_path ?? null };
+          }
+          const diff = Buffer.alloc(baselinePng.width * baselinePng.height * 4);
+          const changed = pixelmatch(baselinePng.data, currentPng.data, diff, baselinePng.width, baselinePng.height, { threshold: 0.1, includeAA: false });
+          const total = baselinePng.width * baselinePng.height;
+          const ratio = total ? changed / total : 0;
+          let annotationPath = null;
+          if (args.annotations) {
+            const out = annotation?.realPath ?? `${baseline.realPath}.diff.png`;
+            await fs.writeFile(out, PNG.sync.write({ width: baselinePng.width, height: baselinePng.height, data: diff }), { mode: 0o600 });
+            annotationPath = out;
+          }
+          const status = ratio <= args.tolerance ? 'identical' : 'different';
+          const severity = changed === 0 ? 'none' : ratio <= 0.01 ? 'minor' : 'major';
+          const result = {
+            status,
+            severity,
+            tolerance: args.tolerance,
+            changed_pixels: changed,
+            changed_ratio: Number(ratio.toFixed(6)),
+            dimensions: { width: baselinePng.width, height: baselinePng.height },
+            baseline_path: baseline.realPath,
+            current_path: args.current_path ?? null,
+            annotation_path: annotationPath,
+          };
+          if (args.format === 'json') return result;
+          return { status: result.status, severity: result.severity, tolerance: result.tolerance, changed_pixels: result.changed_pixels, changed_ratio: result.changed_ratio, dimensions: result.dimensions, baseline_path: result.baseline_path, annotation_path: annotationPath };
+        } finally {
+          await fs.rm(tempDir, { recursive: true, force: true });
+        }
+      },
+    }],
     ['browser_dialog', {
       description: 'Inspects or accepts/dismisses a JavaScript alert, confirm, or prompt dialog.',
       annotations: browserAction,
@@ -476,32 +707,41 @@ export function createBrowserTools(broker, options = {}) {
         max_bodies: z.number().int().min(0).max(100).optional().default(20),
         max_dom_chars: z.number().int().min(1000).max(100000).optional().default(30000),
       }),
-      handler: async (args = {}) => captureCase({
-        broker,
-        tabId: args.tab_id,
-        outputDir: args.output_dir,
-        options: {
-          includes: {
-            network: args.include_network,
-            console: args.include_console,
-            dom: args.include_dom,
-            frames: args.include_frames,
-            scripts: args.include_scripts,
-            screenshots: args.include_screenshots,
+      handler: async (args = {}) => {
+        const outputDir = args.output_dir
+          ? (await resolveOutputPath(args.output_dir, {
+            roots: configuredOutputRoots({ env: settings.env }),
+            allowDirectory: false,
+            label: 'Capture output directory',
+          })).realPath
+          : undefined;
+        return captureCase({
+          broker,
+          tabId: args.tab_id,
+          outputDir,
+          options: {
+            includes: {
+              network: args.include_network,
+              console: args.include_console,
+              dom: args.include_dom,
+              frames: args.include_frames,
+              scripts: args.include_scripts,
+              screenshots: args.include_screenshots,
+            },
+            includeBodies: args.include_bodies,
+            includeRequestBody: args.include_request_body,
+            includeResponseBody: args.include_response_body,
+            includeSourceMaps: args.include_source_maps,
+            maxSourceMaps: args.max_source_maps,
+            maxSourceMapChars: args.max_source_map_chars,
+            maxBodyChars: args.max_body_chars,
+            maxBodies: args.max_bodies,
+            networkLimit: args.network_limit,
+            consoleLimit: args.console_limit,
+            maxDomChars: args.max_dom_chars,
           },
-          includeBodies: args.include_bodies,
-          includeRequestBody: args.include_request_body,
-          includeResponseBody: args.include_response_body,
-          includeSourceMaps: args.include_source_maps,
-          maxSourceMaps: args.max_source_maps,
-          maxSourceMapChars: args.max_source_map_chars,
-          maxBodyChars: args.max_body_chars,
-          maxBodies: args.max_bodies,
-          networkLimit: args.network_limit,
-          consoleLimit: args.console_limit,
-          maxDomChars: args.max_dom_chars,
-        },
-      }),
+        });
+      },
     }],
     ['browser_downloads', {
       description: 'Lists recent Chrome downloads by metadata. It does not expose local file contents or paths.',
@@ -509,14 +749,88 @@ export function createBrowserTools(broker, options = {}) {
       inputSchema: { limit: z.number().int().min(1).max(100).optional().default(20) },
       handler: async ({ limit = 20 } = {}) => broker.request('browser.downloads', { limit }),
     }],
+    ['browser_downloads_wait', {
+      description: 'Waits for a Chrome download to reach a terminal state (completed, interrupted, or canceled) by polling metadata. Optionally verifies the received byte count and/or the SHA-256 of the completed local file (computed server-side, no file content or path exposed); returns metadata only. Times out with the last state and elapsed_ms; a terminal download that does not match the expectation is reported as failed.',
+      annotations: readOnly,
+      inputSchema: { download_id: z.string().min(1).max(255), timeout_ms: z.number().int().min(1000).max(600000).optional().default(30000), interval_ms: z.number().int().min(100).max(10000).optional().default(250), expect_bytes: z.number().int().min(0).optional(), expect_state: z.enum(['completed', 'interrupted', 'canceled']).optional(), expect_sha256: z.string().regex(/^[a-fA-F0-9]{64}$/).optional() },
+      handler: async ({ download_id, timeout_ms = 30000, interval_ms = 250, expect_bytes, expect_state, expect_sha256 }) => {
+        const deadline = Date.now() + timeout_ms;
+        let waited = 0;
+        let last = null;
+        while (true) {
+          const rows = await broker.request('browser.downloads', { limit: 100 });
+          last = (Array.isArray(rows) ? rows : []).find((row) => String(row?.id) === String(download_id)) ?? null;
+          const state = last?.state === 'complete' ? 'completed' : last?.state;
+          if (last && ['completed', 'interrupted', 'canceled'].includes(state)) {
+            const sizeOk = expect_bytes === undefined || last.received_bytes === expect_bytes;
+            const totalOk = last.total_bytes === null || last.total_bytes === undefined || last.received_bytes === last.total_bytes;
+            const stateOk = expect_state === undefined || state === expect_state;
+            let sha256 = null;
+            let hashOk = true;
+            let hashError = null;
+            if (expect_sha256 !== undefined) {
+              try {
+                const fileInfo = await broker.request('browser.downloads.file', { download_id });
+                const fs = await import('node:fs/promises');
+                const { createHash } = await import('node:crypto');
+                const data = await fs.readFile(fileInfo.filename);
+                sha256 = createHash('sha256').update(data).digest('hex');
+                hashOk = sha256 === String(expect_sha256).toLowerCase();
+              } catch (error) {
+                hashOk = false;
+                hashError = error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200);
+              }
+            }
+            const verified = sizeOk && totalOk && stateOk && hashOk;
+            return { download_id, found: true, state, elapsed_ms: waited, received_bytes: last.received_bytes, total_bytes: last.total_bytes, paused: last.paused === true, danger: last.danger ?? null, interrupt_reason: last.interrupt_reason ?? null, size_ok: sizeOk, total_ok: totalOk, state_ok: stateOk, ...(expect_sha256 !== undefined ? { sha256, hash_ok: hashOk, ...(hashError ? { hash_error: hashError } : {}) } : {}), verified, outcome: state === 'completed' && verified ? 'completed' : 'failed' };
+          }
+          if (Date.now() >= deadline) {
+            return { download_id, found: Boolean(last), timed_out: true, elapsed_ms: waited, state: last?.state ?? null, received_bytes: last?.received_bytes ?? null, total_bytes: last?.total_bytes ?? null };
+          }
+          await new Promise((resolve) => setTimeout(resolve, interval_ms));
+          waited += interval_ms;
+        }
+      },
+    }],
+    ['browser_downloads_pause', {
+      description: 'Requests pausing a Chrome download by id. Returns the observed paused/state metadata; if Chrome refuses the pause, returns paused:false with an error string without throwing. This is a browser action.',
+      annotations: browserAction,
+      inputSchema: { download_id: z.string().min(1).max(255) },
+      handler: async ({ download_id }) => broker.request('browser.downloads_pause', { download_id }),
+    }],
+    ['browser_downloads_resume', {
+      description: 'Resumes a paused Chrome download by id. Returns the observed paused/state metadata; if Chrome refuses the resume, returns paused:true/false with an error string without throwing. This is a browser action.',
+      annotations: browserAction,
+      inputSchema: { download_id: z.string().min(1).max(255) },
+      handler: async ({ download_id }) => broker.request('browser.downloads_resume', { download_id }),
+    }],
     ['browser_batch', {
-      description: 'Executes up to 20 ordered page actions against one tab. Stops on the first failure and returns completed steps; each step is limited to a supported browser operation.',
+      description: 'Executes up to 20 ordered page actions against one tab. Stops on the first failure and returns completed steps; each step is limited to a supported browser operation. dry_run returns the planned step actions/refs (without text/values/keys) and does not touch the browser.',
       annotations: destructiveAction,
-      inputSchema: { ...base, steps: z.array(batchStep).min(1).max(20) },
-      handler: async ({ tab_id, steps }) => broker.request('browser.batch', { tab_id, steps }),
+      inputSchema: { ...base, steps: z.array(batchStep).min(1).max(20), dry_run: z.boolean().optional().default(false) },
+      handler: async ({ tab_id, steps, dry_run = false }) => {
+        if (dry_run) {
+          return {
+            ok: true,
+            dry_run: true,
+            tab_id,
+            completed: 0,
+            total: steps.length,
+            planned: steps.map((step, index) => {
+              const entry = { index, action: step.action, planned: true };
+              if (step.ref) entry.ref = step.ref;
+              if (step.url) entry.url = redactUrl(step.url);
+              return entry;
+            }),
+            results: steps.map((step, index) => ({ index, action: step.action, ok: true, dry_run: true, planned: true })),
+            note: 'No browser action was executed; step params such as text, values, and keys are not echoed.',
+          };
+        }
+        return broker.request('browser.batch', { tab_id, steps })
+      },
     }],
     ['browser_watch_start', {
-      description: 'Starts a bounded watcher for one attached tab: polling mode snapshots DOM/network/console on an interval; events mode subscribes to bounded CDP events from the extension. Both can write watch.jsonl and screenshots to output_dir; page data may be sensitive.',
+      description: 'Starts a bounded watcher for one attached tab: polling mode snapshots DOM/network/console on an interval; events mode subscribes to bounded CDP events from the extension. Both can write watch.jsonl and screenshots to output_dir; page data may be sensitive. Watcher metadata and recent events are persisted by default and restored as stopped after a restart; set persist:false for an in-memory watcher only.',
       annotations: browserAction,
       inputSchema: {
         tab_id: z.number().int().positive(),
@@ -529,6 +843,7 @@ export function createBrowserTools(broker, options = {}) {
         include_screenshots: z.boolean().optional().default(false),
         output_dir: z.string().min(1).max(4000).optional(),
         max_events: z.number().int().min(10).max(10000).optional().default(1000),
+        persist: z.boolean().optional().default(true),
       },
       handler: async (args) => watchers.start(args),
     }],
@@ -560,7 +875,7 @@ export function createBrowserTools(broker, options = {}) {
     },
   });
   tools.set('browser_workflow', {
-    description: 'Runs a bounded sequential workflow on one tab. Steps call supported browser tools with their own params; continue_on_error keeps going and returns per-step results; retries retry a failed step. This is a manual one-shot runner and does not run in the background; use browser_record for recording/replay and browser_schedule for scheduled jobs.',
+    description: 'Runs a bounded workflow on one tab, optionally across tabs. Steps call supported browser tools with their own params; continue_on_error keeps going and returns per-step results; retries retry a failed step; timeout_ms bounds one step (a timeout stops the workflow). concurrency (1-8, default 1) runs independent steps in parallel across tabs while serializing steps on the same tab; the default is sequential. Parallel execution is opt-in and may interfere with page state; results stay in step order. dry_run returns the planned steps and does not call the browser or echo step params. Cancelling the MCP call stops pending steps. This is a manual one-shot runner and does not run in the background; use browser_record for recording/replay and browser_schedule for scheduled jobs.',
     annotations: destructiveAction,
     inputSchema: {
       tab_id: z.number().int().positive(),
@@ -569,16 +884,35 @@ export function createBrowserTools(broker, options = {}) {
         params: z.record(z.any()).optional(),
         retries: z.number().int().min(0).max(3).optional(),
         tab_id: z.number().int().positive().optional(),
+        timeout_ms: z.number().int().min(0).max(600000).optional().default(0),
       })).min(1).max(50),
       continue_on_error: z.boolean().optional().default(false),
       delay_ms: z.number().int().min(0).max(10000).optional().default(0),
+      concurrency: z.number().int().min(1).max(8).optional().default(1),
+      dry_run: z.boolean().optional().default(false),
     },
-    handler: async ({ tab_id, steps, continue_on_error = false, delay_ms = 0 }) => workflow.run({
+    handler: async ({ tab_id, steps, continue_on_error = false, delay_ms = 0, concurrency = 1, dry_run = false }, context) => {
+      if (dry_run) {
+        const unknown = steps.map((step) => step.action).filter((action) => !tools.get(action));
+        if (unknown.length > 0) throw new Error(`Unknown workflow action: ${unknown[0]}`);
+      }
+      return workflow.run({
       tab_id,
-      steps: steps.map((step) => ({ action: step.action, params: step.params ?? {}, retries: step.retries ?? 0, ...(step.tab_id !== undefined ? { tab_id: step.tab_id } : {}) })),
+      steps: steps.map((step) => ({
+        action: step.action,
+        params: step.params ?? {},
+        retries: step.retries ?? 0,
+        timeout_ms: step.timeout_ms ?? 0,
+        ...(step.tab_id !== undefined ? { tab_id: step.tab_id } : {}),
+      })),
       continueOnError: continue_on_error,
       delayMs: delay_ms,
-    }),
+      concurrency,
+      dryRun: dry_run,
+      signal: context?.signal ?? null,
+      onProgress: context?.reportProgress ? (event) => context.reportProgress(event.progress, event.total, event.message) : undefined,
+      });
+    },
   });
 
   tools.set('browser_set_permission', {
@@ -612,7 +946,7 @@ export function createBrowserTools(broker, options = {}) {
   });
 
   tools.set('browser_emulate', {
-    description: 'Overrides the page viewport, device scale, mobile/touch hints, and screen metrics. Use browser_clear_emulation to reset. Page data may be sensitive.',
+    description: 'Overrides the page viewport/device metrics/touch and, through CDP, user agent/platform, accept-language, locale, timezone, geolocation, script execution, and idle state. `features` for WebRTC/WebGPU/WebXR are browser/process features, not per-tab; they are reported as unsupported. Wake lock is granted with browser_set_permission (screen-wake-lock). Use browser_clear_emulation to reset. Page data may be sensitive.',
     annotations: browserAction,
     inputSchema: z.object({
       ...base,
@@ -625,14 +959,43 @@ export function createBrowserTools(broker, options = {}) {
       position: z.object({ x: z.number().optional(), y: z.number().optional() }).optional(),
       touch: z.boolean().optional(),
       max_touch_points: z.number().int().min(1).max(20).optional(),
-    }).refine((value) => value.width != null || value.height != null || value.device_scale_factor != null || value.mobile != null || value.screen_width != null || value.screen_height != null || value.touch != null, {
+      user_agent: z.string().max(512).optional(),
+      accept_language: z.string().max(256).optional(),
+      platform: z.string().max(128).optional(),
+      locale: z.string().max(64).optional(),
+      timezone: z.string().max(64).optional(),
+      geolocation: z.object({
+        latitude: z.number(),
+        longitude: z.number(),
+        accuracy: z.number().min(0).max(100000).optional(),
+      }).optional(),
+      preset: z.enum(['iphone_13', 'pixel_7', 'ipad_mini', 'desktop_1080p']).optional(),
+      script_execution: z.boolean().optional(),
+      idle: z.object({
+        active: z.boolean().optional(),
+        screen_unlocked: z.boolean().optional(),
+      }).optional(),
+      features: z.object({
+        webrtc: z.boolean().optional(),
+        webgpu: z.boolean().optional(),
+        webxr: z.boolean().optional(),
+      }).optional(),
+    }).refine((value) => value.width != null || value.height != null || value.device_scale_factor != null || value.mobile != null || value.screen_width != null || value.screen_height != null || value.touch != null || value.user_agent != null || value.accept_language != null || value.platform != null || value.locale != null || value.timezone != null || value.geolocation != null || value.preset != null || value.script_execution != null || value.idle != null || value.features != null, {
       message: 'Provide at least one emulation option.',
     }),
-    handler: async (args) => broker.request('browser.emulate', args),
+    handler: async (args) => {
+      const { preset, ...explicit } = args;
+      const base = preset ? EMULATION_PRESETS[preset] : {};
+      const merged = { ...base };
+      for (const [key, value] of Object.entries(explicit)) {
+        if (value !== undefined) merged[key] = value;
+      }
+      return broker.request('browser.emulate', merged);
+    },
   });
 
   tools.set('browser_clear_emulation', {
-    description: 'Clears viewport/device metrics and touch emulation overrides for the tab.',
+    description: 'Clears viewport/device metrics, touch, user agent/platform/locale/timezone/geolocation, script execution, and idle overrides for the tab.',
     annotations: browserAction,
     inputSchema: { ...base },
     handler: async (args) => broker.request('browser.clear_emulation', args),
@@ -680,41 +1043,152 @@ export function createBrowserTools(broker, options = {}) {
     },
   });
 
+  tools.set('browser_performance', {
+    description: 'Measures page performance in one bounded call: Long Tasks, Resource Timing, Core Web Vitals (LCP, CLS, INP estimate) and memory from the page, plus an optional CPU profile/trace (call tree, flame and event export) via the Chrome remote-debugging endpoint. actions: metrics (default), profile (CPU), trace (CDP tracing), stop. duration_ms bounds the measurement (100-10000); include selects page metric groups; limit bounds entries; format returns summary, json, or trace. Requires the tab; profile/trace/stop require Chrome remote debugging (--remote-debugging-port=9222). Read-only.',
+    annotations: readOnly,
+    inputSchema: {
+      ...base,
+      action: z.enum(['metrics', 'profile', 'trace', 'stop']).optional().default('metrics'),
+      duration_ms: z.number().int().min(100).max(10000).optional().default(1000),
+      include: z.array(z.enum(['long_tasks', 'resources', 'vitals', 'memory'])).max(8).optional(),
+      format: z.enum(['summary', 'json', 'trace']).optional().default('summary'),
+      limit: z.number().int().min(1).max(200).optional().default(100),
+    },
+    handler: async (args) => {
+      const tabs = await broker.request('browser.tabs', {});
+      const tab = Array.isArray(tabs)
+        ? (args.tab_id ? tabs.find((item) => item.id === args.tab_id) : tabs.find((item) => item.selected) ?? tabs[0])
+        : null;
+      if (!tab) throw new Error('Tab not found. Call browser_tabs and choose a current tab_id.');
+      if (args.action === 'metrics') {
+        const include = args.include ?? ['long_tasks', 'resources', 'vitals', 'memory'];
+        const script = `(async () => {
+          const duration = ${args.duration_ms};
+          const limit = ${args.limit};
+          const include = ${JSON.stringify(include)};
+          const longTasks = [];
+          const vitals = { lcp: null, cls: 0, inp: null };
+          try { new PerformanceObserver((list) => { for (const entry of list.getEntries()) longTasks.push({ startTime: entry.startTime, duration: entry.duration, name: entry.name }); }).observe({ type: 'longtask', buffered: true }); } catch {}
+          try { new PerformanceObserver((list) => { for (const entry of list.getEntries()) if (entry.element) vitals.lcp = { startTime: entry.startTime, renderTime: entry.renderTime ?? entry.startTime, loadTime: entry.loadTime ?? entry.startTime }; }).observe({ type: 'largest-contentful-paint', buffered: true }); } catch {}
+          try { new PerformanceObserver((list) => { for (const entry of list.getEntries()) if (entry.value > 0) vitals.cls = Number((vitals.cls + entry.value).toFixed(6)); }).observe({ type: 'layout-shift', buffered: true }); } catch {}
+          try { new PerformanceObserver((list) => { for (const entry of list.getEntries()) if (entry.duration > 0) vitals.inp = entry.duration; }).observe({ type: 'event', durationThreshold: 100 }); } catch {}
+          const resources = performance.getEntriesByType('resource').slice(0, limit).map((entry) => ({ name: String(entry.name).slice(0, 500), initiatorType: entry.initiatorType, duration: entry.duration, transferSize: entry.transferSize, startTime: entry.startTime }));
+          const memory = performance.memory ?? null;
+          await new Promise((resolve) => setTimeout(resolve, duration));
+          return {
+            duration_ms: duration,
+            long_tasks: include.includes('long_tasks') ? longTasks.slice(0, limit) : undefined,
+            resources: include.includes('resources') ? resources : undefined,
+            vitals: include.includes('vitals') ? vitals : undefined,
+            memory: include.includes('memory') ? memory : undefined,
+          };
+        })()`;
+        const evaluated = await broker.request('browser.evaluate', { tab_id: tab.id, script });
+        const value = evaluated?.result ?? evaluated ?? {};
+        const summary = {
+          duration_ms: value.duration_ms ?? args.duration_ms,
+          long_tasks: Array.isArray(value.long_tasks) ? value.long_tasks.length : undefined,
+          resources: Array.isArray(value.resources) ? value.resources.length : undefined,
+          vitals: value.vitals ?? null,
+          memory: value.memory ?? null,
+        };
+        if (args.format === 'json') return { tab_id: tab.id, action: 'metrics', ...value };
+        return { tab_id: tab.id, action: 'metrics', ...summary };
+      }
+      if (args.action === 'stop') {
+        const result = await tracer.stop({ tab_id: tab.id });
+        return { tab_id: tab.id, action: 'stop', ...result };
+      }
+      const mode = args.action === 'profile' ? 'cpu' : 'trace';
+      await tracer.start({ tab_id: tab.id, tab, mode });
+      await sleep(args.duration_ms);
+      const result = await tracer.stop({ tab_id: tab.id });
+      if (args.format === 'trace' && mode === 'trace') return { tab_id: tab.id, action: args.action, mode, ...result };
+      return { tab_id: tab.id, action: args.action, mode, ...result };
+    },
+  });
+
   tools.set('browser_network_intercept', {
-    description: 'Manages bounded per-tab CDP Fetch interception rules to mock, block, redirect, or continue matching requests. Rules stay in the extension for the tab; clear/remove them to stop interception. Mock bodies may contain sensitive data.',
+    description: 'Manages per-tab interception rules for HTTP (CDP Fetch) and WebSocket/WebTransport (in-page wrapping). Actions: list, status, set, clear, remove, events. WS/WebTransport rules support mock (scripted messages), block, redirect, continue, and modify (rewrite/drop frames); HTTP mock/redirect/block/continue supports status, headers, body, and redirects. WS handshake headers cannot be set by page-script wrapping (browser limitation). Events are capped at 500 per tab and redacted by default; redact:false returns raw data and must be treated as sensitive.',
     annotations: browserAction,
     inputSchema: {
       ...base,
-      action: z.enum(['list', 'status', 'set', 'clear', 'remove']).optional().default('status'),
+      action: z.enum(['list', 'status', 'events', 'set', 'clear', 'remove']).optional().default('status'),
       rule_id: z.string().min(1).max(80).optional(),
+      limit: z.number().int().min(1).max(500).optional().default(100),
+      redact: z.boolean().optional().default(true),
       rules: z.array(z.object({
         id: z.string().min(1).max(80).optional(),
         url_contains: z.string().min(1).max(2000).optional(),
         url_regex: z.string().min(1).max(2000).optional(),
         method: z.string().min(1).max(20).optional(),
+        protocol: z.enum(['auto', 'http', 'websocket', 'webtransport', 'both']).optional().default('auto'),
         action: z.enum(['mock', 'block', 'redirect', 'continue']),
         status: z.number().int().min(100).max(599).optional(),
         content_type: z.string().max(120).optional(),
         body: z.string().max(200000).optional(),
         headers: z.record(z.string()).optional(),
         redirect_url: z.string().min(1).max(4000).optional(),
+        messages: z.array(z.object({
+          data: z.string().max(10000).optional(),
+          delay_ms: z.number().int().min(0).max(60000).optional(),
+        })).max(100).optional(),
+        close_after_ms: z.number().int().min(0).max(86400000).optional(),
+        modify: z.object({
+          data: z.string().max(10000).nullable().optional(),
+          drop_incoming: z.boolean().optional(),
+        }).optional(),
       })).min(1).max(20).optional(),
     },
     handler: async (args) => broker.request('browser.network_intercept', args),
   });
 
   tools.set('browser_storage', {
-    description: 'Inspects origin storage quota, service workers, or Cache Storage, and clears origin storage only with confirm: true. Quota/clear/service-worker/cache inspection requires Chrome remote debugging (--remote-debugging-port=9222). Clearing storage is destructive.',
+    description: 'Inspects or edits browser storage for a tab origin. Actions: quota, caches, service_workers, clear (existing), and keys/get/set/delete for local_storage, session_storage, or indexeddb. service_workers uses the page Registration API for list/update/unregister with scope_url, and skip_waiting by posting SKIP_WAITING to the waiting worker; caches lists/evicts through the page CacheStorage API (cache_name or all: true). KV keys/get are read-only; set/delete require confirm: true. KV values are redacted by default when sensitive; redact:false returns exact values (treat them as secret). Quota/clear require Chrome remote debugging (--remote-debugging-port=9222); KV, caches, and service-worker controls work through the attached extension/page. Clearing storage and destructive SW/cache controls require confirm: true.',
     annotations: destructiveAction,
     inputSchema: {
       ...base,
-      action: z.enum(['quota', 'caches', 'service_workers', 'clear']).optional().default('quota'),
+      action: z.enum(['quota', 'caches', 'service_workers', 'clear', 'keys', 'get', 'set', 'delete']).optional().default('quota'),
       origin: z.string().url().optional(),
+      storage: z.enum(['local_storage', 'session_storage', 'indexeddb']).optional().default('local_storage'),
+      store: z.string().min(1).max(200).optional(),
+      key: z.string().min(1).max(2000).optional(),
+      value: z.string().max(200000).optional(),
       storage_types: z.enum(['all', 'cookies', 'file_systems', 'indexeddb', 'local_storage', 'shader_cache', 'websql', 'service_workers', 'cache_storage']).optional().default('all'),
       confirm: z.literal(true).optional(),
-      limit: z.number().int().min(1).max(500).optional().default(100),
+      limit: z.number().int().min(1).max(1000).optional().default(100),
+      max_chars: z.number().int().min(1).max(200000).optional().default(20000),
+      redact: z.boolean().optional().default(true),
+      sw_action: z.enum(['list', 'update', 'unregister', 'skip_waiting']).optional().default('list'),
+      scope_url: z.string().url().optional(),
+      evict: z.boolean().optional().default(false),
+      cache_name: z.string().min(1).max(500).optional(),
+      all: z.literal(true).optional(),
     },
     handler: async (args) => {
+      const dryRunSupported = ['clear', 'set', 'delete'].includes(args.action)
+        || (args.action === 'caches' && args.evict === true)
+        || (args.action === 'service_workers' && ['update', 'unregister', 'skip_waiting'].includes(args.sw_action));
+      if (args.dry_run && !dryRunSupported) {
+        throw new Error('browser_storage dry_run supports clear/set/delete, cache eviction, or SW update/unregister/skip_waiting only.');
+      }
+      if (['keys', 'get', 'set', 'delete'].includes(args.action)) {
+        assertStorageKvConfirmed(args.action, args.confirm);
+        if (!Number.isInteger(args.tab_id) || args.tab_id < 1) throw new Error('browser_storage KV actions require tab_id.');
+        return broker.request('browser.storage_kv', {
+          tab_id: args.tab_id,
+          action: args.action,
+          storage: args.storage,
+          store: args.store,
+          key: args.key,
+          value: args.value,
+          limit: args.limit,
+          max_chars: args.max_chars,
+          redact: args.redact ?? true,
+          confirm: args.confirm,
+          ...(args.origin ? { origin: args.origin } : {}),
+        });
+      }
       const tabs = await broker.request('browser.tabs', {});
       const tab = Array.isArray(tabs)
         ? (args.tab_id ? tabs.find((item) => item.id === args.tab_id) : tabs.find((item) => item.selected) ?? tabs[0])
@@ -737,30 +1211,91 @@ export function createBrowserTools(broker, options = {}) {
       }
       if (!origin) throw new Error('browser_storage requires origin or a tab on an http(s) origin.');
       if (args.action === 'service_workers') {
-        const result = await callBrowserCdp('Target.getTargets', {});
-        const service_workers = (result.targetInfos ?? [])
-          .filter((target) => target.type === 'service_worker')
-          .slice(0, args.limit)
-          .map((target) => ({
-            target_id: String(target.targetId ?? ''),
-            url: redactUrl(String(target.url ?? '')).slice(0, 2000),
-            title: String(target.title ?? '').slice(0, 300),
-            attached: target.attached === true,
-          }));
-        return { origin, service_workers };
+        if (!tab) throw new Error('browser_storage service_workers requires a tab.');
+        const action = args.sw_action ?? 'list';
+        const scopeUrl = args.scope_url ?? args.origin ?? null;
+        if (action !== 'list') {
+          if (action !== 'update' && args.confirm !== true) {
+            throw new Error('browser_storage SW unregister/skip_waiting is destructive and requires confirm: true.');
+          }
+          if (!scopeUrl) throw new Error('browser_storage service_workers control requires scope_url.');
+        }
+        const script = `(async () => {
+          const registrations = await navigator.serviceWorker.getRegistrations();
+          const origin = ${JSON.stringify(origin)};
+          const scope = ${JSON.stringify(scopeUrl)};
+          const action = ${JSON.stringify(action)};
+          const scoped = registrations.filter((registration) => {
+            let scopeOrigin;
+            try { scopeOrigin = new URL(registration.scope).origin; } catch { return false; }
+            if (action === 'list') return scopeOrigin === origin;
+            return scope ? registration.scope === scope : scopeOrigin === origin;
+          });
+          if (action === 'list') {
+            return {
+              registrations: scoped.slice(0, ${Number.isFinite(args.limit) ? args.limit : 100}).map((registration) => ({
+                scope: registration.scope,
+                script_url: registration.active?.scriptURL ?? registration.installing?.scriptURL ?? registration.waiting?.scriptURL ?? null,
+                state: registration.active ? 'activated' : registration.installing ? 'installing' : registration.waiting ? 'waiting' : 'redundant',
+                update_via_cache: registration.updateViaCache ?? null,
+                has_active: Boolean(registration.active),
+                has_waiting: Boolean(registration.waiting),
+                has_installing: Boolean(registration.installing),
+              })),
+            };
+          }
+          const registration = scoped.find((item) => item.scope === scope) ?? scoped[0];
+          if (!registration) throw new Error('No service worker registration matched the requested scope/origin.');
+          if (action === 'update') {
+            await registration.update();
+            return { ok: true, action: 'update', scope: registration.scope };
+          }
+          if (action === 'unregister') {
+            const unregistered = await registration.unregister();
+            return { ok: true, action: 'unregister', scope: registration.scope, unregistered: Boolean(unregistered) };
+          }
+          if (action === 'skip_waiting') {
+            if (!registration.waiting) {
+              return { ok: true, action: 'skip_waiting', scope: registration.scope, skipped: false, reason: 'no waiting worker' };
+            }
+            registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+            return { ok: true, action: 'skip_waiting', scope: registration.scope, skipped: true, waiting: true };
+          }
+          throw new Error('Unknown service worker action.');
+        })()`;
+        const evaluated = await broker.request('browser.evaluate', { tab_id: tab.id, script });
+        const value = evaluated?.result ?? evaluated ?? {};
+        if (action !== 'list') {
+          return { origin, action, scope_url: scopeUrl, ok: true, ...(value && typeof value === 'object' ? value : {}) };
+        }
+        return { origin, service_workers: Array.isArray(value?.registrations) ? value.registrations.slice(0, args.limit) : [] };
       }
       if (args.action === 'caches') {
         if (!tab) throw new Error('browser_storage caches requires a tab.');
-        const session = await openPageSession(tab.url, tab.title);
-        try {
-          const result = await session.send('CacheStorage.requestCacheNames', { securityOrigin: origin });
-          const caches = (result.caches ?? []).slice(0, args.limit).map((item) => (
-            typeof item === 'string' ? item : String(item?.cacheName ?? item?.name ?? item?.cacheId ?? '')
-          )).filter(Boolean);
-          return { origin, caches };
-        } finally {
-          session.close();
+        const script = `(async () => {
+          const names = await caches.keys();
+          if (${args.evict === true}) {
+            const requested = ${JSON.stringify(args.cache_name ?? null)};
+            const all = ${args.all === true};
+            const targets = requested ? names.filter((name) => name === requested) : (all ? names : []);
+            if (!all && !requested) throw new Error('browser_storage cache eviction requires cache_name or all: true.');
+            if (requested && targets.length === 0) throw new Error('Cache not found: ' + requested);
+            const evicted = [];
+            for (const name of targets) {
+              if (await caches.delete(name)) evicted.push(name);
+            }
+            const remaining = (await caches.keys()).slice(0, ${Number.isFinite(args.limit) ? args.limit : 100});
+            return { caches: remaining, evicted };
+          }
+          return { caches: names.slice(0, ${Number.isFinite(args.limit) ? args.limit : 100}) };
+        })()`;
+        const evaluated = await broker.request('browser.evaluate', { tab_id: tab.id, script });
+        const value = evaluated?.result ?? evaluated ?? {};
+        if (args.evict === true) {
+          if (!Array.isArray(value?.evicted) || value.evicted.length === 0) throw new Error('No cache matched the eviction request.');
+          return { origin, evicted: value.evicted, remaining: value.caches ?? [] };
         }
+        return { origin, caches: Array.isArray(value?.caches) ? value.caches : [] };
       }
       if (tab) {
         const session = await openPageSession(tab.url, tab.title);
@@ -787,15 +1322,16 @@ export function createBrowserTools(broker, options = {}) {
   });
 
   tools.set('browser_cookies_list', {
-    description: 'Lists cookies visible to the tab, optionally filtered by domain, path, or name. Cookie values are sensitive; treat the result as secret.',
+    description: 'Lists cookies visible to the tab, optionally filtered by domain, path, or name. Cookie values are redacted by default; set redact:false to receive them (treat the result as secret).',
     annotations: readOnly,
     inputSchema: {
       ...base,
       domain: z.string().max(255).optional(),
       path: z.string().max(255).optional(),
       name: z.string().max(255).optional(),
+      redact: z.boolean().optional().default(true),
     },
-    handler: async (args) => broker.request('browser.cookies_list', args),
+    handler: async (args) => broker.request('browser.cookies_list', { ...args, redact: args.redact ?? true }),
   });
 
   tools.set('browser_cookies_set', {
@@ -868,11 +1404,30 @@ export function createBrowserTools(broker, options = {}) {
     handler: async ({ window_id }) => broker.request('browser.windows_close', { window_id }),
   });
 
+  tools.set('browser_windows_set_bounds', {
+    description: 'Moves/resizes a Chrome window and can set its state (normal/minimized/maximized/fullscreen) at runtime. This changes browser window state.',
+    annotations: browserAction,
+    inputSchema: z.object({
+      window_id: z.number().int().positive(),
+      width: z.number().int().min(1).max(10000).optional(),
+      height: z.number().int().min(1).max(10000).optional(),
+      left: z.number().int().min(0).max(10000).optional(),
+      top: z.number().int().min(0).max(10000).optional(),
+      state: z.enum(['normal', 'minimized', 'maximized', 'fullscreen']).optional(),
+    }).refine((value) => value.width != null || value.height != null || value.left != null || value.top != null || value.state != null, {
+      message: 'Provide at least one of width, height, left, top, or state.',
+    }),
+    handler: async (args) => broker.request('browser.windows_set_bounds', args),
+  });
+
   tools.set('browser_bookmarks_list', {
-    description: 'Lists bookmarks. With a query, returns matching bookmarks; without one, returns the full bookmark tree flattened with folder IDs. Bookmark data may include private pages.',
+    description: 'Lists bookmarks. With a query, returns matching bookmarks; without one, returns the full bookmark tree flattened with folder IDs. Bookmark URLs are redacted by default (secret query parameters and credentials); set redact:false to receive exact URLs. Bookmark data may include private pages.',
     annotations: readOnly,
-    inputSchema: z.object({ query: z.string().max(500).optional() }),
-    handler: async ({ query }) => broker.request('browser.bookmarks_list', { query }),
+    inputSchema: z.object({
+      query: z.string().max(500).optional(),
+      redact: z.boolean().optional().default(true),
+    }),
+    handler: async ({ query, redact }) => broker.request('browser.bookmarks_list', { query, redact: redact ?? true }),
   });
 
   tools.set('browser_bookmarks_create', {
@@ -897,15 +1452,16 @@ export function createBrowserTools(broker, options = {}) {
   });
 
   tools.set('browser_history_list', {
-    description: 'Lists browsing history, optionally filtered by text and a time range. History can include sensitive pages; bound the result with maxResults.',
+    description: 'Lists browsing history, optionally filtered by text and a time range. History URLs are redacted by default (secret query parameters and credentials); set redact:false to receive exact URLs, which is required when deleting history by URL. History can include sensitive pages; bound the result with maxResults.',
     annotations: readOnly,
     inputSchema: z.object({
       query: z.string().max(500).optional(),
       startTime: z.number().int().optional(),
       endTime: z.number().int().optional(),
       maxResults: z.number().int().min(1).max(1000).optional().default(100),
+      redact: z.boolean().optional().default(true),
     }),
-    handler: async (args) => broker.request('browser.history_list', args),
+    handler: async (args) => broker.request('browser.history_list', { ...args, redact: args.redact ?? true }),
   });
 
   tools.set('browser_history_delete', {
@@ -915,14 +1471,160 @@ export function createBrowserTools(broker, options = {}) {
       url: z.string().url().optional(),
       startTime: z.number().int().optional(),
       endTime: z.number().int().optional(),
+      dry_run: z.boolean().optional().default(false),
     }).refine((value) => value.url !== undefined || (value.startTime !== undefined && value.endTime !== undefined), {
       message: 'Provide url or both startTime and endTime.',
     }),
     handler: async (args) => broker.request('browser.history_delete', args),
   });
 
+  tools.set('browser_sessions', {
+    description: 'Lists or restores recently closed Chrome tabs/windows (session restore). list returns bounded metadata with redacted URLs and session ids; restore reopens the tab/window identified by a session_id from list. Restoring is a browser action.',
+    annotations: browserAction,
+    inputSchema: z.object({
+      action: z.enum(['list', 'restore']).optional().default('list'),
+      session_id: z.string().min(1).max(200).optional(),
+      max_results: z.number().int().min(1).max(25).optional().default(10),
+    }).refine((value) => value.action === 'list' || Boolean(value.session_id), {
+      message: 'Provide session_id to restore.',
+    }),
+    handler: async (args) => broker.request('browser.sessions', args),
+  });
+
+  tools.set('browser_bookmarks_export', {
+    description: 'Exports bookmarks (bookmark entries with a URL) to a JSON file inside the allowed output roots (current directory, temp, or HERMES_BROWSER_OUTPUT_ROOT). URLs are redacted by default (secret query parameters and credentials); set redact:false to export exact URLs. Optional query filters by title/URL. This writes a file; confirm with the user if the output location is sensitive.',
+    annotations: browserAction,
+    inputSchema: z.object({
+      output: z.string().min(1).max(2000),
+      query: z.string().max(500).optional(),
+      redact: z.boolean().optional().default(true),
+    }),
+    handler: async ({ output, query, redact = true }) => {
+      const fs = await import('node:fs/promises');
+      const roots = configuredOutputRoots({ env: settings.env });
+      const resolved = await resolveOutputPath(output, { roots, allowDirectory: false, overwrite: true, label: 'bookmarks export file' });
+      const response = await broker.request('browser.bookmarks_list', { ...(query ? { query } : {}), redact });
+      const rows = (Array.isArray(response?.bookmarks) ? response.bookmarks : [])
+        .filter((item) => item && item.type !== 'folder' && typeof item.url === 'string' && item.url)
+        .map((item) => ({ title: String(item.title ?? '').slice(0, 300), url: redact ? redactUrl(item.url) : item.url, ...(item.parent_id ? { parent_id: String(item.parent_id).slice(0, 255) } : {}) }));
+      const payload = { kind: 'hermes-browser-bookmarks/1', exported_at: new Date().toISOString(), redacted: redact, bookmarks: rows };
+      const bytes = Buffer.from(`${JSON.stringify(payload, null, 2)}\n`);
+      await fs.writeFile(resolved.realPath, bytes);
+      return { path: resolved.realPath, bytes: bytes.byteLength, bookmarks: rows.length, redacted: redact };
+    },
+  });
+
+  tools.set('browser_bookmarks_import', {
+    description: 'Imports bookmarks from a JSON file (array or { bookmarks: [...] }) inside the allowed output roots. Each entry needs a title and an http(s)/file URL; nothing is executed and at most max_items (default 100) entries are imported. dry_run returns the planned entries with redacted URLs without creating bookmarks. This writes bookmarks; confirm with the user.',
+    annotations: browserAction,
+    inputSchema: z.object({
+      input: z.string().min(1).max(2000),
+      dry_run: z.boolean().optional().default(false),
+      max_items: z.number().int().min(1).max(500).optional().default(100),
+    }),
+    handler: async ({ input, dry_run = false, max_items = 100 }) => {
+      const fs = await import('node:fs/promises');
+      const roots = configuredOutputRoots({ env: settings.env });
+      const resolved = await resolveOutputPath(input, { roots, allowDirectory: false, overwrite: true, label: 'bookmarks import file' });
+      if (!resolved.exists) throw new Error('Bookmarks import file does not exist.');
+      const payload = JSON.parse(await fs.readFile(resolved.realPath, 'utf8'));
+      const raw = importEntriesFromPayload(payload, 'bookmarks');
+      const skipped = [];
+      const valid = [];
+      for (const [index, entry] of raw.entries()) {
+        if (valid.length >= max_items) break;
+        const url = normalizeImportUrl(entry?.url);
+        if (!url) { skipped.push({ index, reason: 'invalid-or-unsupported-url' }); continue; }
+        const title = String(entry?.title ?? '').trim().slice(0, 300) || url;
+        valid.push({ title, url });
+      }
+      if (dry_run) {
+        return { dry_run: true, total: raw.length, planned: valid.map((entry) => ({ title: entry.title, url: redactUrl(entry.url) })), skipped };
+      }
+      const failed = [];
+      let imported = 0;
+      for (const [index, entry] of valid.entries()) {
+        try {
+          await broker.request('browser.bookmarks_create', { title: entry.title, url: entry.url });
+          imported += 1;
+        } catch (error) {
+          failed.push({ index, error: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200) });
+        }
+      }
+      return { imported, total: raw.length, skipped: skipped.length, failed };
+    },
+  });
+
+  tools.set('browser_history_export', {
+    description: 'Exports browsing history to a JSON file inside the allowed output roots. URLs are redacted by default (secret query parameters and credentials); set redact:false to export exact URLs. Optionally filters by query text and bounds with max_results. This writes a file; confirm with the user if the output location is sensitive.',
+    annotations: browserAction,
+    inputSchema: z.object({
+      output: z.string().min(1).max(2000),
+      query: z.string().max(500).optional(),
+      max_results: z.number().int().min(1).max(1000).optional().default(100),
+      redact: z.boolean().optional().default(true),
+    }),
+    handler: async ({ output, query, max_results = 100, redact = true }) => {
+      const fs = await import('node:fs/promises');
+      const roots = configuredOutputRoots({ env: settings.env });
+      const resolved = await resolveOutputPath(output, { roots, allowDirectory: false, overwrite: true, label: 'history export file' });
+      const response = await broker.request('browser.history_list', { ...(query ? { query } : {}), maxResults: max_results, redact });
+      const rows = (Array.isArray(response?.history) ? response.history : []).map((item) => ({
+        title: String(item.title ?? '').slice(0, 300),
+        url: redact ? redactUrl(String(item.url ?? '')) : String(item.url ?? ''),
+        visit_count: Number(item.visit_count ?? 0),
+        last_visit_time: Number(item.last_visit_time ?? 0),
+      }));
+      const payload = { kind: 'hermes-browser-history/1', exported_at: new Date().toISOString(), redacted: redact, history: rows };
+      const bytes = Buffer.from(`${JSON.stringify(payload, null, 2)}\n`);
+      await fs.writeFile(resolved.realPath, bytes);
+      return { path: resolved.realPath, bytes: bytes.byteLength, history: rows.length, redacted: redact };
+    },
+  });
+
+  tools.set('browser_history_import', {
+    description: 'Imports browsing history entries from a JSON file (array or { history: [...] }) inside the allowed output roots. Each entry needs an http(s) URL; nothing is executed and at most max_items (default 100) entries are imported. dry_run returns the planned entries with redacted URLs without adding history. This writes history; confirm with the user.',
+    annotations: browserAction,
+    inputSchema: z.object({
+      input: z.string().min(1).max(2000),
+      dry_run: z.boolean().optional().default(false),
+      max_items: z.number().int().min(1).max(500).optional().default(100),
+    }),
+    handler: async ({ input, dry_run = false, max_items = 100 }) => {
+      const fs = await import('node:fs/promises');
+      const roots = configuredOutputRoots({ env: settings.env });
+      const resolved = await resolveOutputPath(input, { roots, allowDirectory: false, overwrite: true, label: 'history import file' });
+      if (!resolved.exists) throw new Error('History import file does not exist.');
+      const payload = JSON.parse(await fs.readFile(resolved.realPath, 'utf8'));
+      const raw = importEntriesFromPayload(payload, 'history');
+      const skipped = [];
+      const valid = [];
+      for (const [index, entry] of raw.entries()) {
+        if (valid.length >= max_items) break;
+        const url = normalizeImportUrl(entry?.url, { allowFile: false });
+        if (!url) { skipped.push({ index, reason: 'invalid-or-unsupported-url' }); continue; }
+        const title = String(entry?.title ?? '').trim().slice(0, 300);
+        valid.push({ title, url });
+      }
+      if (dry_run) {
+        return { dry_run: true, total: raw.length, planned: valid.map((entry) => ({ title: entry.title, url: redactUrl(entry.url) })), skipped };
+      }
+      const failed = [];
+      let imported = 0;
+      for (const [index, entry] of valid.entries()) {
+        try {
+          await broker.request('browser.history_add', { url: entry.url, ...(entry.title ? { title: entry.title } : {}) });
+          imported += 1;
+        } catch (error) {
+          failed.push({ index, error: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200) });
+        }
+      }
+      return { imported, total: raw.length, skipped: skipped.length, failed };
+    },
+  });
+
   tools.set('browser_pdf', {
-    description: 'Renders an attached tab to a local PDF via Page.printToPDF and writes it to output_dir (default: a temp directory). Returns the file path and byte count. This writes a file; confirm with the user if the output directory is sensitive.',
+    description: 'Renders an attached tab to a local PDF via Page.printToPDF and writes it to output_dir (default: a temp directory) inside the allowed output roots (current directory, temp, or HERMES_BROWSER_OUTPUT_ROOT). Returns the file path and byte count. This writes a file; confirm with the user if the output directory is sensitive.',
     annotations: browserAction,
     inputSchema: z.object({
       tab_id: z.number().int().positive(),
@@ -941,15 +1643,187 @@ export function createBrowserTools(broker, options = {}) {
       const response = await broker.request('browser.pdf', args);
       if (!response?.base64) throw new Error('browser.pdf returned no PDF data.');
       const fs = await import('node:fs/promises');
-      const os = await import('node:os');
-      const path = await import('node:path');
       const { randomUUID } = await import('node:crypto');
       const dir = args.output_dir ?? os.tmpdir();
-      await fs.mkdir(dir, { recursive: true });
-      const file = path.join(dir, `hermes-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}.pdf`);
+      const resolved = await resolveOutputPath(dir, {
+        roots: configuredOutputRoots({ env: settings.env }),
+        allowDirectory: true,
+        label: 'PDF output directory',
+      });
+      await fs.mkdir(resolved.realPath, { recursive: true });
+      const file = path.join(resolved.realPath, `hermes-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}.pdf`);
       const buffer = Buffer.from(response.base64, 'base64');
       await fs.writeFile(file, buffer);
       return { path: file, bytes: buffer.byteLength, tab_id: response.tab_id ?? args.tab_id };
+    },
+  });
+
+  tools.set('browser_pdf_merge', {
+    description: 'Merges one or more existing PDF files into a new PDF and writes it to the allowed output root. Returns the output path, byte count, page count, and number of source files. This writes a file; confirm with the user if the output directory is sensitive.',
+    annotations: browserAction,
+    inputSchema: z.object({
+      files: z.array(z.string().min(1).max(2000)).min(1).max(50),
+      output: z.string().min(1).max(2000),
+    }),
+    handler: async ({ files, output }) => {
+      if (!files.length) throw new Error('browser_pdf_merge requires at least one PDF file.');
+      const fs = await import('node:fs/promises');
+      const { PDFDocument } = await import('pdf-lib');
+      const roots = configuredOutputRoots({ env: settings.env });
+      const resolved = await resolveOutputPath(output, { roots, allowDirectory: false, overwrite: true, label: 'PDF output' });
+      const merged = await PDFDocument.create();
+      for (const file of files) {
+        const source = await PDFDocument.load(await fs.readFile(file));
+        const pages = await merged.copyPages(source, source.getPageIndices());
+        for (const page of pages) merged.addPage(page);
+      }
+      const bytes = await merged.save();
+      await fs.writeFile(resolved.realPath, bytes);
+      return { path: resolved.realPath, bytes: bytes.byteLength, pages: merged.getPageCount(), files: files.length };
+    },
+  });
+
+  tools.set('browser_pdf_split', {
+    description: 'Splits an existing PDF into one or more output PDFs using page ranges such as "1-3,5" or "all", writing them to an output directory. Returns the output directory and files with page counts. This writes files; confirm with the user if the output directory is sensitive.',
+    annotations: browserAction,
+    inputSchema: z.object({
+      pdf: z.string().min(1).max(2000),
+      ranges: z.array(z.string().min(1).max(100)).min(1).max(100),
+      output_dir: z.string().min(1).max(2000).optional(),
+    }),
+    handler: async ({ pdf, ranges, output_dir }) => {
+      const fs = await import('node:fs/promises');
+      const { PDFDocument } = await import('pdf-lib');
+      const roots = configuredOutputRoots({ env: settings.env });
+      const dir = output_dir ?? os.tmpdir();
+      const resolved = await resolveOutputPath(dir, { roots, allowDirectory: true, label: 'PDF split output directory' });
+      await fs.mkdir(resolved.realPath, { recursive: true });
+      const source = await PDFDocument.load(await fs.readFile(pdf));
+      const total = source.getPageCount();
+      const parsed = ranges.map((range) => {
+        if (range === 'all') return { start: 1, end: total };
+        const match = /^\s*(\d+)(?:\-(\d+))?\s*$/.exec(range);
+        if (!match) throw new Error(`Invalid PDF page range: ${range}`);
+        const start = Number(match[1]);
+        const end = match[2] ? Number(match[2]) : start;
+        if (start < 1 || end < start || end > total) throw new Error(`PDF page range out of bounds: ${range}`);
+        return { start, end };
+      });
+      const files = [];
+      for (const range of parsed) {
+        const out = await PDFDocument.create();
+        const indices = [];
+        for (let page = range.start; page <= range.end; page += 1) indices.push(page - 1);
+        const pages = await out.copyPages(source, indices);
+        for (const page of pages) out.addPage(page);
+        const name = `hermes-split-${range.start}-${range.end}.pdf`;
+        const bytes = await out.save();
+        await fs.writeFile(path.join(resolved.realPath, name), bytes);
+        files.push({ path: path.join(resolved.realPath, name), bytes: bytes.byteLength, pages: range.end - range.start + 1 });
+      }
+      return { directory: resolved.realPath, files, pages: total, ranges: parsed.length };
+    },
+  });
+
+  tools.set('browser_pdf_bookmarks', {
+    description: 'Adds or replaces the outline (bookmarks) of an existing PDF and writes the updated file. The outline is a nested list of { title, page, children } (pages are 1-based and must exist); at most 1000 entries. Returns the output path, byte count, page count and outline entry count. This writes a file; confirm with the user if the output directory is sensitive.',
+    annotations: browserAction,
+    inputSchema: z.object({
+      pdf: z.string().min(1).max(2000),
+      output: z.string().min(1).max(2000),
+      outline: z.array(z.object({
+        title: z.string().min(1).max(200),
+        page: z.number().int().min(1),
+        children: z.array(z.object({
+          title: z.string().min(1).max(200),
+          page: z.number().int().min(1),
+          children: z.array(z.object({ title: z.string().min(1).max(200), page: z.number().int().min(1) })).max(200).optional(),
+        })).max(200).optional(),
+      })).min(1).max(500),
+    }),
+    handler: async ({ pdf, output, outline }) => {
+      const fs = await import('node:fs/promises');
+      const { PDFDocument, PDFName, PDFString, PDFArray, PDFNumber } = await import('pdf-lib');
+      const roots = configuredOutputRoots({ env: settings.env });
+      const resolved = await resolveOutputPath(output, { roots, allowDirectory: false, overwrite: true, label: 'PDF output' });
+      const source = await PDFDocument.load(await fs.readFile(pdf));
+      const pageCount = source.getPageCount();
+      const pageRefs = source.getPages().map((page) => page.ref);
+      const checkPages = (entries) => {
+        for (const entry of entries) {
+          if (entry.page > pageCount) throw new Error(`PDF outline page ${entry.page} is outside the document (${pageCount} pages).`);
+          if (Array.isArray(entry.children)) checkPages(entry.children);
+        }
+      };
+      checkPages(outline);
+      const context = source.context;
+      const stats = { total: 0 };
+      const buildLevel = (entries, parentRef) => {
+        const nodes = entries.map((entry) => {
+          stats.total += 1;
+          const dict = context.obj({});
+          dict.set(PDFName.of('Title'), PDFString.of(entry.title));
+          const dest = PDFArray.withContext(context);
+          dest.push(pageRefs[entry.page - 1]);
+          dest.push(PDFName.of('Fit'));
+          dict.set(PDFName.of('Dest'), dest);
+          return { ref: context.register(dict), dict, entry };
+        });
+        nodes.forEach((node, index) => {
+          node.dict.set(PDFName.of('Parent'), parentRef);
+          if (index > 0) node.dict.set(PDFName.of('Prev'), nodes[index - 1].ref);
+          if (index < nodes.length - 1) node.dict.set(PDFName.of('Next'), nodes[index + 1].ref);
+          const children = Array.isArray(node.entry.children) ? node.entry.children : [];
+          if (children.length) {
+            const before = stats.total;
+            const childNodes = buildLevel(children, node.ref);
+            node.dict.set(PDFName.of('First'), childNodes[0].ref);
+            node.dict.set(PDFName.of('Last'), childNodes[childNodes.length - 1].ref);
+            node.dict.set(PDFName.of('Count'), PDFNumber.of(stats.total - before));
+          }
+        });
+        return nodes;
+      };
+      const outlines = context.obj({});
+      outlines.set(PDFName.of('Type'), PDFName.of('Outlines'));
+      const outlinesRef = context.register(outlines);
+      const top = buildLevel(outline, outlinesRef);
+      if (stats.total > 1000) throw new Error('PDF outline is limited to 1000 entries.');
+      outlines.set(PDFName.of('First'), top[0].ref);
+      outlines.set(PDFName.of('Last'), top[top.length - 1].ref);
+      outlines.set(PDFName.of('Count'), PDFNumber.of(stats.total));
+      source.catalog.set(PDFName.of('Outlines'), outlinesRef);
+      const bytes = await source.save();
+      await fs.writeFile(resolved.realPath, bytes);
+      return { path: resolved.realPath, bytes: bytes.byteLength, pages: pageCount, outline: stats.total };
+    },
+  });
+
+  tools.set('browser_pdf_attachments', {
+    description: 'Embeds file attachments into an existing PDF and writes the updated file. Each attachment is { name, path, mime_type? }. Returns the output path, byte count, page count, and attachment count. This writes files; confirm with the user if the output directory is sensitive.',
+    annotations: browserAction,
+    inputSchema: z.object({
+      pdf: z.string().min(1).max(2000),
+      output: z.string().min(1).max(2000),
+      attachments: z.array(z.object({
+        name: z.string().min(1).max(200),
+        path: z.string().min(1).max(2000),
+        mime_type: z.string().min(1).max(200).optional(),
+      })).min(1).max(100),
+    }),
+    handler: async ({ pdf, output, attachments }) => {
+      const fs = await import('node:fs/promises');
+      const { PDFDocument } = await import('pdf-lib');
+      const roots = configuredOutputRoots({ env: settings.env });
+      const resolved = await resolveOutputPath(output, { roots, allowDirectory: false, overwrite: true, label: 'PDF output' });
+      const source = await PDFDocument.load(await fs.readFile(pdf));
+      for (const attachment of attachments) {
+        const data = await fs.readFile(attachment.path);
+        await source.attach(data, attachment.name, attachment.mime_type ?? 'application/octet-stream');
+      }
+      const bytes = await source.save();
+      await fs.writeFile(resolved.realPath, bytes);
+      return { path: resolved.realPath, bytes: bytes.byteLength, pages: source.getPageCount(), attachments: attachments.length };
     },
   });
 
@@ -1004,7 +1878,7 @@ export function createBrowserTools(broker, options = {}) {
   });
 
   tools.set('browser_record', {
-    description: 'Records replayable action-tool calls performed through this server on one tab, then replays them via the bounded workflow runner. Recordings live in server memory and include filled text; treat them as sensitive. Not a scheduler or a DOM event recorder.',
+    description: 'Records replayable action-tool calls performed through this server on one tab, then replays them via the bounded workflow runner. Recordings live in server memory and include filled text; treat them as sensitive. Not a scheduler or a DOM event recorder. replay accepts dry_run to return the planned steps without executing them.',
     annotations: browserAction,
     inputSchema: {
       ...base,
@@ -1013,8 +1887,12 @@ export function createBrowserTools(broker, options = {}) {
       name: z.string().max(80).optional(),
       continue_on_error: z.boolean().optional().default(false),
       delay_ms: z.number().int().min(0).max(10000).optional().default(0),
+      dry_run: z.boolean().optional().default(false),
     },
-    handler: async (args) => {
+    handler: async (args, context) => {
+      if (args.dry_run && !['replay', 'delete'].includes(args.action)) {
+        throw new Error('browser_record dry_run supports replay or delete only.');
+      }
       if (args.action === 'start') return recorder.start({ tab_id: args.tab_id, name: args.name });
       if (args.action === 'stop') return recorder.stop({ recording_id: args.recording_id, tab_id: args.tab_id });
       if (args.action === 'status') return recorder.status({ recording_id: args.recording_id, tab_id: args.tab_id });
@@ -1023,12 +1901,14 @@ export function createBrowserTools(broker, options = {}) {
       if (args.action === 'replay') {
         if (!args.recording_id) throw new Error('browser_record replay requires recording_id.');
         const recording = recorder.get(args.recording_id);
-        if (!recording) throw new Error('Recording not found.');
+        if (!recording) throw toolError(ERROR_CODES.NOT_FOUND, 'Recording not found.');
         const result = await recorder.replay(args.recording_id, (item) => workflow.run({
           tab_id: item.tab_id,
           steps: item.steps.map((step) => ({ action: step.action, params: step.params, retries: 0 })),
           continueOnError: args.continue_on_error ?? false,
           delayMs: args.delay_ms ?? 0,
+          dryRun: args.dry_run ?? false,
+          onProgress: context?.reportProgress ? (event) => context.reportProgress(event.progress, event.total, event.message) : undefined,
         }));
         return { recording_id: args.recording_id, ...result };
       }
@@ -1037,11 +1917,11 @@ export function createBrowserTools(broker, options = {}) {
   });
 
   tools.set('browser_schedule', {
-    description: 'Schedules bounded in-memory workflows on one tab (one-shot or recurring) through the existing workflow runner. Jobs run only while this server process is alive; cancel/delete them when finished. Scheduled actions may be destructive.',
+    description: 'Schedules persisted workflows on one tab (one-shot or recurring) through the existing workflow runner. Jobs are encrypted and restored by a new server process unless persist is false; cancel/delete them when finished. Purge clears all jobs and requires confirm: true. Scheduled actions may be destructive.',
     annotations: destructiveAction,
     inputSchema: {
       ...base,
-      action: z.enum(['create', 'list', 'status', 'cancel', 'delete']).optional().default('status'),
+      action: z.enum(['create', 'list', 'status', 'cancel', 'delete', 'purge']).optional().default('status'),
       job_id: z.string().min(1).max(80).optional(),
       name: z.string().max(80).optional(),
       recording_id: z.string().min(1).max(80).optional(),
@@ -1055,23 +1935,38 @@ export function createBrowserTools(broker, options = {}) {
       max_runs: z.number().int().min(1).max(100).optional().default(1),
       continue_on_error: z.boolean().optional().default(false),
       step_delay_ms: z.number().int().min(0).max(10000).optional().default(0),
+      persist: z.boolean().optional().default(true),
+      confirm: z.literal(true).optional(),
     },
     handler: async (args) => {
+      const runScheduled = (operation) => {
+        try {
+          return operation();
+        } catch (error) {
+          if (error instanceof ToolError) throw error;
+          if (/not found/i.test(error?.message ?? '')) throw toolError(ERROR_CODES.NOT_FOUND, error.message);
+          throw error;
+        }
+      };
       if (args.action === 'list') return { jobs: scheduler.list() };
-      if (args.action === 'status') return scheduler.status(args.job_id);
-      if (args.action === 'cancel') return scheduler.cancel(args.job_id);
-      if (args.action === 'delete') return scheduler.remove(args.job_id);
-      if (args.action !== 'create') throw new Error('browser_schedule action must be create, list, status, cancel, or delete.');
+      if (args.action === 'status') return runScheduled(() => scheduler.status(args.job_id));
+      if (args.action === 'cancel') return runScheduled(() => scheduler.cancel(args.job_id));
+      if (args.action === 'delete') return runScheduled(() => scheduler.remove(args.job_id));
+      if (args.action === 'purge') {
+        if (args.confirm !== true) throw toolError(ERROR_CODES.CONFIRM_REQUIRED, 'browser_schedule purge requires confirm: true.');
+        return scheduler.purge();
+      }
+      if (args.action !== 'create') throw new Error('browser_schedule action must be create, list, status, cancel, delete, or purge.');
       let tabId = args.tab_id;
       let steps = args.steps;
       if (args.recording_id) {
         const recording = recorder.get(args.recording_id);
-        if (!recording) throw new Error('Recording not found.');
+        if (!recording) throw toolError(ERROR_CODES.NOT_FOUND, 'Recording not found.');
         tabId ??= recording.tab_id;
         if (!steps) steps = recording.steps;
       }
-      if (!Number.isInteger(tabId)) throw new Error('browser_schedule create requires tab_id (or a recording_id tied to a tab).');
-      if (!Array.isArray(steps) || steps.length === 0) throw new Error('browser_schedule create requires steps or a non-empty recording_id.');
+      if (!Number.isInteger(tabId)) throw toolError(ERROR_CODES.VALIDATION, 'browser_schedule create requires tab_id (or a recording_id tied to a tab).');
+      if (!Array.isArray(steps) || steps.length === 0) throw toolError(ERROR_CODES.VALIDATION, 'browser_schedule create requires steps or a non-empty recording_id.');
       return scheduler.create({
         tab_id: tabId,
         steps,
@@ -1081,6 +1976,7 @@ export function createBrowserTools(broker, options = {}) {
         maxRuns: args.max_runs ?? 1,
         continueOnError: args.continue_on_error ?? false,
         stepDelayMs: args.step_delay_ms ?? 0,
+        persist: args.persist ?? true,
       });
     },
   });
@@ -1090,9 +1986,13 @@ export function createBrowserTools(broker, options = {}) {
     annotations: browserAction,
     inputSchema: {
       ...base,
-      action: z.enum(['save', 'list', 'restore', 'delete']).optional().default('list'),
+      action: z.enum(['save', 'list', 'restore', 'delete', 'update', 'reorder']).optional().default('list'),
       group_id: z.number().int().min(1).optional(),
       saved_id: z.string().min(1).max(120).optional(),
+      tab_id: z.number().int().positive().optional(),
+      name: z.string().min(1).max(80).optional(),
+      color: z.string().min(1).max(20).optional(),
+      tab_order: z.array(z.string().min(1).max(4000)).min(1).max(100).optional(),
     },
     handler: async (args) => broker.request('browser.tab_groups', args),
   });
@@ -1139,6 +2039,24 @@ export function createBrowserTools(broker, options = {}) {
     },
   });
 
+  tools.set('browser_audit_log', {
+    description: 'Reads, exports, or verifies the append-only audit hash-chain: status, recent entries (newest first), JSONL export/stream, rotation, and integrity. Entries store redacted params/results; secrets and sensitive values are replaced and full page content is not retained by default. Rotate archives the current file and continues the chain. This tool is not audited itself.',
+    annotations: browserAction,
+    inputSchema: {
+      action: z.enum(['status', 'list', 'export', 'stream', 'rotate', 'verify']).optional().default('status'),
+      limit: z.number().int().min(1).max(1000).optional().default(100),
+      offset: z.number().int().min(0).optional().default(0),
+    },
+    handler: async ({ action = 'status', limit = 100, offset = 0 } = {}) => {
+      if (action === 'status') return audit.status();
+      if (action === 'verify') return audit.verify();
+      if (action === 'rotate') return audit.rotate();
+      if (action === 'export') return audit.export({ limit });
+      if (action === 'stream') return audit.stream({ limit, offset });
+      return audit.list({ limit, offset });
+    },
+  });
+
   const scheduler = createScheduler({
     runWorkflow: (job) => recorder.suppress(() => workflow.run({
       tab_id: job.tab_id,
@@ -1146,6 +2064,7 @@ export function createBrowserTools(broker, options = {}) {
       continueOnError: job.continueOnError,
       delayMs: job.stepDelayMs,
     })),
+    jobsStore: state.jobs,
   });
 
   const recordableActions = new Set([
@@ -1166,6 +2085,148 @@ export function createBrowserTools(broker, options = {}) {
           recorder.record({ tab_id: args?.tab_id, action: name, params });
         }
         return result;
+      },
+    });
+  }
+
+  const withDryRunSchema = (schema) => {
+    if (schema && typeof schema.safeExtend === 'function') return schema.safeExtend({ dry_run: z.boolean().optional().default(false) });
+    if (schema && typeof schema.extend === 'function') return schema.extend({ dry_run: z.boolean().optional().default(false) });
+    if (schema && typeof schema === 'object' && !Array.isArray(schema)) return { ...schema, dry_run: z.boolean().optional().default(false) };
+    return schema;
+  };
+
+  const DRY_RUN_TOOLS = new Map([
+    ['browser_tabs_close', () => true],
+    ['browser_tabs_close_many', () => true],
+    ['browser_windows_close', () => true],
+    ['browser_cookies_clear', () => true],
+    ['browser_downloads_clear', (args) => args.all === true],
+    ['browser_history_delete', () => true],
+    ['browser_bookmarks_remove', () => true],
+    ['browser_clear_permissions', () => true],
+    ['browser_clear_requests', () => true],
+    ['browser_launch', () => true],
+    ['browser_record', (args) => args.action === 'delete'],
+    ['browser_schedule', () => true],
+    ['browser_storage', (args) => ['clear', 'set', 'delete'].includes(args.action)
+      || (args.action === 'caches' && args.evict === true)
+      || (args.action === 'service_workers' && ['update', 'unregister', 'skip_waiting'].includes(args.sw_action))],
+  ]);
+  const DRY_RUN_CONFIRM = new Set([
+    'browser_tabs_close', 'browser_tabs_close_many', 'browser_windows_close', 'browser_cookies_clear',
+    'browser_downloads_clear', 'browser_history_delete', 'browser_bookmarks_remove',
+    'browser_clear_permissions', 'browser_clear_requests', 'browser_record', 'browser_schedule', 'browser_storage',
+  ]);
+  const DRY_RUN_EFFECTS = {
+    'browser_tabs_close': 'Closes the selected tab and discards its page state.',
+    'browser_tabs_close_many': 'Closes the selected tabs and discards their page state.',
+    'browser_windows_close': 'Closes the window and all its tabs.',
+    'browser_cookies_clear': 'Clears cookies for the selected scope (all profile cookies or the origin/domain).',
+    'browser_downloads_clear': 'Clears all download history.',
+    'browser_history_delete': 'Deletes history visits for the URL or time range.',
+    'browser_bookmarks_remove': 'Removes the bookmark/folder, including children when recursive.',
+    'browser_clear_permissions': 'Resets permissions or sets one permission to prompt.',
+    'browser_clear_requests': 'Clears the in-memory network metadata history for the tab.',
+    'browser_launch': 'Stops the managed browser instance.',
+    'browser_record': 'Deletes the recording from memory.',
+    'browser_schedule': 'Cancels/deletes the job or purges all scheduled jobs.',
+    'browser_storage': 'Clears storage or writes/deletes the KV entry for the origin/tab.',
+  };
+
+  const dryRunTarget = (args) => {
+    const target = {};
+    for (const key of ['tab_id', 'window_id', 'job_id', 'recording_id', 'watcher_id', 'origin', 'domain', 'store', 'key', 'all', 'tab_ids', 'bookmark_id', 'download_id', 'id', 'recursive', 'sw_action', 'service_worker_id', 'target_id', 'scope_url', 'evict', 'cache_name']) {
+      if (args[key] !== undefined) target[key] = args[key];
+    }
+    if (args.url) target.url = redactUrl(String(args.url));
+    if (args.storage !== undefined) target.storage = args.storage;
+    if (args.startTime !== undefined || args.endTime !== undefined) {
+      target.time_range = { startTime: args.startTime, endTime: args.endTime };
+    }
+    if (args.action === 'purge') target.scope = 'all';
+    else if (args.job_id) target.scope = 'job';
+    return target;
+  };
+
+  const dryRunResult = (name, args) => {
+    const action = args.action ?? null;
+    const effect = name === 'browser_storage'
+      ? args.action === 'caches' && args.evict
+        ? 'Deletes the named Cache Storage cache or all caches for the origin.'
+        : args.action === 'service_workers'
+          ? 'Updates/unregisters/skips waiting for the service worker.'
+          : DRY_RUN_EFFECTS[name] ?? 'Destructive browser/extension/storage operation not executed.'
+      : name === 'browser_launch'
+        ? action === 'stop' ? 'Stops the managed browser instance.' : `Plans a ${action ?? 'status'} launch action without changing the browser.`
+        : name === 'browser_schedule' && action === 'create'
+          ? 'Creates a scheduled job without starting it.'
+          : DRY_RUN_EFFECTS[name] ?? 'Destructive browser/extension/storage operation not executed.';
+    return {
+      ok: true,
+      dry_run: true,
+      tool: name,
+      action,
+      target: dryRunTarget(args),
+      confirm: args.confirm ?? null,
+      confirm_required: DRY_RUN_CONFIRM.has(name),
+      effects: effect,
+      planned: true,
+      note: 'No browser, extension, or storage change was made.',
+    };
+  };
+
+  for (const [name, tool] of [...tools.entries()]) {
+    const policy = DRY_RUN_TOOLS.get(name);
+    if (!policy) continue;
+    tool.inputSchema = withDryRunSchema(tool.inputSchema);
+    const original = tool.handler;
+    tools.set(name, {
+      ...tool,
+      handler: async (args, context) => {
+        if (args?.dry_run === true && policy(args)) return dryRunResult(name, args);
+        return original(args, context);
+      },
+    });
+  }
+
+  const sessionId = settings.env.HERMES_BROWSER_SESSION_ID ?? 'hermes-browser';
+  const recordAudit = async (entry) => {
+    try {
+      await audit.record(entry);
+    } catch (error) {
+      console.error(`hermes-browser: audit log write failed: ${error.message}`);
+    }
+  };
+  for (const [name, tool] of [...tools.entries()]) {
+    if (name === 'browser_audit_log') continue;
+    const original = tool.handler;
+    tools.set(name, {
+      ...tool,
+      handler: async (args, context) => {
+        const started = Date.now();
+        try {
+          const result = await original(args, context);
+          await recordAudit({
+            tool: name,
+            args,
+            result,
+            durationMs: Date.now() - started,
+            tabId: args?.tab_id,
+            sessionId,
+          });
+          return result;
+        } catch (error) {
+          await recordAudit({
+            tool: name,
+            args,
+            result: { ok: false, error: error?.message ?? String(error) },
+            durationMs: Date.now() - started,
+            tabId: args?.tab_id,
+            sessionId,
+          });
+          throw error;
+        }
       },
     });
   }

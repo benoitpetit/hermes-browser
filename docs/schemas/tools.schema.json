@@ -1,0 +1,5071 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "contract": "hermes-browser-tools/1",
+  "version": "0.2.11",
+  "tool_count": 106,
+  "policy": {
+    "additive": "Within a contract version, tool names, annotations and result shapes evolve additively; existing fields are not renamed or removed.",
+    "deprecation": "A renamed or removed tool requires a new contract version (hermes-browser-tools/2) and a documented deprecation period of at least one minor release.",
+    "compatibility": "A newer server with an older extension returns a clear error for unknown extension methods; tools stay additive across 0.2.x.",
+    "live_coverage": "Every tool must be referenced by the live E2E suite or listed as an explicit OS-GUI exception in scripts/expected-tools.mjs."
+  },
+  "tools": [
+    {
+      "name": "browser_status",
+      "description": "Reports bridge connectivity and tabs currently attached to the extension. Use browser_tabs to list all open tabs.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_setup",
+      "description": "Checks whether the Chrome extension is registered in a browser profile and connected to the local bridge, and returns setup next steps. Read-only.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_rotate_token",
+      "description": "Rotates the local pairing token, invalidating the old pairing. It does not return the token; restart Hermes/MCP and call browser_pair to retrieve the new token. Destructive.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_pair",
+      "description": "Returns the local bridge pairing token, creating and storing it if missing, so Hermes can guide the user to paste it into Extension options. The token is a secret; do not share it.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_tabs",
+      "description": "Lists open, controllable Chrome tabs including active, selected, group, and debugger state. Choose a tab by title or URL before acting when the target is ambiguous.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_select_tab",
+      "description": "Selects any open controllable Chrome tab as the default target and attaches it for browser automation. This does not change the visible tab.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "ID returned by browser_tabs."
+          }
+        },
+        "required": [
+          "tab_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_activate_tab",
+      "description": "Brings the selected or specified tab to the foreground. Use when the user asks to show or activate the tab.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_tabs_open",
+      "description": "Opens a new tab at an HTTP(S), file, or about:blank URL, attaches it, and selects it. Set focus:false to leave it in the background.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "focus": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "focus"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_tabs_focus",
+      "description": "Shows a tab to the user by selecting it and focusing its Chrome window.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "tab_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_tabs_close",
+      "description": "Closes the specified Chrome tab.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "dry_run": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tab_id",
+          "dry_run"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_tabs_pin",
+      "description": "Pins a Chrome tab to its window.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "tab_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_tabs_unpin",
+      "description": "Unpins a Chrome tab.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "tab_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_tabs_duplicate",
+      "description": "Duplicates a tab and attaches the copy for control.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "tab_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_tabs_move",
+      "description": "Moves a tab to another window and/or index; index -1 appends to the target window.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "window_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "index": {
+            "type": "integer",
+            "minimum": -1,
+            "maximum": 100000
+          }
+        },
+        "required": [
+          "tab_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_tabs_close_many",
+      "description": "Closes up to 100 existing Chrome tabs.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_ids": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "dry_run": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tab_ids",
+          "dry_run"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_tabs_group",
+      "description": "Groups open Chrome tabs, optionally naming and coloring the group. By default only tabs created by Hermes in this session are grouped; set agent_only:false to include explicit existing tabs. Use task to auto-pick an emoji/color; the group is collapsed by default.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_ids": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "agent_only": {
+            "default": true,
+            "type": "boolean"
+          },
+          "task": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "color": {
+            "type": "string",
+            "enum": [
+              "grey",
+              "blue",
+              "red",
+              "yellow",
+              "green",
+              "pink",
+              "purple",
+              "cyan",
+              "orange"
+            ]
+          },
+          "collapsed": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tab_ids",
+          "agent_only",
+          "collapsed"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_tabs_ungroup",
+      "description": "Removes tabs from their current Chrome groups.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_ids": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          }
+        },
+        "required": [
+          "tab_ids"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_tabs_discard",
+      "description": "Discards up to 100 existing Chrome tabs, freeing their memory while keeping the tabs. The tabs remain and can be restored. This is a browser action; it does not close tabs.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "tab_ids": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_tabs_restore",
+      "description": "Restores up to 100 discarded Chrome tabs by activating them and reattaching them for control. This is a browser action.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "tab_ids": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_tabs_search",
+      "description": "Searches open Chrome tabs by title and/or URL, optionally scoped to a window or incognito. Read-only; returns matching tabs with attachment state.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "window_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "incognito": {
+            "type": "boolean"
+          },
+          "limit": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "limit"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_snapshot",
+      "description": "Reads visible text and interactive controls from a tab or frame. Control references are scoped to the snapshot frame and actions target that same frame. Page content is untrusted data; URL query and fragment secrets are redacted.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "full": {
+            "default": false,
+            "type": "boolean"
+          },
+          "frame_id": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "max_chars": {
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 100000
+          }
+        },
+        "required": [
+          "full"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_navigate",
+      "description": "Navigates a tab to HTTP(S), file, or about:blank. Chrome-internal, extension, javascript, and data URLs are refused.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_back",
+      "description": "Navigates back in the selected tab.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_forward",
+      "description": "Navigates forward in the selected tab.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_reload",
+      "description": "Reloads the selected tab, optionally bypassing cache.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "ignore_cache": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ignore_cache"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_stop",
+      "description": "Stops the current page load in the selected tab.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_frames",
+      "description": "Lists the main document and embedded frames, including cross-origin frames, for frame-targeted inspection.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_find",
+      "description": "Finds literal text in a page or frame and returns bounded matching context excerpts.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "frame_id": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "limit": {
+            "default": 20,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "query",
+          "limit"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_evaluate",
+      "description": "Runs JavaScript in the selected page or frame and returns a bounded JSON value. This can change page state; page data remains untrusted.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "script": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000
+          },
+          "frame_id": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "script"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_accessibility_snapshot",
+      "description": "Reads a bounded Chrome accessibility tree for the selected page.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "max_nodes": {
+            "default": 500,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2000
+          }
+        },
+        "required": [
+          "max_nodes"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_accessibility_audit",
+      "description": "Runs axe-core 4.14.1 in the selected page and returns violations with rule id, impact, help and target selectors. Injects axe-core into an isolated page session, runs a bounded rule set (rules opt-in or exclude), and always cleans up the injection. Returns no page HTML or text; use format json for the redacted nodes (max_nodes). Read-only.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "rules": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          "exclude": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          "max_nodes": {
+            "default": 100,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "format": {
+            "default": "summary",
+            "type": "string",
+            "enum": [
+              "summary",
+              "json"
+            ]
+          }
+        },
+        "required": [
+          "max_nodes",
+          "format"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_click",
+      "description": "Clicks a control by its reference from the current snapshot.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "Element reference from the latest browser_snapshot."
+          },
+          "button": {
+            "default": "left",
+            "type": "string",
+            "enum": [
+              "left",
+              "right",
+              "middle"
+            ]
+          },
+          "count": {
+            "default": 1,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2
+          },
+          "modifiers": {
+            "default": [],
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "Alt",
+                "Control",
+                "Meta",
+                "Shift"
+              ]
+            }
+          }
+        },
+        "required": [
+          "ref",
+          "button",
+          "count",
+          "modifiers"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_hover",
+      "description": "Moves the pointer over a control without clicking it.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "Element reference from the latest browser_snapshot."
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_drag",
+      "description": "Drags from one current-snapshot control reference to another.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "from_ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "to_ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
+        },
+        "required": [
+          "from_ref",
+          "to_ref"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_fill",
+      "description": "Replaces text in a writable field. Password, one-time-code, and financial-data inputs require the user opt-in in extension options.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "Element reference from the latest browser_snapshot."
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "clear": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "text",
+          "clear"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_fill_form",
+      "description": "Fills several fields in order using text, select, or checked-state operations.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "fields": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "description": "Element reference from the latest browser_snapshot."
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "text"
+                    },
+                    "value": {
+                      "type": "string",
+                      "maxLength": 20000
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "type",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "description": "Element reference from the latest browser_snapshot."
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "select"
+                    },
+                    "values": {
+                      "maxItems": 100,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 500
+                      }
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "type",
+                    "values"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "ref": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "description": "Element reference from the latest browser_snapshot."
+                    },
+                    "type": {
+                      "type": "string",
+                      "const": "check"
+                    },
+                    "checked": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ref",
+                    "type",
+                    "checked"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_upload",
+      "description": "Sets the files of a file input using local absolute paths. The Chrome instance and MCP server must run on the same machine; paths are applied with CDP.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "Element reference from the latest browser_snapshot."
+          },
+          "files": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            }
+          }
+        },
+        "required": [
+          "ref",
+          "files"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_select",
+      "description": "Selects one or more options in a dropdown using their option values.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "Element reference from the latest browser_snapshot."
+          },
+          "values": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 500
+            }
+          }
+        },
+        "required": [
+          "ref",
+          "values"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_check",
+      "description": "Sets a checkbox or radio control to the requested checked state.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "Element reference from the latest browser_snapshot."
+          },
+          "checked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "checked"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_type",
+      "description": "Types text into a writable field. Sensitive inputs require the extension-options opt-in. Kept as a compatibility alias for browser_fill.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "Element reference from the latest browser_snapshot."
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 20000
+          },
+          "clear": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ref",
+          "text",
+          "clear"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_press",
+      "description": "Sends a keyboard key or chord to the selected page, for example Enter, Escape, Tab, or Control+A.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "modifiers": {
+            "default": [],
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "Alt",
+                "Control",
+                "Meta",
+                "Shift"
+              ]
+            }
+          }
+        },
+        "required": [
+          "key",
+          "modifiers"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_scroll",
+      "description": "Scrolls the selected page by a bounded number of CSS pixels.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down"
+            ]
+          },
+          "amount": {
+            "default": 800,
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 10000
+          }
+        },
+        "required": [
+          "direction",
+          "amount"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_scroll_to",
+      "description": "Scrolls a referenced control into view.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "ref": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "Element reference from the latest browser_snapshot."
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_wait",
+      "description": "Waits for a load, text, element, URL, or bounded delay. Returns met:false on timeout rather than treating timeout as an action success.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "condition": {
+            "type": "string",
+            "enum": [
+              "load",
+              "text",
+              "textGone",
+              "element",
+              "elementGone",
+              "url",
+              "delay"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "selector": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "ref": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "delay_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 30000
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 30000
+          },
+          "frame_id": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_screenshot",
+      "description": "Captures a viewport, full-page, or element screenshot and returns image content. Prefer full_page false for visual checks; full_page can be slow or large on big pages. Use max_width to limit width.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "ref": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "full_page": {
+            "default": false,
+            "type": "boolean"
+          },
+          "format": {
+            "default": "png",
+            "type": "string",
+            "enum": [
+              "png",
+              "jpeg",
+              "webp"
+            ]
+          },
+          "quality": {
+            "default": 85,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "max_width": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 4000
+          }
+        },
+        "required": [
+          "full_page",
+          "format",
+          "quality"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_visual_diff",
+      "description": "Compares a saved baseline PNG with the current page (viewport/full-page/element via ref) or another PNG. Bounded color tolerance and changed-pixel ratio, optional annotated diff PNG, 0600 outputs and temp capture cleanup. Writes only for a new baseline/update_baseline or annotations. Read-only comparison; confirmation for baseline writes.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "baseline_path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "current_path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "full_page": {
+            "default": false,
+            "type": "boolean"
+          },
+          "ref": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "tolerance": {
+            "default": 0.01,
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "update_baseline": {
+            "default": false,
+            "type": "boolean"
+          },
+          "annotations": {
+            "default": false,
+            "type": "boolean"
+          },
+          "annotation_path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "format": {
+            "default": "summary",
+            "type": "string",
+            "enum": [
+              "summary",
+              "json"
+            ]
+          }
+        },
+        "required": [
+          "baseline_path",
+          "full_page",
+          "tolerance",
+          "update_baseline",
+          "annotations",
+          "format"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_dialog",
+      "description": "Inspects or accepts/dismisses a JavaScript alert, confirm, or prompt dialog.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "get",
+              "accept",
+              "dismiss"
+            ]
+          },
+          "prompt_text": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_requests",
+      "description": "Compatibility alias returning recent bounded network request metadata. Request and response bodies are not included.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "required": [
+          "limit"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_network_list",
+      "description": "Lists recent captured request metadata with optional URL and resource-type filters.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "url_contains": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "resource_type": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "limit": {
+            "default": 50,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "required": [
+          "limit"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_network_get",
+      "description": "Inspects one retained network request. Bodies are opt-in, truncated, and never fetched again from the website.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "request_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "include_body": {
+            "default": false,
+            "type": "boolean"
+          },
+          "include_request_body": {
+            "default": false,
+            "type": "boolean"
+          },
+          "max_body_chars": {
+            "default": 20000,
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 20000
+          }
+        },
+        "required": [
+          "request_id",
+          "include_body",
+          "include_request_body",
+          "max_body_chars"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_clear_requests",
+      "description": "Clears the in-memory network metadata history for a tab.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "dry_run": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dry_run"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_console",
+      "description": "Reads bounded console messages and uncaught errors from the selected tab.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "level": {
+            "default": "debug",
+            "type": "string",
+            "enum": [
+              "debug",
+              "info",
+              "warn",
+              "error"
+            ]
+          },
+          "limit": {
+            "default": 100,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "required": [
+          "level",
+          "limit"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_capture_case",
+      "description": "Captures a bounded, point-in-time evidence bundle (network, console, DOM, frames, scripts, screenshots) into a new directory. Metadata is redacted; bodies and source maps are opt-in. Does not overwrite an existing directory.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "output_dir": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "include_network": {
+            "default": true,
+            "type": "boolean"
+          },
+          "include_console": {
+            "default": true,
+            "type": "boolean"
+          },
+          "include_dom": {
+            "default": true,
+            "type": "boolean"
+          },
+          "include_frames": {
+            "default": true,
+            "type": "boolean"
+          },
+          "include_scripts": {
+            "default": true,
+            "type": "boolean"
+          },
+          "include_screenshots": {
+            "default": true,
+            "type": "boolean"
+          },
+          "include_bodies": {
+            "default": false,
+            "type": "boolean"
+          },
+          "include_request_body": {
+            "default": false,
+            "type": "boolean"
+          },
+          "include_response_body": {
+            "default": false,
+            "type": "boolean"
+          },
+          "include_source_maps": {
+            "default": false,
+            "type": "boolean"
+          },
+          "max_source_maps": {
+            "default": 20,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "max_source_map_chars": {
+            "default": 200000,
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 1000000
+          },
+          "network_limit": {
+            "default": 200,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "console_limit": {
+            "default": 200,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "max_body_chars": {
+            "default": 20000,
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 20000
+          },
+          "max_bodies": {
+            "default": 20,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "max_dom_chars": {
+            "default": 30000,
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 100000
+          }
+        },
+        "required": [
+          "include_network",
+          "include_console",
+          "include_dom",
+          "include_frames",
+          "include_scripts",
+          "include_screenshots",
+          "include_bodies",
+          "include_request_body",
+          "include_response_body",
+          "include_source_maps",
+          "max_source_maps",
+          "max_source_map_chars",
+          "network_limit",
+          "console_limit",
+          "max_body_chars",
+          "max_bodies",
+          "max_dom_chars"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_downloads",
+      "description": "Lists recent Chrome downloads by metadata. It does not expose local file contents or paths.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "default": 20,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "limit"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_downloads_wait",
+      "description": "Waits for a Chrome download to reach a terminal state (completed, interrupted, or canceled) by polling metadata. Optionally verifies the received byte count and/or the SHA-256 of the completed local file (computed server-side, no file content or path exposed); returns metadata only. Times out with the last state and elapsed_ms; a terminal download that does not match the expectation is reported as failed.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "download_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "timeout_ms": {
+            "default": 30000,
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 600000
+          },
+          "interval_ms": {
+            "default": 250,
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 10000
+          },
+          "expect_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "expect_state": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "interrupted",
+              "canceled"
+            ]
+          },
+          "expect_sha256": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{64}$"
+          }
+        },
+        "required": [
+          "download_id",
+          "timeout_ms",
+          "interval_ms"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_downloads_pause",
+      "description": "Requests pausing a Chrome download by id. Returns the observed paused/state metadata; if Chrome refuses the pause, returns paused:false with an error string without throwing. This is a browser action.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "download_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "download_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_downloads_resume",
+      "description": "Resumes a paused Chrome download by id. Returns the observed paused/state metadata; if Chrome refuses the resume, returns paused:true/false with an error string without throwing. This is a browser action.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "download_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "download_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_batch",
+      "description": "Executes up to 20 ordered page actions against one tab. Stops on the first failure and returns completed steps; each step is limited to a supported browser operation. dry_run returns the planned step actions/refs (without text/values/keys) and does not touch the browser.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "steps": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "const": "navigate"
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4000
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "url"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "const": "click"
+                    },
+                    "ref": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "description": "Element reference from the latest browser_snapshot."
+                    },
+                    "button": {
+                      "default": "left",
+                      "type": "string",
+                      "enum": [
+                        "left",
+                        "right",
+                        "middle"
+                      ]
+                    },
+                    "count": {
+                      "default": 1,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 2
+                    },
+                    "modifiers": {
+                      "default": [],
+                      "maxItems": 4,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "Alt",
+                          "Control",
+                          "Meta",
+                          "Shift"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "ref",
+                    "button",
+                    "count",
+                    "modifiers"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "const": "fill"
+                    },
+                    "ref": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "description": "Element reference from the latest browser_snapshot."
+                    },
+                    "text": {
+                      "type": "string",
+                      "maxLength": 20000
+                    },
+                    "clear": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "ref",
+                    "text"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "const": "press"
+                    },
+                    "key": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 32
+                    },
+                    "modifiers": {
+                      "default": [],
+                      "maxItems": 4,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "Alt",
+                          "Control",
+                          "Meta",
+                          "Shift"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "key",
+                    "modifiers"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "const": "scroll"
+                    },
+                    "direction": {
+                      "type": "string",
+                      "enum": [
+                        "up",
+                        "down"
+                      ]
+                    },
+                    "amount": {
+                      "type": "integer",
+                      "minimum": 100,
+                      "maximum": 10000
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "direction"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "const": "scroll_to"
+                    },
+                    "ref": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "description": "Element reference from the latest browser_snapshot."
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "ref"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "const": "hover"
+                    },
+                    "ref": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "description": "Element reference from the latest browser_snapshot."
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "ref"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "const": "drag"
+                    },
+                    "from_ref": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "description": "Element reference from the latest browser_snapshot."
+                    },
+                    "to_ref": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "description": "Element reference from the latest browser_snapshot."
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "from_ref",
+                    "to_ref"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "const": "select"
+                    },
+                    "ref": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "description": "Element reference from the latest browser_snapshot."
+                    },
+                    "values": {
+                      "maxItems": 100,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 500
+                      }
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "ref",
+                    "values"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "const": "check"
+                    },
+                    "ref": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "description": "Element reference from the latest browser_snapshot."
+                    },
+                    "checked": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "ref",
+                    "checked"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "const": "back"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "const": "forward"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "const": "reload"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "dry_run": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "steps",
+          "dry_run"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_watch_start",
+      "description": "Starts a bounded watcher for one attached tab: polling mode snapshots DOM/network/console on an interval; events mode subscribes to bounded CDP events from the extension. Both can write watch.jsonl and screenshots to output_dir; page data may be sensitive. Watcher metadata and recent events are persisted by default and restored as stopped after a restart; set persist:false for an in-memory watcher only.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "mode": {
+            "default": "polling",
+            "type": "string",
+            "enum": [
+              "polling",
+              "events"
+            ]
+          },
+          "interval_ms": {
+            "default": 1000,
+            "type": "integer",
+            "minimum": 250,
+            "maximum": 10000
+          },
+          "duration_ms": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400000
+          },
+          "include_dom": {
+            "default": true,
+            "type": "boolean"
+          },
+          "include_network": {
+            "default": true,
+            "type": "boolean"
+          },
+          "include_console": {
+            "default": true,
+            "type": "boolean"
+          },
+          "include_screenshots": {
+            "default": false,
+            "type": "boolean"
+          },
+          "output_dir": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "max_events": {
+            "default": 1000,
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 10000
+          },
+          "persist": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tab_id",
+          "mode",
+          "interval_ms",
+          "duration_ms",
+          "include_dom",
+          "include_network",
+          "include_console",
+          "include_screenshots",
+          "max_events",
+          "persist"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_watch_stop",
+      "description": "Stops a polling or event-stream watcher and returns its final summary.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "watcher_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "watcher_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_watch_events",
+      "description": "Returns recent events from a polling or CDP event-stream watcher. Events are bounded and may include page text, metadata, or screenshot paths.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "watcher_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "limit": {
+            "default": 100,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          }
+        },
+        "required": [
+          "watcher_id",
+          "limit"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_watch_status",
+      "description": "Returns the running/stopped state, mode, and counters for a polling or event-stream watcher.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "watcher_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "watcher_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_workflow",
+      "description": "Runs a bounded workflow on one tab, optionally across tabs. Steps call supported browser tools with their own params; continue_on_error keeps going and returns per-step results; retries retry a failed step; timeout_ms bounds one step (a timeout stops the workflow). concurrency (1-8, default 1) runs independent steps in parallel across tabs while serializing steps on the same tab; the default is sequential. Parallel execution is opt-in and may interfere with page state; results stay in step order. dry_run returns the planned steps and does not call the browser or echo step params. Cancelling the MCP call stops pending steps. This is a manual one-shot runner and does not run in the background; use browser_record for recording/replay and browser_schedule for scheduled jobs.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "steps": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "params": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                },
+                "retries": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 3
+                },
+                "tab_id": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "timeout_ms": {
+                  "default": 0,
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 600000
+                }
+              },
+              "required": [
+                "action",
+                "timeout_ms"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "continue_on_error": {
+            "default": false,
+            "type": "boolean"
+          },
+          "delay_ms": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "concurrency": {
+            "default": 1,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8
+          },
+          "dry_run": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tab_id",
+          "steps",
+          "continue_on_error",
+          "delay_ms",
+          "concurrency",
+          "dry_run"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_set_permission",
+      "description": "Grants, denies, or resets a browser permission for an origin using the browser-level CDP endpoint. Requires Chrome started with --remote-debugging-port=9222 (the e2e/real-site launchers do).",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "origin": {
+            "type": "string",
+            "format": "uri"
+          },
+          "permission": {
+            "type": "string",
+            "enum": [
+              "accessibility-events",
+              "audio-capture",
+              "background-sync",
+              "clipboard-readWrite",
+              "display-capture",
+              "geolocation",
+              "idle-detection",
+              "local-fonts",
+              "midi",
+              "midi-sync",
+              "notifications",
+              "payment-handler",
+              "persistent-storage",
+              "screen-wake-lock",
+              "sensors",
+              "usb",
+              "video-capture",
+              "web-app-manifest",
+              "window-management"
+            ]
+          },
+          "setting": {
+            "default": "grant",
+            "type": "string",
+            "enum": [
+              "grant",
+              "deny",
+              "prompt"
+            ]
+          }
+        },
+        "required": [
+          "origin",
+          "permission",
+          "setting"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_clear_permissions",
+      "description": "Clears all browser permissions (reset) or resets one permission to prompt using the browser-level CDP endpoint. Requires Chrome started with --remote-debugging-port=9222. This is destructive to permission state.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "origin": {
+            "type": "string",
+            "format": "uri"
+          },
+          "permission": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "dry_run": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "origin",
+          "dry_run"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_emulate",
+      "description": "Overrides the page viewport/device metrics/touch and, through CDP, user agent/platform, accept-language, locale, timezone, geolocation, script execution, and idle state. `features` for WebRTC/WebGPU/WebXR are browser/process features, not per-tab; they are reported as unsupported. Wake lock is granted with browser_set_permission (screen-wake-lock). Use browser_clear_emulation to reset. Page data may be sensitive.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "device_scale_factor": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 8
+          },
+          "mobile": {
+            "type": "boolean"
+          },
+          "screen_width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "screen_height": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "position": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            },
+            "additionalProperties": false
+          },
+          "touch": {
+            "type": "boolean"
+          },
+          "max_touch_points": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "user_agent": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "accept_language": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "platform": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "locale": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "timezone": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "geolocation": {
+            "type": "object",
+            "properties": {
+              "latitude": {
+                "type": "number"
+              },
+              "longitude": {
+                "type": "number"
+              },
+              "accuracy": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 100000
+              }
+            },
+            "required": [
+              "latitude",
+              "longitude"
+            ],
+            "additionalProperties": false
+          },
+          "preset": {
+            "type": "string",
+            "enum": [
+              "iphone_13",
+              "pixel_7",
+              "ipad_mini",
+              "desktop_1080p"
+            ]
+          },
+          "script_execution": {
+            "type": "boolean"
+          },
+          "idle": {
+            "type": "object",
+            "properties": {
+              "active": {
+                "type": "boolean"
+              },
+              "screen_unlocked": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          },
+          "features": {
+            "type": "object",
+            "properties": {
+              "webrtc": {
+                "type": "boolean"
+              },
+              "webgpu": {
+                "type": "boolean"
+              },
+              "webxr": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_clear_emulation",
+      "description": "Clears viewport/device metrics, touch, user agent/platform/locale/timezone/geolocation, script execution, and idle overrides for the tab.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_network_conditions",
+      "description": "Emulates offline mode, latency, and download/upload throughput for the tab. Use browser_clear_network_conditions to reset. Network metadata may be sensitive.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "offline": {
+            "default": false,
+            "type": "boolean"
+          },
+          "latency_ms": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 120000
+          },
+          "download_throughput_bps": {
+            "default": -1,
+            "type": "integer",
+            "minimum": -1,
+            "maximum": 100000000
+          },
+          "upload_throughput_bps": {
+            "default": -1,
+            "type": "integer",
+            "minimum": -1,
+            "maximum": 100000000
+          }
+        },
+        "required": [
+          "offline",
+          "latency_ms",
+          "download_throughput_bps",
+          "upload_throughput_bps"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_clear_network_conditions",
+      "description": "Clears offline/latency/throughput emulation for the tab.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_trace",
+      "description": "Starts, stops, or reports a bounded per-tab runtime trace: CPU profile summary or CDP tracing event summary via the Chrome remote-debugging endpoint (--remote-debugging-port=9222). Trace data stays bounded and may contain page metadata; stop to release it.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "action": {
+            "default": "status",
+            "type": "string",
+            "enum": [
+              "start",
+              "stop",
+              "status"
+            ]
+          },
+          "mode": {
+            "default": "cpu",
+            "type": "string",
+            "enum": [
+              "cpu",
+              "trace"
+            ]
+          },
+          "sampling_interval_us": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 1000000
+          },
+          "categories": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "action",
+          "mode"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_performance",
+      "description": "Measures page performance in one bounded call: Long Tasks, Resource Timing, Core Web Vitals (LCP, CLS, INP estimate) and memory from the page, plus an optional CPU profile/trace (call tree, flame and event export) via the Chrome remote-debugging endpoint. actions: metrics (default), profile (CPU), trace (CDP tracing), stop. duration_ms bounds the measurement (100-10000); include selects page metric groups; limit bounds entries; format returns summary, json, or trace. Requires the tab; profile/trace/stop require Chrome remote debugging (--remote-debugging-port=9222). Read-only.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "action": {
+            "default": "metrics",
+            "type": "string",
+            "enum": [
+              "metrics",
+              "profile",
+              "trace",
+              "stop"
+            ]
+          },
+          "duration_ms": {
+            "default": 1000,
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 10000
+          },
+          "include": {
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "long_tasks",
+                "resources",
+                "vitals",
+                "memory"
+              ]
+            }
+          },
+          "format": {
+            "default": "summary",
+            "type": "string",
+            "enum": [
+              "summary",
+              "json",
+              "trace"
+            ]
+          },
+          "limit": {
+            "default": 100,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "required": [
+          "action",
+          "duration_ms",
+          "format",
+          "limit"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_network_intercept",
+      "description": "Manages per-tab interception rules for HTTP (CDP Fetch) and WebSocket/WebTransport (in-page wrapping). Actions: list, status, set, clear, remove, events. WS/WebTransport rules support mock (scripted messages), block, redirect, continue, and modify (rewrite/drop frames); HTTP mock/redirect/block/continue supports status, headers, body, and redirects. WS handshake headers cannot be set by page-script wrapping (browser limitation). Events are capped at 500 per tab and redacted by default; redact:false returns raw data and must be treated as sensitive.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "action": {
+            "default": "status",
+            "type": "string",
+            "enum": [
+              "list",
+              "status",
+              "events",
+              "set",
+              "clear",
+              "remove"
+            ]
+          },
+          "rule_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "limit": {
+            "default": 100,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "redact": {
+            "default": true,
+            "type": "boolean"
+          },
+          "rules": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "url_contains": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                },
+                "url_regex": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                },
+                "method": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 20
+                },
+                "protocol": {
+                  "default": "auto",
+                  "type": "string",
+                  "enum": [
+                    "auto",
+                    "http",
+                    "websocket",
+                    "webtransport",
+                    "both"
+                  ]
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "mock",
+                    "block",
+                    "redirect",
+                    "continue"
+                  ]
+                },
+                "status": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 599
+                },
+                "content_type": {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                "body": {
+                  "type": "string",
+                  "maxLength": 200000
+                },
+                "headers": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "redirect_url": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "messages": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "data": {
+                        "type": "string",
+                        "maxLength": 10000
+                      },
+                      "delay_ms": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 60000
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "close_after_ms": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 86400000
+                },
+                "modify": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 10000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "drop_incoming": {
+                      "type": "boolean"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "protocol",
+                "action"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "action",
+          "limit",
+          "redact"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_storage",
+      "description": "Inspects or edits browser storage for a tab origin. Actions: quota, caches, service_workers, clear (existing), and keys/get/set/delete for local_storage, session_storage, or indexeddb. service_workers uses the page Registration API for list/update/unregister with scope_url, and skip_waiting by posting SKIP_WAITING to the waiting worker; caches lists/evicts through the page CacheStorage API (cache_name or all: true). KV keys/get are read-only; set/delete require confirm: true. KV values are redacted by default when sensitive; redact:false returns exact values (treat them as secret). Quota/clear require Chrome remote debugging (--remote-debugging-port=9222); KV, caches, and service-worker controls work through the attached extension/page. Clearing storage and destructive SW/cache controls require confirm: true.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "action": {
+            "default": "quota",
+            "type": "string",
+            "enum": [
+              "quota",
+              "caches",
+              "service_workers",
+              "clear",
+              "keys",
+              "get",
+              "set",
+              "delete"
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "format": "uri"
+          },
+          "storage": {
+            "default": "local_storage",
+            "type": "string",
+            "enum": [
+              "local_storage",
+              "session_storage",
+              "indexeddb"
+            ]
+          },
+          "store": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 200000
+          },
+          "storage_types": {
+            "default": "all",
+            "type": "string",
+            "enum": [
+              "all",
+              "cookies",
+              "file_systems",
+              "indexeddb",
+              "local_storage",
+              "shader_cache",
+              "websql",
+              "service_workers",
+              "cache_storage"
+            ]
+          },
+          "confirm": {
+            "type": "boolean",
+            "const": true
+          },
+          "limit": {
+            "default": 100,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "max_chars": {
+            "default": 20000,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200000
+          },
+          "redact": {
+            "default": true,
+            "type": "boolean"
+          },
+          "sw_action": {
+            "default": "list",
+            "type": "string",
+            "enum": [
+              "list",
+              "update",
+              "unregister",
+              "skip_waiting"
+            ]
+          },
+          "scope_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "evict": {
+            "default": false,
+            "type": "boolean"
+          },
+          "cache_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "all": {
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action",
+          "storage",
+          "storage_types",
+          "limit",
+          "max_chars",
+          "redact",
+          "sw_action",
+          "evict",
+          "dry_run"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_cookies_list",
+      "description": "Lists cookies visible to the tab, optionally filtered by domain, path, or name. Cookie values are redacted by default; set redact:false to receive them (treat the result as secret).",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "domain": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "redact": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "redact"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_cookies_set",
+      "description": "Sets one cookie for the tab origin. Cookie values are sensitive; prefer setting a test cookie and clearing it after use.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "cookie": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              "value": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "domain": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 255
+              },
+              "secure": {
+                "type": "boolean"
+              },
+              "httpOnly": {
+                "type": "boolean"
+              },
+              "sameSite": {
+                "type": "string",
+                "enum": [
+                  "Strict",
+                  "Lax",
+                  "None",
+                  "unspecified"
+                ]
+              },
+              "expires": {
+                "type": "number"
+              },
+              "sameParty": {
+                "type": "boolean"
+              },
+              "sourceScheme": {
+                "type": "string",
+                "enum": [
+                  "https",
+                  "http"
+                ]
+              },
+              "sourcePort": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "cookie"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_cookies_clear",
+      "description": "Clears all profile cookies (all: true), or cookies for an explicit origin/domain. This is destructive; confirm with the user before calling it.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "all": {
+            "type": "boolean",
+            "const": true
+          },
+          "origin": {
+            "type": "string",
+            "format": "uri"
+          },
+          "domain": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "dry_run": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dry_run"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_windows_list",
+      "description": "Lists Chrome windows with focus, incognito, state, and geometry. Read-only; it does not enumerate tabs.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_windows_open",
+      "description": "Opens a new Chrome window, optionally with a URL, size, position, incognito mode, or state. This creates browser state.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "incognito": {
+            "type": "boolean"
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "left": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "top": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "minimized",
+              "maximized",
+              "fullscreen"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_windows_focus",
+      "description": "Focuses an existing Chrome window.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "window_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "window_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_windows_close",
+      "description": "Closes an existing Chrome window and its tabs. This is destructive; confirm with the user before calling it.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "window_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "dry_run": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "window_id",
+          "dry_run"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_windows_set_bounds",
+      "description": "Moves/resizes a Chrome window and can set its state (normal/minimized/maximized/fullscreen) at runtime. This changes browser window state.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "window_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "left": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "top": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "minimized",
+              "maximized",
+              "fullscreen"
+            ]
+          }
+        },
+        "required": [
+          "window_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_bookmarks_list",
+      "description": "Lists bookmarks. With a query, returns matching bookmarks; without one, returns the full bookmark tree flattened with folder IDs. Bookmark URLs are redacted by default (secret query parameters and credentials); set redact:false to receive exact URLs. Bookmark data may include private pages.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "redact": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "redact"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_bookmarks_create",
+      "description": "Creates a bookmark or folder. Omit url for a folder; optionally parentId places it in a folder. This changes bookmark state.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "parentId": {
+            "type": "string",
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_bookmarks_remove",
+      "description": "Removes a bookmark or folder. Set recursive to remove a folder and its children. This is destructive; confirm with the user before calling it.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "recursive": {
+            "default": false,
+            "type": "boolean"
+          },
+          "dry_run": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "recursive",
+          "dry_run"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_history_list",
+      "description": "Lists browsing history, optionally filtered by text and a time range. History URLs are redacted by default (secret query parameters and credentials); set redact:false to receive exact URLs, which is required when deleting history by URL. History can include sensitive pages; bound the result with maxResults.",
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "startTime": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "endTime": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "maxResults": {
+            "default": 100,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "redact": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "maxResults",
+          "redact"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_history_delete",
+      "description": "Deletes all visits for one URL, or a time range. This is destructive; confirm with the user before calling it.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "startTime": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "endTime": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "dry_run": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dry_run"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_sessions",
+      "description": "Lists or restores recently closed Chrome tabs/windows (session restore). list returns bounded metadata with redacted URLs and session ids; restore reopens the tab/window identified by a session_id from list. Restoring is a browser action.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "default": "list",
+            "type": "string",
+            "enum": [
+              "list",
+              "restore"
+            ]
+          },
+          "session_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "max_results": {
+            "default": 10,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 25
+          }
+        },
+        "required": [
+          "action",
+          "max_results"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_bookmarks_export",
+      "description": "Exports bookmarks (bookmark entries with a URL) to a JSON file inside the allowed output roots (current directory, temp, or HERMES_BROWSER_OUTPUT_ROOT). URLs are redacted by default (secret query parameters and credentials); set redact:false to export exact URLs. Optional query filters by title/URL. This writes a file; confirm with the user if the output location is sensitive.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "output": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "redact": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "output",
+          "redact"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_bookmarks_import",
+      "description": "Imports bookmarks from a JSON file (array or { bookmarks: [...] }) inside the allowed output roots. Each entry needs a title and an http(s)/file URL; nothing is executed and at most max_items (default 100) entries are imported. dry_run returns the planned entries with redacted URLs without creating bookmarks. This writes bookmarks; confirm with the user.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "dry_run": {
+            "default": false,
+            "type": "boolean"
+          },
+          "max_items": {
+            "default": 100,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "required": [
+          "input",
+          "dry_run",
+          "max_items"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_history_export",
+      "description": "Exports browsing history to a JSON file inside the allowed output roots. URLs are redacted by default (secret query parameters and credentials); set redact:false to export exact URLs. Optionally filters by query text and bounds with max_results. This writes a file; confirm with the user if the output location is sensitive.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "output": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "max_results": {
+            "default": 100,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "redact": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "output",
+          "max_results",
+          "redact"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_history_import",
+      "description": "Imports browsing history entries from a JSON file (array or { history: [...] }) inside the allowed output roots. Each entry needs an http(s) URL; nothing is executed and at most max_items (default 100) entries are imported. dry_run returns the planned entries with redacted URLs without adding history. This writes history; confirm with the user.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "dry_run": {
+            "default": false,
+            "type": "boolean"
+          },
+          "max_items": {
+            "default": 100,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "required": [
+          "input",
+          "dry_run",
+          "max_items"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_pdf",
+      "description": "Renders an attached tab to a local PDF via Page.printToPDF and writes it to output_dir (default: a temp directory) inside the allowed output roots (current directory, temp, or HERMES_BROWSER_OUTPUT_ROOT). Returns the file path and byte count. This writes a file; confirm with the user if the output directory is sensitive.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "output_dir": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "print_background": {
+            "default": true,
+            "type": "boolean"
+          },
+          "scale": {
+            "default": 1,
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 3
+          },
+          "page_range": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "margin_top": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "margin_bottom": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "margin_left": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "margin_right": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "paper_width": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 20
+          },
+          "paper_height": {
+            "type": "number",
+            "minimum": 0.1,
+            "maximum": 20
+          }
+        },
+        "required": [
+          "tab_id",
+          "print_background",
+          "scale"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_pdf_merge",
+      "description": "Merges one or more existing PDF files into a new PDF and writes it to the allowed output root. Returns the output path, byte count, page count, and number of source files. This writes a file; confirm with the user if the output directory is sensitive.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            }
+          },
+          "output": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "files",
+          "output"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_pdf_split",
+      "description": "Splits an existing PDF into one or more output PDFs using page ranges such as \"1-3,5\" or \"all\", writing them to an output directory. Returns the output directory and files with page counts. This writes files; confirm with the user if the output directory is sensitive.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pdf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "ranges": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          "output_dir": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "pdf",
+          "ranges"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_pdf_bookmarks",
+      "description": "Adds or replaces the outline (bookmarks) of an existing PDF and writes the updated file. The outline is a nested list of { title, page, children } (pages are 1-based and must exist); at most 1000 entries. Returns the output path, byte count, page count and outline entry count. This writes a file; confirm with the user if the output directory is sensitive.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pdf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "output": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "outline": {
+            "minItems": 1,
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "page": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "children": {
+                  "maxItems": 200,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "page": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      },
+                      "children": {
+                        "maxItems": 200,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "page": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "title",
+                            "page"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "title",
+                      "page"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "title",
+                "page"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "pdf",
+          "output",
+          "outline"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_pdf_attachments",
+      "description": "Embeds file attachments into an existing PDF and writes the updated file. Each attachment is { name, path, mime_type? }. Returns the output path, byte count, page count, and attachment count. This writes files; confirm with the user if the output directory is sensitive.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pdf": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "output": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "attachments": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                },
+                "mime_type": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "required": [
+                "name",
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "pdf",
+          "output",
+          "attachments"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_downloads_cancel",
+      "description": "Cancels an active download by id. Completed downloads cannot be cancelled.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "download_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "download_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_downloads_show",
+      "description": "Shows a download in the operating system file manager.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "download_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "download_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_downloads_clear",
+      "description": "Clears all download history. This is destructive; requires all: true and user confirmation.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "all": {
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "all",
+          "dry_run"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_launch",
+      "description": "Starts, reports, or stops a browser Chrome instance managed by the MCP server (headless by default, isolated profile, controlled extension pairing, no --no-sandbox).",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "default": "status",
+            "type": "string",
+            "enum": [
+              "start",
+              "status",
+              "stop"
+            ]
+          },
+          "profile": {
+            "description": "Optional existing profile directory; omit for a temporary isolated profile.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "headless": {
+            "default": true,
+            "type": "boolean"
+          },
+          "url": {
+            "default": "about:blank",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "debug_port": {
+            "description": "Chrome DevTools port (default 9222).",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "timeout_ms": {
+            "default": 20000,
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 60000
+          },
+          "pair": {
+            "default": true,
+            "description": "Pair the extension to the local bridge after Chrome starts.",
+            "type": "boolean"
+          },
+          "dry_run": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action",
+          "headless",
+          "url",
+          "timeout_ms",
+          "pair",
+          "dry_run"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_record",
+      "description": "Records replayable action-tool calls performed through this server on one tab, then replays them via the bounded workflow runner. Recordings live in server memory and include filled text; treat them as sensitive. Not a scheduler or a DOM event recorder. replay accepts dry_run to return the planned steps without executing them.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "action": {
+            "default": "status",
+            "type": "string",
+            "enum": [
+              "start",
+              "stop",
+              "status",
+              "list",
+              "replay",
+              "delete"
+            ]
+          },
+          "recording_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "continue_on_error": {
+            "default": false,
+            "type": "boolean"
+          },
+          "delay_ms": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "dry_run": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action",
+          "continue_on_error",
+          "delay_ms",
+          "dry_run"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_schedule",
+      "description": "Schedules persisted workflows on one tab (one-shot or recurring) through the existing workflow runner. Jobs are encrypted and restored by a new server process unless persist is false; cancel/delete them when finished. Purge clears all jobs and requires confirm: true. Scheduled actions may be destructive.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "action": {
+            "default": "status",
+            "type": "string",
+            "enum": [
+              "create",
+              "list",
+              "status",
+              "cancel",
+              "delete",
+              "purge"
+            ]
+          },
+          "job_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "recording_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "steps": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "params": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {}
+                },
+                "retries": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 3
+                }
+              },
+              "required": [
+                "action"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "delay_ms": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400000
+          },
+          "interval_ms": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400000
+          },
+          "max_runs": {
+            "default": 1,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "continue_on_error": {
+            "default": false,
+            "type": "boolean"
+          },
+          "step_delay_ms": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "persist": {
+            "default": true,
+            "type": "boolean"
+          },
+          "confirm": {
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action",
+          "delay_ms",
+          "interval_ms",
+          "max_runs",
+          "continue_on_error",
+          "step_delay_ms",
+          "persist",
+          "dry_run"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_tab_groups",
+      "description": "Saves, lists, restores, and deletes named Chrome tab groups (title/color/URLs) in local extension storage. Restoring opens the saved tabs in a new group; saved URLs may contain sensitive query strings.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "action": {
+            "default": "list",
+            "type": "string",
+            "enum": [
+              "save",
+              "list",
+              "restore",
+              "delete",
+              "update",
+              "reorder"
+            ]
+          },
+          "group_id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "saved_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "color": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20
+          },
+          "tab_order": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            }
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_extension",
+      "description": "Reports the loaded Chrome extension identity/version and offers consent-gated update actions: open the chrome://extensions page for the extension or reload it. Reloading resets extension state and briefly drops the bridge. Requires consent: true for open_page/reload; it never installs from the Web Store silently.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "description": "ID of an open Chrome tab. Omit only when a tab is selected.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "action": {
+            "default": "status",
+            "type": "string",
+            "enum": [
+              "status",
+              "open_page",
+              "reload"
+            ]
+          },
+          "consent": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_rea",
+      "description": "Runs the REA handoff workflow natively for a local capture directory: build the bounded handoff index, return the analysis plan, execute the REA CLI (may use network/npx), or build the report from an REA output directory. Paths are local filesystem paths; captures may contain sensitive data.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "default": "index",
+            "type": "string",
+            "enum": [
+              "index",
+              "plan",
+              "run",
+              "report"
+            ]
+          },
+          "capture_dir": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "rea_dir": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "out_dir": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "out": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "force": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action",
+          "force"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_audit_log",
+      "description": "Reads, exports, or verifies the append-only audit hash-chain: status, recent entries (newest first), JSONL export/stream, rotation, and integrity. Entries store redacted params/results; secrets and sensitive values are replaced and full page content is not retained by default. Rotate archives the current file and continues the chain. This tool is not audited itself.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "default": "status",
+            "type": "string",
+            "enum": [
+              "status",
+              "list",
+              "export",
+              "stream",
+              "rotate",
+              "verify"
+            ]
+          },
+          "limit": {
+            "default": 100,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "offset": {
+            "default": 0,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "action",
+          "limit",
+          "offset"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

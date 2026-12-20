@@ -22,6 +22,9 @@ import {
   resolveAttachedTabId,
   redactRequestRecord,
   redactUrl,
+  redactBookmarkItem,
+  redactCookie,
+  redactHistoryItem,
   redactBodyText,
   decodeBase64Preview,
   isBinaryResponseMimeType,
@@ -327,6 +330,27 @@ test('captured and displayed URLs redact secret query parameters, hash parameter
   assert.match(url, /session_id=%5BREDACTED%5D/);
   assert.match(url, /q=hello/);
   assert.match(url, /state=keep/);
+});
+
+test('history, bookmark, and cookie helpers redact URLs and cookie values', () => {
+  const history = redactHistoryItem({
+    id: '1',
+    url: 'https://user:secret@example.test/search?access_token=tok&q=hello',
+    title: 'Private search',
+  });
+  assert.doesNotMatch(history.url, /user:secret|access_token=tok/);
+  assert.match(history.url, /q=hello/);
+  assert.equal(history.title, 'Private search');
+
+  const bookmark = redactBookmarkItem({ id: '2', title: 'Doc', url: 'https://example.test/a?session_id=abc#x' });
+  assert.doesNotMatch(bookmark.url, /abc/);
+  assert.equal(bookmark.id, '2');
+
+  const cookie = redactCookie({ name: 'session', value: 'super-secret', domain: 'example.test', path: '/' });
+  assert.equal(cookie.value, '[REDACTED]');
+  assert.equal(cookie.name, 'session');
+  assert.deepEqual(redactCookie({ name: 'flag' }), { name: 'flag' });
+  assert.equal(redactCookie(undefined), undefined);
 });
 
 test('ensureTabForeground activates only an inactive tab and focuses its window', async () => {

@@ -23,7 +23,6 @@ All notable changes to this project are documented here.
 ### Fixed
 
 - CI live E2E now forces Chrome's setuid sandbox helper when the runner blocks user namespaces, selects a build that starts DevTools and exposes the extension pairing form, and uses a free debug port instead of a hardcoded one.
-
 ## [0.2.2]
 
 ### Fixed
@@ -33,7 +32,6 @@ All notable changes to this project are documented here.
 ### Documentation
 
 - Updated release examples to 0.2.2 and documented that 0.2.1 is superseded for plugin installs by 0.2.2.
-
 ## [0.2.3]
 
 ### Fixed
@@ -43,7 +41,6 @@ All notable changes to this project are documented here.
 ### Documentation
 
 - Updated release examples to 0.2.3.
-
 ## [0.2.4]
 
 ### Fixed
@@ -53,7 +50,6 @@ All notable changes to this project are documented here.
 ### Documentation
 
 - Updated release examples to 0.2.4.
-
 ## [0.2.5]
 
 ### Fixed
@@ -66,13 +62,27 @@ All notable changes to this project are documented here.
 - README no longer pins a current release or versioned install examples; release/install details stay in `docs/releases.md`.
 - Agent skill now prefers Hermes Browser navigation and screenshots over Puppeteer/Playwright, and documents image-content screenshots for Hermes vision.
 - Live E2E covers viewport plus `max_width` image output and dimensions.
-
 ## [0.2.6]
 
 ### Fixed
 
 - Fixed `scripts/install-release.mjs` install verification: plugin-local skills such as `hermes-browser-setup` are present in the plugin but not listed by `hermes skills list`; verify the plugin skills folder instead of failing a successful install.
+## [0.2.7]
 
+### Fixed
+
+- Fixed installer verification crash: use the imported `homedir` instead of the undefined `os` namespace; 0.2.7 includes the fix.
+## [0.2.8]
+
+### Changed
+
+- Plugin server trust changed from `untrusted` to `trusted` so browser tools do not require per-call approval; terminal/shell approvals remain.
+- Documented the gateway-owned background bridge on `127.0.0.1:8766`, the do-not-start-a-second-bridge rule, and the bridge/extension/approval recovery flow in the skills and docs.
+## [0.2.9]
+
+### Fixed
+
+- Changed the Hermes plugin trust value to `full`, the value accepted by Hermes' plugin schema (`untrusted` or `full`), so 0.2.9 installs; 0.2.8 used the invalid `trusted` value.
 ## [0.2.10]
 
 ### Added
@@ -82,25 +92,36 @@ All notable changes to this project are documented here.
 ### Documentation
 
 - Skill/docs now document the agent-owned group workflow and the no-display/no-focus rule.
+## [0.2.11]
 
-## [0.2.9]
+### Added
+
+- Tool registry, coverage and documentation gates plus a single `npm run verify` pipeline: `scripts/expected-tools.mjs`, `check-tool-coverage` (with the explicit OS-GUI exception for `browser_downloads_show`), `check-tool-docs`, `check:schemas`, capability checks, unit tests and live E2E.
+- Encrypted automation state (AES-256-GCM, 0600), configurable output-path policy, coherent redaction/PII handling (cookies, history and bookmarks are redacted by default), and structured error codes.
+- Append-only, hash-chained audit log with rotation, export/stream and integrity verification, exposed through `browser_audit_log` and wired to every tool call.
+- Dry-run planning for `browser_batch`, `browser_workflow`, `browser_record` replay and destructive tools: returns the planned actions without executing or echoing secrets.
+- WebSocket/WebTransport interception controls, storage key/value inspection, and service-worker/cache management (`browser_storage`: SW update/skipWaiting/unregister, Cache Storage eviction/clear, dry-run plans).
+- Workflow/replay/watcher progress notifications and structured errors.
+- `browser_performance` (metrics, CPU profile, trace/stop), `browser_accessibility_audit` using vendored axe-core 4.14.1 (isolated page session, cleanup, no page HTML/text), and `browser_visual_diff` (0600 baselines, tolerance, severity, annotations).
+- `browser_downloads_wait` terminal-state, size and SHA-256 verification; `browser_downloads_pause`/`browser_downloads_resume`; PDF tools `browser_pdf_merge`, `browser_pdf_split`, `browser_pdf_bookmarks` (nested outline) and `browser_pdf_attachments` (pdf-lib).
+- Advanced window/tab controls: `browser_windows_set_bounds`, `browser_tabs_discard`, `browser_tabs_restore`, `browser_tabs_search`, `browser_sessions` (list/restore recently closed tabs), plus `browser_tab_groups` `update`/`reorder` actions.
+- Extended emulation in `browser_emulate`/`browser_clear_emulation`: viewport/UA/locale/timezone/geolocation, script-execution disable/enable, idle state, feature warnings, cleared-items reporting, and presets (`iphone_13`, `pixel_7`, `ipad_mini`, `desktop_1080p`).
+- Bookmarks/history JSON import/export (`browser_bookmarks_export`/`browser_bookmarks_import`, `browser_history_export`/`browser_history_import`) with redaction by default, redacted dry-run plans, bounded imports and http(s)/file URL validation.
+- MCP resources `hermes-browser://status`, `hermes-browser://tabs`, `hermes-browser://snapshot`, `hermes-browser://tabs/{tab_id}/snapshot` and prompts `browser_investigate_page`, `browser_workflow`.
+- JSON Schema export of all tools in `docs/schemas/tools.schema.json` (contract `hermes-browser-tools/1`) with `npm run export:schemas` and drift-checked `check:schemas`.
+- `npm run clean` for ignored artifacts, deterministic redaction/validation fuzz tests, performance budget tests, and CI dependency audit plus contract/schema/docs gates (headed live E2E informational).
 
 ### Fixed
 
-- Changed the Hermes plugin trust value to `full`, the value accepted by Hermes' plugin schema (`untrusted` or `full`), so 0.2.9 installs; 0.2.8 used the invalid `trusted` value.
+- Live E2E reliability: script-execution checks observe the page DOM counter (evaluation runs in the isolated world), downloads wait verifies the completed byte count and SHA-256, capture triggers a fresh `/api/echo` request, axe output no longer carries rule descriptions containing markup, and `browser_tab_groups` forwards `name`/`color`/`tab_order`/`tab_id`.
+- Chrome replacing a discarded tab with a new placeholder tab id is now handled: discard returns the surviving ids and the server remaps `agentTabIds`, so restore and subsequent grouping work.
+- `browser.history.add` naming fixed so history import reaches the extension.
+- Tool count 86 -> 106; README, docs/tools.md, docs/README.md, CONTRIBUTING.md, the skill, capability checks and the canonical registry updated together.
+- CHANGELOG version ordering corrected (0.2.7-0.2.10 in order).
 
-## [0.2.8]
+### Deferred (0.2.12)
 
-### Changed
-
-- Plugin server trust changed from `untrusted` to `trusted` so browser tools do not require per-call approval; terminal/shell approvals remain.
-- Documented the gateway-owned background bridge on `127.0.0.1:8766`, the do-not-start-a-second-bridge rule, and the bridge/extension/approval recovery flow in the skills and docs.
-
-## [0.2.7]
-
-### Fixed
-
-- Fixed installer verification crash: use the imported `homedir` instead of the undefined `os` namespace; 0.2.7 includes the fix.
+- Per-site host permissions, real cross-browser support (Edge/Brave/Firefox), extension i18n/accessibility, and remote/multi-browser bridge (the four items explicitly deferred in the plan). Headed/Edge CI coverage remains informational; headless Chromium is the blocking gate.
 
 ## [Unreleased]
 

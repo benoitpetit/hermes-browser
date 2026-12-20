@@ -285,6 +285,24 @@ export function redactUrl(value) {
   }
 }
 
+export function redactUrlRecord(record = {}) {
+  return { ...record, url: record.url ? redactUrl(record.url).slice(0, 4000) : record.url };
+}
+
+export function redactHistoryItem(item = {}) {
+  return redactUrlRecord(item);
+}
+
+export function redactBookmarkItem(item = {}) {
+  return redactUrlRecord(item);
+}
+
+export function redactCookie(cookie) {
+  if (!cookie) return cookie;
+  if (cookie.value === undefined) return cookie;
+  return { ...cookie, value: '[REDACTED]' };
+}
+
 export function summarizeTab(tab = {}, { selectedTabId = null, attached = false } = {}) {
   const url = String(tab.url ?? '');
   let controllable = false;

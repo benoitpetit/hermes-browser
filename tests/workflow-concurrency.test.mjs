@@ -1,0 +1,386 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { createWorkflowRunner } from '../src/workflow.mjs';
+import { createBrowserTools } from '../src/browser-tools.mjs';
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+async function waitFor(predicate, timeoutMs = 1000) {
+  const started = Date.now();
+  while (!predicate()) {
+    if (Date.now() - started > timeoutMs) throw new Error('timed out waiting for condition');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+async function toolFixture(t) {
+  const home = await mkdtemp(path.join(tmpdir(), 'hermes-workflow-dry-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const env = { ...process.env };
+  delete env.HERMES_BROWSER_STATE_KEY;
+  const broker = {
+    agentTabIds: new Set(),
+    calls: [],
+    status: () => ({ connected: true, attachedTabs: [{ id: 1 }] }),
+    request(method, params) {
+      this.calls.push({ method, params });
+      return Promise.resolve({ method, params });
+    },
+  };
+  const tools = createBrowserTools(broker, {
+    homeDirectory: home,
+    env,
+    stateDir: path.join(home, 'state'),
+    tokenConfigured: false,
+  });
+  return { tools, broker };
+}
+
+test('concurrency runs independent tabs in parallel and keeps step order', async () => {
+  const gates = new Map([[1, deferred()], [2, deferred()]]);
+  const started = [];
+  const runStep = async ({ tab_id, action }) => {
+    started.push(tab_id);
+    await gates.get(tab_id).promise;
+    return { tab_id, action };
+  };
+  const runner = createWorkflowRunner({ runStep });
+  const promise = runner.run({
+    tab_id: 1,
+    concurrency: 2,
+    steps: [
+      { action: 'first', tab_id: 1 },
+      { action: 'second', tab_id: 2 },
+    ],
+  });
+
+  await waitFor(() => started.length === 2);
+  gates.get(1).resolve({ tab_id: 1, action: 'first' });
+  gates.get(2).resolve({ tab_id: 2, action: 'second' });
+
+  const result = await promise;
+  assert.equal(result.ok, true);
+  assert.equal(result.completed, 2);
+  assert.deepEqual(result.results.map((entry) => entry.action), ['first', 'second']);
+  assert.deepEqual(result.results.map((entry) => entry.index), [0, 1]);
+});
+
+test('concurrency serializes steps on the same tab', async () => {
+  const gate = deferred();
+  const events = [];
+  const runStep = async ({ tab_id, action }) => {
+    events.push(`start-${tab_id}:${action}`);
+    if (tab_id === 1) await gate.promise;
+    events.push(`end-${tab_id}:${action}`);
+    return { tab_id, action };
+  };
+  const runner = createWorkflowRunner({ runStep });
+  const promise = runner.run({
+    tab_id: 1,
+    concurrency: 4,
+    steps: [
+      { action: 'one', tab_id: 1 },
+      { action: 'two', tab_id: 1 },
+      { action: 'three', tab_id: 2 },
+    ],
+  });
+
+  await waitFor(() => events.some((event) => event === 'start-1:one'));
+  await waitFor(() => events.filter((event) => event.startsWith('start-1:')).length === 1);
+  assert.ok(!events.includes('start-1:two'));
+
+  gate.resolve();
+  const result = await promise;
+  assert.equal(result.ok, true);
+  assert.deepEqual(
+    events.filter((event) => event.startsWith('start-1:') || event.startsWith('end-1:')),
+    ['start-1:one', 'end-1:one', 'start-1:two', 'end-1:two'],
+  );
+});
+
+test('concurrency continues after an isolated failure when continue_on_error is set', async () => {
+  const runStep = async ({ tab_id, action }) => {
+    if (action === 'boom') throw new Error('boom');
+    return { tab_id, action };
+  };
+  const runner = createWorkflowRunner({ runStep });
+  const result = await runner.run({
+    tab_id: 1,
+    concurrency: 3,
+    continueOnError: true,
+    steps: [
+      { action: 'ok', tab_id: 1 },
+      { action: 'boom', tab_id: 2 },
+      { action: 'ok', tab_id: 1 },
+    ],
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.completed, 2);
+  assert.equal(result.results.length, 3);
+  assert.equal(result.results[1].ok, false);
+  assert.match(result.results[1].error, /boom/);
+  assert.equal(result.results[2].ok, true);
+});
+
+test('concurrency stops launching new steps after a failure without continue_on_error', async () => {
+  const runStep = async ({ tab_id, action }) => {
+    if (action === 'boom') throw new Error('boom');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return { tab_id, action };
+  };
+  const runner = createWorkflowRunner({ runStep });
+  const result = await runner.run({
+    tab_id: 1,
+    concurrency: 2,
+    steps: [
+      { action: 'slow', tab_id: 1 },
+      { action: 'boom', tab_id: 2 },
+      { action: 'after', tab_id: 3 },
+    ],
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.stoppedAt, 1);
+  assert.ok(!result.results.some((entry) => entry.action === 'after'));
+});
+
+test('concurrency releases the tab lock after a failure so the next step can run', async () => {
+  const runStep = async ({ tab_id, action }) => {
+    if (action === 'boom') throw new Error('boom');
+    return { tab_id, action };
+  };
+  const runner = createWorkflowRunner({ runStep });
+  const result = await runner.run({
+    tab_id: 1,
+    concurrency: 2,
+    continueOnError: true,
+    steps: [
+      { action: 'boom', tab_id: 1 },
+      { action: 'after', tab_id: 1 },
+    ],
+  });
+
+  assert.equal(result.results[0].ok, false);
+  assert.equal(result.results[1].ok, true);
+  assert.equal(result.completed, 1);
+});
+
+test('default concurrency remains sequential and preserves step order', async () => {
+  const events = [];
+  const runStep = async ({ tab_id, action }) => {
+    events.push(`start-${tab_id}:${action}`);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    events.push(`end-${tab_id}:${action}`);
+    return { tab_id, action };
+  };
+  const runner = createWorkflowRunner({ runStep });
+  const result = await runner.run({
+    tab_id: 1,
+    steps: [
+      { action: 'a', tab_id: 1 },
+      { action: 'b', tab_id: 2 },
+    ],
+  });
+
+  assert.deepEqual(events, ['start-1:a', 'end-1:a', 'start-2:b', 'end-2:b']);
+  assert.equal(result.ok, true);
+});
+
+test('browser_workflow accepts concurrency and runs steps on two tabs', async (t) => {
+  const home = await mkdtemp(path.join(tmpdir(), 'hermes-workflow-concurrency-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const env = { ...process.env };
+  delete env.HERMES_BROWSER_STATE_KEY;
+  const calls = [];
+  const broker = {
+    agentTabIds: new Set(),
+    calls,
+    status: () => ({ connected: true, attachedTabs: [{ id: 1 }, { id: 2 }] }),
+    request(method, params) {
+      calls.push({ method, params });
+      if (params?.key === 'boom') return Promise.reject(new Error('boom'));
+      return new Promise((resolve) => setTimeout(() => resolve({ method, params }), params?.tab_id === 1 ? 30 : 5));
+    },
+  };
+  const tools = createBrowserTools(broker, {
+    homeDirectory: home,
+    env,
+    stateDir: path.join(home, 'state'),
+    tokenConfigured: false,
+  });
+
+  const result = await tools.get('browser_workflow').handler({
+    tab_id: 1,
+    concurrency: 2,
+    steps: [
+      { action: 'browser_press', params: { key: 'one' } },
+      { action: 'browser_press', params: { key: 'two' }, tab_id: 2 },
+    ],
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.completed, 2);
+  assert.deepEqual(calls.map((call) => call.params.tab_id).sort(), [1, 2]);
+});
+
+test('browser_workflow enforces a per-step timeout and returns a timeout result', async (t) => {
+  const home = await mkdtemp(path.join(tmpdir(), 'hermes-workflow-timeout-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const env = { ...process.env };
+  delete env.HERMES_BROWSER_STATE_KEY;
+  const broker = {
+    agentTabIds: new Set(),
+    calls: [],
+    status: () => ({ connected: true, attachedTabs: [{ id: 1 }] }),
+    request(method, params) {
+      return new Promise((resolve) => setTimeout(() => resolve({ method, params }), 100));
+    },
+  };
+  const tools = createBrowserTools(broker, {
+    homeDirectory: home,
+    env,
+    stateDir: path.join(home, 'state'),
+    tokenConfigured: false,
+  });
+
+  const result = await tools.get('browser_workflow').handler({
+    tab_id: 1,
+    steps: [{ action: 'browser_press', params: { key: 'slow' }, timeout_ms: 20 }],
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.stoppedAt, 0);
+  assert.equal(result.results[0].timedOut, true);
+  assert.match(result.error, /timed out/);
+});
+
+test('a timed-out step holds the tab lock until the browser call settles', async () => {
+  let releaseSlow;
+  const slowGate = new Promise((resolve) => {
+    releaseSlow = resolve;
+  });
+  const runStep = async ({ tab_id, action }) => {
+    if (action === 'slow') await slowGate;
+    return { tab_id, action };
+  };
+  const runner = createWorkflowRunner({ runStep });
+  const first = runner.run({
+    tab_id: 1,
+    steps: [{ action: 'slow', tab_id: 1, timeout_ms: 20 }],
+  });
+
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  let secondSettled = false;
+  const second = runner.run({
+    tab_id: 1,
+    steps: [{ action: 'after', tab_id: 1 }],
+  }).then((result) => {
+    secondSettled = true;
+    return result;
+  });
+
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(secondSettled, false, 'second workflow should wait for the timed-out step lock');
+
+  releaseSlow();
+  const [firstResult, secondResult] = await Promise.all([first, second]);
+  assert.equal(firstResult.ok, false);
+  assert.equal(firstResult.results[0].timedOut, true);
+  assert.equal(secondResult.ok, true);
+  assert.equal(secondResult.results[0].action, 'after');
+  assert.equal(secondSettled, true);
+});
+
+test('browser_workflow stops when the MCP signal aborts', async (t) => {
+  const home = await mkdtemp(path.join(tmpdir(), 'hermes-workflow-abort-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const env = { ...process.env };
+  delete env.HERMES_BROWSER_STATE_KEY;
+  const broker = {
+    agentTabIds: new Set(),
+    calls: [],
+    status: () => ({ connected: true, attachedTabs: [{ id: 1 }] }),
+    request(method, params) {
+      return new Promise((resolve) => setTimeout(() => resolve({ method, params }), 100));
+    },
+  };
+  const tools = createBrowserTools(broker, {
+    homeDirectory: home,
+    env,
+    stateDir: path.join(home, 'state'),
+    tokenConfigured: false,
+  });
+  const controller = new AbortController();
+
+  const promise = tools.get('browser_workflow').handler({
+    tab_id: 1,
+    steps: [
+      { action: 'browser_press', params: { key: 'first' } },
+      { action: 'browser_press', params: { key: 'second' } },
+    ],
+  }, { signal: controller.signal });
+
+  setTimeout(() => controller.abort(), 50);
+  const result = await promise;
+
+  assert.equal(result.ok, false);
+  assert.equal(result.results.length, 1);
+  assert.equal(result.results[0].index, 0);
+  assert.equal(result.results[0].cancelled, true);
+});
+
+test('browser_workflow dry_run returns planned steps without executing', async (t) => {
+  const { tools, broker } = await toolFixture(t);
+  const result = await tools.get('browser_workflow').handler({
+    tab_id: 1,
+    dry_run: true,
+    steps: [
+      { action: 'browser_press', params: { key: 'secret-value' } },
+      { action: 'browser_screenshot', params: {}, tab_id: 2 },
+    ],
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.dryRun, true);
+  assert.equal(result.completed, 0);
+  assert.equal(result.total, 2);
+  assert.equal(result.planned.length, 2);
+  assert.deepEqual(result.planned.map((step) => step.action), ['browser_press', 'browser_screenshot']);
+  assert.equal(result.planned[0].tab_id, 1);
+  assert.equal(result.planned[1].tab_id, 2);
+  assert.ok(!('params' in result.planned[0]), 'dry-run must not echo step params');
+  assert.equal(result.results.length, 2);
+  assert.equal(broker.calls.length, 0);
+});
+
+test('browser_workflow dry_run rejects unknown actions and invalid tabs without executing', async (t) => {
+  const { tools, broker } = await toolFixture(t);
+  await assert.rejects(
+    () => tools.get('browser_workflow').handler({ tab_id: 1, dry_run: true, steps: [{ action: 'browser_nope' }] }),
+    /Unknown workflow action/,
+  );
+
+  const result = await tools.get('browser_workflow').handler({
+    tab_id: 1,
+    dry_run: true,
+    steps: [{ action: 'browser_press', tab_id: 0 }],
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.dryRun, true);
+  assert.equal(result.stoppedAt, 0);
+  assert.match(result.error, /positive tab id/);
+  assert.equal(result.planned.length, 0);
+  assert.equal(broker.calls.length, 0);
+});

@@ -14,6 +14,9 @@ import {
   previewResponseBody,
   isResponseBodyPreviewTruncated,
   redactUrl,
+  redactBookmarkItem,
+  redactCookie,
+  redactHistoryItem,
   summarizeTab,
   reconcileSelectedTabId,
   chooseDefaultTabId,
@@ -23,6 +26,7 @@ import {
   ensureTabForeground,
   waitForTabUrl,
 } from './helpers.mjs';
+import { assertStorageKvConfirmed, buildStorageKvExpression } from './storage-kv.mjs';
 import {
   clearRequestLog,
   createRequestLog,
@@ -30,6 +34,7 @@ import {
   recordRequest as recordLogRequest,
 } from './request-log.mjs';
 import { collectPage } from './page-controls.mjs';
+import { buildInterceptorSource } from './ws-interceptor.mjs';
 import {
   resolveFrameControlTarget,
   scopeControlReferences,
@@ -43,10 +48,13 @@ const RECONNECT_ALARM = 'hermes-browser-reconnect-once';
 const MAX_CONTROLS = 500;
 const MAX_FRAME_DEPTH = 10;
 const attachedTabs = new Map();
+const attachedTargets = new Map();
 const requestLogs = new Map();
 const eventStreamTabs = new Set();
 const interceptRules = new Map();
 const interceptEnabled = new Set();
+const wsIntercepts = new Map();
+const MAX_WS_EVENTS = 500;
 const traceSessions = new Map();
 const controlRefs = new Map();
 const isolatedContexts = new Map();
@@ -115,7 +123,11 @@ function normalizeInterceptRule(rule, index) {
   if (!rule || typeof rule !== 'object') throw new Error('Each network intercept rule must be an object.');
   const action = ['mock', 'block', 'redirect', 'continue'].includes(rule.action) ? rule.action : null;
   if (!action) throw new Error('Intercept rule action must be mock, block, redirect, or continue.');
-  const normalized = { id: String(rule.id ?? `rule_${Date.now()}_${index + 1}`).slice(0, 80), action };
+  const protocol = String(rule.protocol ?? 'auto').toLowerCase();
+  if (!['auto', 'http', 'websocket', 'webtransport', 'both'].includes(protocol)) {
+    throw new Error('Intercept rule protocol must be auto, http, websocket, webtransport, or both.');
+  }
+  const normalized = { id: String(rule.id ?? `rule_${Date.now()}_${index + 1}`).slice(0, 80), action, protocol };
   if (typeof rule.url_contains === 'string' && rule.url_contains.trim()) {
     normalized.url_contains = rule.url_contains.slice(0, 2000);
   } else if (typeof rule.url_regex === 'string' && rule.url_regex.trim()) {
@@ -142,12 +154,30 @@ function normalizeInterceptRule(rule, index) {
       }
     }
     normalized.headers = headers;
+    if (['auto', 'websocket', 'webtransport', 'both'].includes(protocol)) {
+      normalized.messages = (Array.isArray(rule.messages) ? rule.messages : []).slice(0, 100).map((message, index) => {
+        if (!message || typeof message !== 'object') throw new Error('Each mock message must be an object.');
+        const delay = Number(message.delay_ms ?? 0);
+        if (!Number.isInteger(delay) || delay < 0 || delay > 60000) throw new Error('Mock message delay_ms must be between 0 and 60000.');
+        return { data: String(message.data ?? '').slice(0, 10000), delay_ms: delay };
+      });
+      const closeAfter = Number(rule.close_after_ms ?? 0);
+      normalized.close_after_ms = Number.isInteger(closeAfter) && closeAfter >= 0 && closeAfter <= 86400000 ? closeAfter : 0;
+    }
+  }
+  if (action === 'continue' && rule.modify) {
+    if (!rule.modify || typeof rule.modify !== 'object') throw new Error('modify must be an object.');
+    normalized.modify = {
+      data: rule.modify.data == null ? null : String(rule.modify.data).slice(0, 10000),
+      drop_incoming: Boolean(rule.modify.drop_incoming),
+    };
   }
   return normalized;
 }
 
 function findInterceptRule(tabId, url, method) {
   for (const rule of interceptRules.get(tabId) ?? []) {
+    if (['websocket', 'webtransport', 'both'].includes(rule.protocol)) continue;
     if (rule.method && rule.method !== method) continue;
     if (rule.url_contains && !url.includes(rule.url_contains)) continue;
     if (rule.url_regex && !new RegExp(rule.url_regex).test(url)) continue;
@@ -168,6 +198,57 @@ async function disableFetchInterception(tabId) {
   if (!interceptEnabled.has(tabId)) return;
   interceptEnabled.delete(tabId);
   await chrome.debugger.sendCommand({ tabId }, 'Fetch.disable').catch(() => {});
+}
+
+const wsRules = (rules) => (Array.isArray(rules) ? rules.filter((rule) => ['auto', 'websocket', 'webtransport', 'both'].includes(rule.protocol)) : []);
+
+async function installWsInterceptor(tabId, rules) {
+  const ws = wsRules(rules);
+  if (ws.length === 0) {
+    await uninstallWsInterceptor(tabId);
+    return null;
+  }
+  await uninstallWsInterceptor(tabId);
+  const bindingName = `hermes_ws_${tabId}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  const sessionId = bindingName;
+  const source = buildInterceptorSource({ bindingName, rules: ws, sessionId, maxEvents: MAX_WS_EVENTS });
+  await chrome.debugger.sendCommand({ tabId }, 'Runtime.enable');
+  await chrome.debugger.sendCommand({ tabId }, 'Runtime.addBinding', { name: bindingName });
+  const { scriptId } = await chrome.debugger.sendCommand({ tabId }, 'Page.addScriptToEvaluateOnNewDocument', { source });
+  await chrome.debugger.sendCommand({ tabId }, 'Runtime.evaluate', { expression: source, awaitPromise: false });
+  const state = { bindingName, scriptId, sessionId, events: [], rules: ws };
+  wsIntercepts.set(tabId, state);
+  return { binding_name: bindingName, script_id: scriptId, session_id: sessionId, rules: ws };
+}
+
+async function uninstallWsInterceptor(tabId) {
+  const state = wsIntercepts.get(tabId);
+  if (!state) return;
+  wsIntercepts.delete(tabId);
+  await chrome.debugger.sendCommand({ tabId }, 'Page.removeScriptToEvaluateOnNewDocument', { scriptId: state.scriptId }).catch(() => {});
+  await chrome.debugger.sendCommand({ tabId }, 'Runtime.removeBinding', { name: state.bindingName }).catch(() => {});
+}
+
+function handleWsBinding(tabId, params) {
+  const state = wsIntercepts.get(tabId);
+  if (!state || params?.name !== state.bindingName) return;
+  try {
+    const event = JSON.parse(String(params.payload ?? '{}'));
+    if (!event || typeof event !== 'object') return;
+    state.events.push({ ...event, at: new Date().toISOString() });
+    if (state.events.length > MAX_WS_EVENTS) state.events.splice(0, state.events.length - MAX_WS_EVENTS);
+  } catch {
+    // Ignore malformed binding payloads; the interceptor stays usable.
+  }
+}
+
+function redactWsEvent(event) {
+  return {
+    ...event,
+    url: redactUrl(String(event.url ?? '')),
+    redirect_url: event.redirect_url ? redactUrl(String(event.redirect_url)) : event.redirect_url,
+    data: typeof event.data === 'string' ? redactBodyText(String(event.data), 'text/plain', 10000) : event.data,
+  };
 }
 
 async function handleFetchPaused(tabId, params) {
@@ -416,7 +497,9 @@ async function attachActiveTab(tab, { select = true } = {}) {
   const current = await chrome.tabs.get(tabId);
   try { normalizeBrowserUrl(current.url); } catch { throw new Error('This Chrome page cannot be controlled. Select a regular website or file tab.'); }
   const target = { tabId };
-  await chrome.debugger.attach(target, '1.3');
+  const attachResult = await chrome.debugger.attach(target, '1.3');
+  const targetId = attachResult ? String(attachResult) : await resolvePageTargetId(tabId);
+  if (targetId) attachedTargets.set(tabId, targetId);
   try {
     await chrome.debugger.sendCommand(target, 'Page.enable');
     await chrome.debugger.sendCommand(target, 'Runtime.enable');
@@ -436,6 +519,16 @@ async function attachActiveTab(tab, { select = true } = {}) {
   await broadcastAttachedTabs();
 }
 
+async function resolvePageTargetId(tabId) {
+  try {
+    const { targetInfos = [] } = await chrome.debugger.sendCommand({ tabId }, 'Target.getTargets');
+    const page = targetInfos.find((info) => info.type === 'page' && info.targetId);
+    return page ? String(page.targetId) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function ensureAttached(tabId) {
   if (attachedTabs.has(tabId)) return tabId;
   const tab = await chrome.tabs.get(tabId).catch(() => null);
@@ -452,11 +545,13 @@ async function detachTab(tabId) {
 
 function removeAttachedTab(tabId) {
   attachedTabs.delete(tabId);
+  attachedTargets.delete(tabId);
   selectedTabId = reconcileSelectedTabId(selectedTabId, new Set(attachedTabs.keys()));
   requestLogs.delete(tabId);
   eventStreamTabs.delete(tabId);
   interceptRules.delete(tabId);
   interceptEnabled.delete(tabId);
+  wsIntercepts.delete(tabId);
   traceSessions.delete(tabId);
   controlRefs.delete(tabId);
   isolatedContexts.delete(tabId);
@@ -1142,36 +1237,91 @@ async function handleRequest(message) {
       await writeSavedTabGroups(next);
       return { saved_id: savedId, deleted: true };
     }
-    throw new Error('browser_tab_groups action must be save, list, restore, or delete.');
+    if (action === 'update') {
+      const savedId = String(params.saved_id ?? '');
+      const groups = await loadSavedTabGroups();
+      const index = groups.findIndex((group) => group.id === savedId);
+      if (index < 0) throw new Error('Saved tab group not found.');
+      if (params.name !== undefined) groups[index].name = String(params.name).slice(0, 80);
+      if (params.color !== undefined) groups[index].color = String(params.color).slice(0, 20);
+      await writeSavedTabGroups(groups);
+      return { saved_id: groups[index].id, ...summarizeSavedGroup(groups[index]) };
+    }
+    if (action === 'reorder') {
+      const savedId = String(params.saved_id ?? '');
+      const groups = await loadSavedTabGroups();
+      const saved = groups.find((group) => group.id === savedId);
+      if (!saved) throw new Error('Saved tab group not found.');
+      const order = Array.isArray(params.tab_order) ? params.tab_order.filter((url) => typeof url === 'string') : [];
+      if (!order.length) throw new Error('Provide tab_order with the saved tab URLs in the new order.');
+      saved.tabs = order.map((url) => (saved.tabs ?? []).find((entry) => entry.url === url) ?? { url, title: '' });
+      await writeSavedTabGroups(groups);
+      return { saved_id: saved.id, tab_urls: saved.tabs.map((entry) => entry.url) };
+    }
+    throw new Error('browser_tab_groups action must be save, list, restore, delete, update, or reorder.');
   }
 
   if (method === 'browser.network_intercept') {
     const tabId = await resolveTabId(params.tab_id);
     const action = params.action;
     if (action === 'list' || action === 'status') {
-      return { tab_id: tabId, enabled: interceptEnabled.has(tabId), rules: interceptRules.get(tabId) ?? [] };
+      const interceptor = wsIntercepts.get(tabId);
+      return {
+        tab_id: tabId,
+        enabled: interceptEnabled.has(tabId),
+        rules: interceptRules.get(tabId) ?? [],
+        interceptor: interceptor
+          ? { installed: true, session_id: interceptor.sessionId, binding_name: interceptor.bindingName, script_id: interceptor.scriptId, event_count: interceptor.events.length, rules: interceptor.rules }
+          : { installed: false, event_count: 0, rules: [] },
+      };
+    }
+    if (action === 'events') {
+      await ensureAttached(tabId);
+      const interceptor = wsIntercepts.get(tabId);
+      const limit = Number.isInteger(params.limit) ? Math.min(MAX_WS_EVENTS, Math.max(1, params.limit)) : 100;
+      if (!interceptor) return { tab_id: tabId, count: 0, events: [] };
+      const events = (params.redact === false ? interceptor.events : interceptor.events.map(redactWsEvent)).slice(-limit);
+      return { tab_id: tabId, session_id: interceptor.sessionId, count: interceptor.events.length, events };
     }
     if (action === 'clear') {
       interceptRules.delete(tabId);
       await disableFetchInterception(tabId);
-      return { tab_id: tabId, enabled: false, rules: [], cleared: true };
+      await uninstallWsInterceptor(tabId);
+      return { tab_id: tabId, enabled: false, rules: [], cleared: true, interceptor: { installed: false } };
     }
     if (action === 'remove') {
       if (!params.rule_id) throw new Error('remove requires rule_id.');
       const remaining = (interceptRules.get(tabId) ?? []).filter((rule) => rule.id !== String(params.rule_id));
       interceptRules.set(tabId, remaining);
+      await ensureAttached(tabId);
       if (remaining.length === 0) await disableFetchInterception(tabId);
-      return { tab_id: tabId, enabled: interceptEnabled.has(tabId), rules: remaining, removed: String(params.rule_id) };
+      const interceptor = await installWsInterceptor(tabId, remaining);
+      return {
+        tab_id: tabId,
+        enabled: interceptEnabled.has(tabId),
+        rules: remaining,
+        removed: String(params.rule_id),
+        interceptor: interceptor ? { installed: true, session_id: interceptor.session_id, event_count: 0 } : { installed: false, rule_count: 0 },
+      };
     }
     if (action === 'set') {
       const rules = Array.isArray(params.rules) ? params.rules : [];
       if (rules.length < 1 || rules.length > 20) throw new Error('Provide between 1 and 20 intercept rules.');
       const normalized = rules.map((rule, index) => normalizeInterceptRule(rule, index));
       interceptRules.set(tabId, normalized);
+      await ensureAttached(tabId);
       await enableFetchInterception(tabId);
-      return { tab_id: tabId, enabled: true, rules: normalized };
+      const interceptor = await installWsInterceptor(tabId, normalized);
+      return {
+        tab_id: tabId,
+        enabled: true,
+        rules: normalized,
+        interceptor: interceptor
+          ? { installed: true, session_id: interceptor.session_id, binding_name: interceptor.binding_name, script_id: interceptor.script_id, rule_count: interceptor.rules.length }
+          : { installed: false, rule_count: 0 },
+      };
     }
-    throw new Error('browser_network_intercept action must be set, clear, remove, list, or status.');
+    throw new Error('browser_network_intercept action must be list, status, events, set, clear, or remove.');
   }
 
   if (method === 'browser.tabs') {
@@ -1254,6 +1404,54 @@ async function handleRequest(message) {
     for (const tabId of tabIds) if (attachedTabs.has(tabId)) removeAttachedTab(tabId);
     return { closed: tabIds.length, tab_ids: tabIds };
   }
+  if (method === 'browser.tabs.discard' || method === 'browser.tabs.restore') {
+    const tabIds = [...new Set((Array.isArray(params.tab_ids) ? params.tab_ids : (Number.isInteger(params.tab_id) ? [params.tab_id] : [])).filter((id) => Number.isInteger(id) && id > 0))];
+    if (!tabIds.length || tabIds.length > 100) throw new Error('Provide between 1 and 100 unique tab IDs.');
+    const existingTabs = await chrome.tabs.query({});
+    const existingIds = new Set(existingTabs.map((tab) => tab.id));
+    const missingIds = tabIds.filter((id) => !existingIds.has(id));
+    if (missingIds.length) {
+      return { restored: 0, tab_ids: tabIds, missing_ids: missingIds };
+    }
+    if (method === 'browser.tabs.discard') {
+      const originals = tabIds.map((id) => {
+        const tab = existingTabs.find((entry) => entry.id === id);
+        return { id, url: tab?.url ?? '' };
+      });
+      for (const tabId of tabIds) await chrome.tabs.discard(tabId);
+      for (const tabId of tabIds) if (attachedTabs.has(tabId)) removeAttachedTab(tabId);
+      // Chrome may replace a discarded tab with a new placeholder tab id; map by URL.
+      const after = await chrome.tabs.query({});
+      const replaced = [];
+      const survivingIds = originals.map((original) => {
+        if (after.some((tab) => tab.id === original.id)) return original.id;
+        const match = after.find((tab) => tab.url === original.url && tab.discarded);
+        if (match) {
+          replaced.push({ from: original.id, to: match.id });
+          return match.id;
+        }
+        return original.id;
+      });
+      return { discarded: tabIds.length, tab_ids: survivingIds, requested_tab_ids: tabIds, replaced };
+    }
+    await Promise.all(tabIds.map((tabId) => chrome.tabs.update(tabId, { active: true })));
+    for (const tabId of tabIds) {
+      if (!attachedTabs.has(tabId)) {
+        const tab = await chrome.tabs.get(tabId);
+        await attachActiveTab(tab, { select: false }).catch(() => {});
+      }
+    }
+    return { restored: tabIds.length, tab_ids: tabIds };
+  }
+  if (method === 'browser.tabs.search') {
+    const query = String(params.query ?? '').trim().toLowerCase();
+    const tabs = await chrome.tabs.query({ windowId: Number.isInteger(params.window_id) ? params.window_id : undefined });
+    const rows = tabs.filter((tab) => {
+      if (params.incognito !== undefined && tab.incognito !== Boolean(params.incognito)) return false;
+      return !query || String(tab.title ?? '').toLowerCase().includes(query) || String(tab.url ?? '').toLowerCase().includes(query);
+    });
+    return { tabs: rows.slice(0, Math.min(100, Math.max(1, Number(params.limit) || 50))).map((tab) => summarizeTab(tab, { selectedTabId, attached: attachedTabs.has(tab.id) })) };
+  }
   if (method === 'browser.downloads') {
     const rows = await chrome.downloads.search({ orderBy: ['-startTime'], limit: Math.min(100, Math.max(1, Number(params.limit) || 20)) });
     return rows.map((item) => ({
@@ -1266,6 +1464,7 @@ async function handleRequest(message) {
       received_bytes: Number.isFinite(item.bytesReceived) ? item.bytesReceived : null,
       paused: item.paused === true,
       danger: String(item.danger ?? '').slice(0, 80),
+      interrupt_reason: item.interruptReason ? String(item.interruptReason).slice(0, 200) : null,
       url: redactUrl(String(item.finalUrl || item.url || '')).slice(0, 2000),
     }));
   }
@@ -1280,6 +1479,34 @@ async function handleRequest(message) {
   if (method === 'browser.downloads_clear') {
     const removed = await chrome.downloads.erase({});
     return { removed };
+  }
+  if (method === 'browser.downloads.file') {
+    const id = Number(params.download_id);
+    if (!Number.isInteger(id) || id < 1) throw new Error('Provide a positive download_id.');
+    const rows = await chrome.downloads.search({ id });
+    const item = rows[0];
+    if (!item) throw new Error('Download not found. Call browser_downloads for a current download id.');
+    return { download_id: String(id), filename: item.filename, state: item.state };
+  }
+  if (method === 'browser.downloads_pause' || method === 'browser.downloads_resume') {
+    const id = Number(params.download_id);
+    if (!Number.isInteger(id) || id < 1) throw new Error('Provide a positive download_id.');
+    try {
+      if (method === 'browser.downloads_pause') await chrome.downloads.pause(id);
+      else await chrome.downloads.resume(id);
+      const rows = await chrome.downloads.search({ id });
+      const item = rows[0] ?? null;
+      return { download_id: String(id), paused: item?.paused === true, state: item?.state ?? null };
+    } catch (error) {
+      const rows = await chrome.downloads.search({ id }).catch(() => []);
+      const item = rows[0] ?? null;
+      return {
+        download_id: String(id),
+        paused: item?.paused === true,
+        state: item?.state ?? null,
+        error: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200),
+      };
+    }
   }
 
   if (method === 'browser.select') {
@@ -1359,6 +1586,7 @@ async function handleRequest(message) {
     }
     case 'browser.reload':
       await chrome.debugger.sendCommand({ tabId }, 'Page.reload', { ignoreCache: params.ignore_cache === true });
+      await waitForDocumentReady(tabId);
       return { tab_id: tabId, reloaded: true };
     case 'browser.stop':
       await chrome.debugger.sendCommand({ tabId }, 'Page.stopLoading');
@@ -1527,20 +1755,96 @@ async function handleRequest(message) {
       if (params.screen_width != null) metrics.screenWidth = Math.max(1, Math.min(10000, Math.round(Number(params.screen_width))));
       if (params.screen_height != null) metrics.screenHeight = Math.max(1, Math.min(10000, Math.round(Number(params.screen_height))));
       if (params.position != null) metrics.position = { x: Number(params.position.x ?? 0), y: Number(params.position.y ?? 0) };
-      if (Object.keys(metrics).length === 0 && !params.touch) throw new Error('browser_emulate requires width, height, device_scale_factor, mobile, touch, or screen dimensions.');
-      const result = await chrome.debugger.sendCommand({ tabId }, 'Emulation.setDeviceMetricsOverride', metrics);
+      const hasEmulation = Object.keys(metrics).length > 0 || params.touch
+        || params.user_agent != null || params.accept_language != null || params.platform != null
+        || params.locale != null || params.timezone != null || params.geolocation != null
+        || params.script_execution != null || params.idle != null || params.features != null;
+      if (!hasEmulation) throw new Error('browser_emulate requires an emulation option: viewport/metrics/touch or user agent/platform, locale, timezone, geolocation, script execution, idle, or features.');
+      let result = {};
+      if (Object.keys(metrics).length > 0) result = await chrome.debugger.sendCommand({ tabId }, 'Emulation.setDeviceMetricsOverride', metrics);
       if (params.touch) {
         await chrome.debugger.sendCommand({ tabId }, 'Emulation.setTouchEmulationEnabled', {
           enabled: true,
           maxTouchPoints: Math.max(1, Math.min(20, Number(params.max_touch_points ?? 5))),
         });
       }
-      return { tab_id: tabId, emulated: { ...metrics, touch: Boolean(params.touch) }, ...(result ?? {}) };
+      const emulated = { ...metrics, touch: Boolean(params.touch) };
+      if (params.user_agent != null || params.accept_language != null || params.platform != null) {
+        await chrome.debugger.sendCommand({ tabId }, 'Emulation.setUserAgentOverride', {
+          userAgent: params.user_agent ?? '',
+          acceptLanguage: params.accept_language ?? '',
+          platform: params.platform ?? '',
+        });
+        emulated.user_agent = params.user_agent ?? null;
+        emulated.accept_language = params.accept_language ?? null;
+        emulated.platform = params.platform ?? null;
+      }
+      if (params.locale != null) {
+        await chrome.debugger.sendCommand({ tabId }, 'Emulation.setLocaleOverride', { locale: params.locale });
+        emulated.locale = params.locale;
+      }
+      if (params.timezone != null) {
+        await chrome.debugger.sendCommand({ tabId }, 'Emulation.setTimezoneOverride', { timezoneId: params.timezone });
+        emulated.timezone = params.timezone;
+      }
+      if (params.geolocation != null) {
+        const geolocation = params.geolocation;
+        await chrome.debugger.sendCommand({ tabId }, 'Emulation.setGeolocationOverride', {
+          latitude: geolocation.latitude,
+          longitude: geolocation.longitude,
+          accuracy: geolocation.accuracy ?? 0,
+        });
+        emulated.geolocation = { latitude: geolocation.latitude, longitude: geolocation.longitude, accuracy: geolocation.accuracy ?? 0 };
+      }
+      if (params.script_execution != null) {
+        await chrome.debugger.sendCommand({ tabId }, 'Emulation.setScriptExecutionDisabled', { value: !params.script_execution });
+        emulated.script_execution = params.script_execution;
+      }
+      if (params.idle != null) {
+        const idle = params.idle;
+        const override = {};
+        if (idle.active != null) override.isUserActive = idle.active;
+        if (idle.screen_unlocked != null) override.isScreenUnlocked = idle.screen_unlocked;
+        await chrome.debugger.sendCommand({ tabId }, 'Emulation.setIdleOverride', override);
+        emulated.idle = { active: idle.active ?? null, screen_unlocked: idle.screen_unlocked ?? null };
+      }
+      const warnings = [];
+      if (params.features) {
+        const requested = ['webrtc', 'webgpu', 'webxr'].filter((key) => params.features[key] === true);
+        if (requested.length > 0) {
+          warnings.push(`WebRTC/WebGPU/WebXR are browser/process features, not per-tab CDP emulation; requested but not applied: ${requested.join(', ')}. Use browser_launch/Chrome flags if they are required.`);
+        }
+      }
+      let tab_info = {};
+      try {
+        const tab = await chrome.tabs.get(tabId);
+        tab_info = { url: tab.url, title: tab.title };
+      } catch {
+        // The tab may already be closed; the emulation result is still valid.
+      }
+      let target_id = attachedTargets.get(tabId) ?? null;
+      if (!target_id) target_id = await resolvePageTargetId(tabId);
+      return { tab_id: tabId, target_id, emulated, warnings, ...tab_info, ...(result ?? {}) };
     }
     case 'browser.clear_emulation': {
+      const cleared_items = [];
       await chrome.debugger.sendCommand({ tabId }, 'Emulation.clearDeviceMetricsOverride');
+      cleared_items.push('metrics');
       await chrome.debugger.sendCommand({ tabId }, 'Emulation.setTouchEmulationEnabled', { enabled: false });
-      return { tab_id: tabId, cleared: true };
+      cleared_items.push('touch');
+      await chrome.debugger.sendCommand({ tabId }, 'Emulation.setScriptExecutionDisabled', { value: false });
+      cleared_items.push('script_execution');
+      await chrome.debugger.sendCommand({ tabId }, 'Emulation.clearIdleOverride');
+      cleared_items.push('idle');
+      await chrome.debugger.sendCommand({ tabId }, 'Emulation.clearGeolocationOverride');
+      cleared_items.push('geolocation');
+      await chrome.debugger.sendCommand({ tabId }, 'Emulation.setLocaleOverride', { locale: '' });
+      cleared_items.push('locale');
+      await chrome.debugger.sendCommand({ tabId }, 'Emulation.setTimezoneOverride', { timezoneId: '' });
+      cleared_items.push('timezone');
+      await chrome.debugger.sendCommand({ tabId }, 'Emulation.setUserAgentOverride', { userAgent: '', acceptLanguage: '', platform: '' });
+      cleared_items.push('user_agent');
+      return { tab_id: tabId, cleared: true, cleared_items };
     }
     case 'browser.network_conditions': {
       const conditions = {
@@ -1586,7 +1890,7 @@ async function handleRequest(message) {
         && (!params.path || cookie.path === params.path)
         && (!params.name || cookie.name === params.name)
       ));
-      return { tab_id: tabId, cookies: filtered };
+      return { tab_id: tabId, cookies: (params.redact === false ? filtered : filtered.map(redactCookie)) };
     }
     case 'browser.cookies_set': {
       const cookie = params.cookie ?? {};
@@ -1617,6 +1921,35 @@ async function handleRequest(message) {
         return { tab_id: tabId, cleared: true, all: true };
       }
       throw new Error('browser_cookies_clear requires all: true, origin, or domain.');
+    }
+    case 'browser.storage_kv': {
+      assertStorageKvConfirmed(params.action, params.confirm);
+      const tabId = await resolveTabId(params.tab_id);
+      const tab = await chrome.tabs.get(tabId);
+      if (!/^https?:/i.test(tab.url ?? '')) throw new Error('browser.storage_kv requires a tab on an http(s) origin.');
+      const origin = new URL(tab.url).origin;
+      if (params.origin && params.origin !== origin) throw new Error('browser.storage_kv origin does not match the tab URL.');
+      const result = await chrome.debugger.sendCommand({ tabId }, 'Runtime.evaluate', {
+        expression: buildStorageKvExpression({
+          storage: params.storage ?? 'local_storage',
+          action: params.action,
+          store: params.store,
+          key: params.key,
+          value: params.value,
+          limit: params.limit ?? 100,
+          maxChars: params.max_chars ?? 20000,
+          redact: params.redact !== false,
+        }),
+        awaitPromise: true,
+        returnByValue: true,
+        userGesture: true,
+      });
+      if (result?.exceptionDetails) {
+        throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'storage KV evaluation failed.');
+      }
+      const value = result?.result?.value;
+      if (value && value.ok === false) throw new Error(value.error ?? 'storage KV failed.');
+      return { tab_id: tabId, origin, ...value };
     }
     case 'browser.windows_list': {
       const windows = await chrome.windows.getAll({ populate: false });
@@ -1654,9 +1987,65 @@ async function handleRequest(message) {
       await chrome.windows.remove(params.window_id);
       return { window_id: params.window_id, closed: true };
     }
+    case 'browser.windows_set_bounds': {
+      const window = await chrome.windows.update(params.window_id, {
+        ...(params.width != null ? { width: Math.max(1, Math.min(10000, Math.round(Number(params.width)))) } : {}),
+        ...(params.height != null ? { height: Math.max(1, Math.min(10000, Math.round(Number(params.height)))) } : {}),
+        ...(params.left != null ? { left: Math.max(0, Math.min(10000, Math.round(Number(params.left)))) } : {}),
+        ...(params.top != null ? { top: Math.max(0, Math.min(10000, Math.round(Number(params.top)))) } : {}),
+        ...(params.state ? { state: params.state } : {}),
+      });
+      return { window_id: window.id ?? params.window_id, window: { ...window, state: window.state ?? params.state ?? 'normal' } };
+    }
+    case 'browser.sessions': {
+      const action = params.action ?? 'list';
+      if (action === 'list') {
+        const maxResults = Math.min(25, Math.max(1, Number(params.max_results) || 10));
+        const closed = await chrome.sessions.getRecentlyClosed({ maxResults });
+        const sessions = [];
+        for (const entry of closed) {
+          if (entry.tab) {
+            sessions.push({
+              kind: 'tab',
+              session_id: entry.tab.sessionId,
+              title: String(entry.tab.title ?? '').slice(0, 300),
+              url: redactUrl(String(entry.tab.url ?? '')).slice(0, 2000),
+              window_id: Number.isInteger(entry.tab.windowId) ? entry.tab.windowId : null,
+            });
+          } else if (entry.window) {
+            sessions.push({
+              kind: 'window',
+              session_id: entry.window.sessionId,
+              tabs: (entry.window.tabs ?? []).slice(0, 50).map((tab) => ({
+                title: String(tab.title ?? '').slice(0, 300),
+                url: redactUrl(String(tab.url ?? '')).slice(0, 2000),
+              })),
+            });
+          }
+        }
+        return { sessions };
+      }
+      if (action === 'restore') {
+        const sessionId = String(params.session_id ?? '');
+        if (!sessionId) throw new Error('Provide session_id from browser_sessions list.');
+        const restored = await chrome.sessions.restore(sessionId);
+        const tab = restored?.tab ?? null;
+        const window = restored?.window ?? null;
+        return {
+          session_id: sessionId,
+          restored: true,
+          tab_id: tab?.id ?? null,
+          window_id: window?.id ?? null,
+          opened: tab ? 1 : (window?.tabs?.length ?? 0),
+        };
+      }
+      throw new Error('browser_sessions action must be list or restore.');
+    }
     case 'browser.bookmarks_list': {
+      const redact = params.redact !== false;
       if (params.query) {
-        return { bookmarks: await chrome.bookmarks.search(params.query) };
+        const bookmarks = await chrome.bookmarks.search(params.query);
+        return { bookmarks: redact ? bookmarks.map(redactBookmarkItem) : bookmarks };
       }
       const tree = await chrome.bookmarks.getTree();
       const bookmarks = [];
@@ -1673,7 +2062,7 @@ async function handleRequest(message) {
         }
       };
       walk(tree);
-      return { bookmarks };
+      return { bookmarks: redact ? bookmarks.map(redactBookmarkItem) : bookmarks };
     }
     case 'browser.bookmarks_create': {
       const node = await chrome.bookmarks.create({
@@ -1695,13 +2084,25 @@ async function handleRequest(message) {
         ...(params.endTime != null ? { endTime: Number(params.endTime) } : {}),
         maxResults: Math.max(1, Math.min(1000, Number(params.maxResults ?? 100))),
       });
-      return { history: history.map((item) => ({
+      const redact = params.redact !== false;
+      return { history: history.map((item) => redact ? redactHistoryItem({
         id: item.id,
         url: item.url,
         title: item.title ?? '',
         visit_count: item.visitCount ?? 0,
         last_visit_time: item.lastVisitTime ?? 0,
-      })) };
+      }) : {
+        id: item.id,
+        url: item.url,
+        title: item.title ?? '',
+        visit_count: item.visitCount ?? 0,
+        last_visit_time: item.lastVisitTime ?? 0,
+      }) };
+    }
+    case 'browser.history_add': {
+      const url = normalizeBrowserUrl(params.url);
+      await chrome.history.addUrl({ url });
+      return { url: redactUrl(url), added: true };
     }
     case 'browser.history_delete': {
       if (params.url) await chrome.history.deleteUrl({ url: params.url });
@@ -1776,6 +2177,10 @@ chrome.debugger.onDetach.addListener((source) => {
 chrome.debugger.onEvent.addListener((source, method, params = {}) => {
   const tabId = source.tabId;
   if (!Number.isInteger(tabId) || !attachedTabs.has(tabId)) return;
+  if (method === 'Runtime.bindingCalled') {
+    handleWsBinding(tabId, params);
+    return;
+  }
   if (method === 'Fetch.requestPaused') {
     void handleFetchPaused(tabId, params);
     return;

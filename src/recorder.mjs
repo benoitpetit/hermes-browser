@@ -1,8 +1,61 @@
-export function createRecorder({ maxSteps = 50 } = {}) {
+export function createRecorder({ maxSteps = 50, recordings: recordingsStore = null } = {}) {
   const recordings = new Map();
   const activeByTab = new Map();
   let sequence = 0;
   let replaying = 0;
+
+  const persist = () => {
+    if (!recordingsStore) return;
+    try {
+      recordingsStore.write([...recordings.values()]);
+    } catch (error) {
+      console.error(`hermes-browser: could not persist recording state: ${error.message}`);
+    }
+  };
+
+  const normalizeRecording = (raw) => {
+    if (!raw || typeof raw !== 'object') return null;
+    if (typeof raw.id !== 'string' || raw.id === '') return null;
+    if (!Number.isInteger(raw.tab_id) || raw.tab_id < 1) return null;
+    if (!Array.isArray(raw.steps)) return null;
+    return {
+      id: raw.id,
+      tab_id: raw.tab_id,
+      name: String(raw.name ?? '').slice(0, 80),
+      steps: raw.steps
+        .filter((step) => step && typeof step.action === 'string')
+        .map((step) => ({ action: String(step.action).slice(0, 80), params: { ...(step.params ?? {}) } })),
+      overflow: Boolean(raw.overflow),
+      startedAt: Number.isFinite(raw.startedAt) ? raw.startedAt : Date.now(),
+      stoppedAt: Number.isFinite(raw.stoppedAt) ? raw.stoppedAt : null,
+    };
+  };
+
+  const restore = () => {
+    if (!recordingsStore) return;
+    let stored = [];
+    let readable = true;
+    try {
+      stored = recordingsStore.read();
+    } catch (error) {
+      console.warn(`hermes-browser: recording state unavailable: ${error.message}`);
+      readable = false;
+      stored = [];
+    }
+    let restored = 0;
+    for (const raw of stored) {
+      const recording = normalizeRecording(raw);
+      if (!recording) continue;
+      if (!recording.stoppedAt) recording.stoppedAt = Date.now();
+      recordings.set(recording.id, recording);
+      activeByTab.delete(recording.tab_id);
+      const match = /^rec_(\d+)$/.exec(recording.id);
+      if (match) sequence = Math.max(sequence, Number(match[1]));
+      restored += 1;
+    }
+    if (readable && restored > 0) persist();
+  };
+  restore();
 
   const findById = (id) => recordings.get(String(id ?? ''));
   const findFor = ({ recording_id, tab_id } = {}) => {
@@ -44,6 +97,7 @@ export function createRecorder({ maxSteps = 50 } = {}) {
       };
       recordings.set(id, recording);
       activeByTab.set(tabId, id);
+      persist();
       return summary(recording, true);
     },
 
@@ -56,6 +110,7 @@ export function createRecorder({ maxSteps = 50 } = {}) {
       if (!recording) throw new Error('No active recording found.');
       recording.stoppedAt ??= Date.now();
       if (activeByTab.get(recording.tab_id) === recording.id) activeByTab.delete(recording.tab_id);
+      persist();
       return summary(recording, true);
     },
 
@@ -77,6 +132,7 @@ export function createRecorder({ maxSteps = 50 } = {}) {
       if (!recording) throw new Error('Recording not found.');
       recordings.delete(recording.id);
       if (activeByTab.get(recording.tab_id) === recording.id) activeByTab.delete(recording.tab_id);
+      persist();
       return { recording_id: recording.id, deleted: true };
     },
 

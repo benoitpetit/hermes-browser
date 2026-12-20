@@ -1,6 +1,6 @@
 # Usage
 
-This page covers everyday browser control. The complete 86-tool reference is [MCP tools](tools.md); use those tool names when calling Hermes directly.
+This page covers everyday browser control. The complete 87-tool reference is [MCP tools](tools.md); use those tool names when calling Hermes directly.
 
 ## Configuration and environment
 - `CHROME_PATH` overrides the Chrome/Chromium executable used by `browser_launch`, the launcher CLI, real-site capture, and live tests; otherwise it is auto-detected.
@@ -76,4 +76,15 @@ node scripts/capture-rea-report.mjs <rea-dir> --out report.json
 See [Capture and REA](capture-and-rea.md) for artifacts, limits, dry runs, and sensitivity. A real-site capture can be started with `node scripts/capture-real-site.mjs --url <url> --out <dir>` (add `--headless` for non-visual).
 
 ## Limits
-Capture is point-in-time; watchers support bounded polling or bounded CDP event-stream mode; `browser_workflow` is a manual one-shot runner, while `browser_record` and `browser_schedule` provide recording/replay and scheduled jobs. Web Store installation/auto-update is not automated, but the unpacked/local extension is supported via Load unpacked or the launcher's `--load-extension`, and updates apply with consent-gated reload or the `chrome://extensions` Reload button. Action recording records action-tool calls made through this server, not raw DOM events, and keeps recordings in memory only. Scheduled jobs are in-memory and lost on server restart. Saved tab groups live in extension storage, capped at 50 groups/100 tabs each, and store URLs that may be sensitive. Extension open/reload actions require `consent: true`; no silent Web Store installation/update is attempted. `browser_rea run` executes the REA CLI (`npx -y rea-agents@6.7.0` by default unless `REA_CLI` is set) and may access the network; treat capture directories as sensitive. Runtime tracing is per-tab in-memory summaries, not persistent profiling output. Network interception is per-tab in-memory rules, not a persistent proxy. Storage clearing requires explicit `confirm: true` and affects only the named origin/storage types. Chrome internal/privileged pages, `chrome://` pages, the Web Store, and extension pages cannot be controlled. `file://` requires Chrome's **Allow access to file URLs** grant.
+Capture is point-in-time; watchers support bounded polling or bounded CDP event-stream mode; `browser_workflow` is a manual one-shot runner, while `browser_record` and `browser_schedule` provide recording/replay and scheduled jobs. Web Store installation/auto-update is not automated, but the unpacked/local extension is supported via Load unpacked or the launcher's `--load-extension`, and updates apply with consent-gated reload or the `chrome://extensions` Reload button. Action recording records action-tool calls made through this server, not raw DOM events; recordings persist across server restarts in the state directory (optional encryption key). Scheduled jobs are persisted across server restarts in the state directory along with recordings and watchers; they are lost only when that state is removed or its encryption key/permissions are lost. Saved tab groups live in extension storage, capped at 50 groups/100 tabs each, and store URLs that may be sensitive. Extension open/reload actions require `consent: true`; no silent Web Store installation/update is attempted. `browser_rea run` executes the REA CLI (`npx -y rea-agents@6.7.0` by default unless `REA_CLI` is set) and may access the network; treat capture directories as sensitive. Runtime tracing is per-tab in-memory summaries, not persistent profiling output. Network interception is per-tab in-memory rules, not a persistent proxy. Storage clearing requires explicit `confirm: true` and affects only the named origin/storage types. Chrome internal/privileged pages, `chrome://` pages, the Web Store, and extension pages cannot be controlled. `file://` requires Chrome's **Allow access to file URLs** grant.
+
+## MCP resources and prompts
+
+Besides tools, the server exposes read-only MCP resources:
+
+- `hermes-browser://status` — bridge connection state, extension identity and counters (`browser_status`).
+- `hermes-browser://tabs` — open tabs known to the extension (`browser_tabs`).
+- `hermes-browser://snapshot` — bounded snapshot of the selected tab (`browser_snapshot`).
+- `hermes-browser://tabs/{tab_id}/snapshot` — bounded snapshot of a specific tab id.
+
+Two prompts help clients plan tool use: `browser_investigate_page` (read-only investigation with a URL and goal) and `browser_workflow` (draft a bounded `browser_workflow`, with an optional starting URL). Resources and prompts return the same redacted/default-shaped JSON as the corresponding tools and never expose the bridge token.

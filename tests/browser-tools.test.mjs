@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { createWorkflowRunner } from '../src/workflow.mjs';
 
 import { createBrowserTools } from '../src/browser-tools.mjs';
+import { expectedTools } from '../scripts/expected-tools.mjs';
 
 function fakeBroker(status = { connected: false, attachedTabs: [] }) {
   return {
@@ -20,38 +21,20 @@ function fakeBroker(status = { connected: false, attachedTabs: [] }) {
   };
 }
 
-test('Hermes exposes 86 browser-control tools covering core browser workflows', () => {
+test('Hermes exposes the full browser-control tool registry', () => {
   const tools = createBrowserTools(fakeBroker());
-  assert.deepEqual([...tools.keys()], [
-    'browser_status', 'browser_setup', 'browser_rotate_token', 'browser_pair', 'browser_tabs', 'browser_select_tab', 'browser_activate_tab',
-    'browser_tabs_open', 'browser_tabs_focus', 'browser_tabs_close', 'browser_tabs_pin', 'browser_tabs_unpin',
-    'browser_tabs_duplicate', 'browser_tabs_move', 'browser_tabs_close_many', 'browser_tabs_group', 'browser_tabs_ungroup',
-    'browser_snapshot', 'browser_navigate', 'browser_back', 'browser_forward', 'browser_reload', 'browser_stop',
-    'browser_frames', 'browser_find', 'browser_evaluate', 'browser_accessibility_snapshot',
-    'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_fill_form', 'browser_upload', 'browser_select', 'browser_check',
-    'browser_type', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_screenshot', 'browser_dialog',
-    'browser_requests', 'browser_network_list', 'browser_network_get', 'browser_clear_requests', 'browser_console', 'browser_capture_case', 'browser_downloads', 'browser_batch',
-    'browser_watch_start', 'browser_watch_stop', 'browser_watch_events', 'browser_watch_status',
-    'browser_workflow',
-    'browser_set_permission', 'browser_clear_permissions', 'browser_emulate', 'browser_clear_emulation',
-    'browser_network_conditions', 'browser_clear_network_conditions', 'browser_trace', 'browser_network_intercept', 'browser_storage', 'browser_cookies_list', 'browser_cookies_set', 'browser_cookies_clear',
-    'browser_windows_list', 'browser_windows_open', 'browser_windows_focus', 'browser_windows_close',
-    'browser_bookmarks_list', 'browser_bookmarks_create', 'browser_bookmarks_remove',
-    'browser_history_list', 'browser_history_delete',
-    'browser_pdf', 'browser_downloads_cancel', 'browser_downloads_show', 'browser_downloads_clear',
-    'browser_launch', 'browser_record', 'browser_schedule', 'browser_tab_groups', 'browser_extension', 'browser_rea',
-  ]);
+  assert.deepEqual([...tools.keys()], expectedTools);
 });
 
 test('read-only tools are marked for Hermes approval and actions are writes', () => {
   const tools = createBrowserTools(fakeBroker());
-  for (const name of ['browser_status', 'browser_tabs', 'browser_snapshot', 'browser_frames', 'browser_find', 'browser_accessibility_snapshot', 'browser_screenshot', 'browser_requests', 'browser_network_list', 'browser_console', 'browser_downloads', 'browser_watch_events', 'browser_watch_status', 'browser_cookies_list', 'browser_windows_list', 'browser_bookmarks_list', 'browser_history_list']) {
+  for (const name of ['browser_status', 'browser_tabs', 'browser_snapshot', 'browser_frames', 'browser_find', 'browser_accessibility_snapshot', 'browser_screenshot', 'browser_requests', 'browser_network_list', 'browser_console', 'browser_downloads', 'browser_downloads_wait', 'browser_watch_events', 'browser_watch_status', 'browser_cookies_list', 'browser_windows_list', 'browser_bookmarks_list', 'browser_history_list', 'browser_performance', 'browser_accessibility_audit']) {
     assert.equal(tools.get(name).annotations.readOnlyHint, true);
   }
-  for (const name of ['browser_select_tab', 'browser_activate_tab', 'browser_tabs_open', 'browser_tabs_focus', 'browser_tabs_close', 'browser_tabs_pin', 'browser_tabs_unpin', 'browser_tabs_duplicate', 'browser_tabs_move', 'browser_tabs_close_many', 'browser_tabs_group', 'browser_tabs_ungroup', 'browser_navigate', 'browser_back', 'browser_forward', 'browser_reload', 'browser_stop', 'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_fill_form', 'browser_upload', 'browser_select', 'browser_check', 'browser_type', 'browser_evaluate', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_dialog', 'browser_clear_requests', 'browser_capture_case', 'browser_batch', 'browser_watch_start', 'browser_watch_stop', 'browser_workflow', 'browser_set_permission', 'browser_clear_permissions', 'browser_emulate', 'browser_clear_emulation', 'browser_network_conditions', 'browser_clear_network_conditions', 'browser_cookies_set', 'browser_cookies_clear',
-    'browser_windows_open', 'browser_windows_focus', 'browser_windows_close', 'browser_bookmarks_create', 'browser_bookmarks_remove', 'browser_history_delete',
+  for (const name of ['browser_select_tab', 'browser_activate_tab', 'browser_tabs_open', 'browser_tabs_focus', 'browser_tabs_close', 'browser_tabs_pin', 'browser_tabs_unpin', 'browser_tabs_duplicate', 'browser_tabs_move', 'browser_tabs_close_many', 'browser_tabs_group', 'browser_tabs_ungroup', 'browser_sessions', 'browser_navigate', 'browser_back', 'browser_forward', 'browser_reload', 'browser_stop', 'browser_click', 'browser_hover', 'browser_drag', 'browser_fill', 'browser_fill_form', 'browser_upload', 'browser_select', 'browser_check', 'browser_type', 'browser_evaluate', 'browser_press', 'browser_scroll', 'browser_scroll_to', 'browser_wait', 'browser_dialog', 'browser_clear_requests', 'browser_capture_case', 'browser_batch', 'browser_watch_start', 'browser_watch_stop', 'browser_workflow', 'browser_set_permission', 'browser_clear_permissions', 'browser_emulate', 'browser_clear_emulation', 'browser_network_conditions', 'browser_clear_network_conditions', 'browser_trace', 'browser_visual_diff', 'browser_cookies_set', 'browser_cookies_clear',
+    'browser_windows_open', 'browser_windows_focus', 'browser_windows_close', 'browser_bookmarks_create', 'browser_bookmarks_remove', 'browser_history_delete', 'browser_bookmarks_export', 'browser_bookmarks_import', 'browser_history_export', 'browser_history_import',
     'browser_rotate_token',
-    'browser_pdf', 'browser_downloads_cancel', 'browser_downloads_show', 'browser_downloads_clear', 'browser_launch']) {
+    'browser_pdf', 'browser_pdf_merge', 'browser_pdf_split', 'browser_pdf_bookmarks', 'browser_pdf_attachments', 'browser_downloads_pause', 'browser_downloads_resume', 'browser_downloads_cancel', 'browser_downloads_show', 'browser_downloads_clear', 'browser_launch']) {
     assert.equal(tools.get(name).annotations.readOnlyHint, false);
   }
 });
@@ -303,6 +286,18 @@ test('device, permission, network, and cookie tools enforce their bounds', () =>
   };
   assert.equal(accepts(tools.get('browser_emulate'), { tab_id: 1 }), false);
   assert.equal(accepts(tools.get('browser_emulate'), { tab_id: 1, width: 400, height: 800, touch: true }), true);
+  assert.equal(accepts(tools.get('browser_performance'), { tab_id: 1, action: 'metrics', duration_ms: 200, include: ['resources', 'vitals'], format: 'summary' }), true);
+  assert.equal(accepts(tools.get('browser_performance'), { tab_id: 1, action: 'profile', duration_ms: 10000, format: 'json' }), true);
+  assert.equal(accepts(tools.get('browser_performance'), { tab_id: 1, duration_ms: 99 }), false);
+  assert.equal(accepts(tools.get('browser_performance'), { tab_id: 1, duration_ms: 10001 }), false);
+  assert.equal(accepts(tools.get('browser_performance'), { tab_id: 1, format: 'xml' }), false);
+  assert.equal(accepts(tools.get('browser_accessibility_audit'), { tab_id: 1, rules: ['image-alt'], exclude: ['color-contrast'], max_nodes: 50, format: 'json' }), true);
+  assert.equal(accepts(tools.get('browser_accessibility_audit'), { tab_id: 1, max_nodes: 501 }), false);
+  assert.equal(accepts(tools.get('browser_accessibility_audit'), { tab_id: 1, format: 'xml' }), false);
+  assert.equal(accepts(tools.get('browser_visual_diff'), { tab_id: 1, baseline_path: '/tmp/baseline.png', tolerance: 0.01, update_baseline: true, annotations: true }), true);
+  assert.equal(accepts(tools.get('browser_visual_diff'), { tab_id: 1, baseline_path: '/tmp/baseline.png', tolerance: 1.01 }), false);
+  assert.equal(accepts(tools.get('browser_visual_diff'), { tab_id: 1, baseline_path: '/tmp/baseline.png', tolerance: 0 }), true);
+  assert.equal(accepts(tools.get('browser_visual_diff'), { tab_id: 1 }), false);
   assert.equal(accepts(tools.get('browser_set_permission'), { origin: 'http://127.0.0.1:8799', permission: 'geolocation', setting: 'grant' }), true);
   assert.equal(accepts(tools.get('browser_set_permission'), { origin: 'http://127.0.0.1:8799', permission: 'not-a-permission' }), false);
   assert.equal(accepts(tools.get('browser_clear_permissions'), { origin: 'http://127.0.0.1:8799', permission: 'geolocation' }), true);

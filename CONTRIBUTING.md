@@ -64,7 +64,7 @@ The distribution channel is Git/GitHub Releases; `package.json` is `private`, so
 
 ## Documentation
 - `README.md` is the user-facing entry point: what it is, requirements, install/quickstart, usage, configuration, troubleshooting, development, and links to detailed guides. Keep it concise; put depth in `docs/`.
-- `docs/` holds user guides and the tool reference; `docs/tools.md` is the complete 86-tool reference, grouped by area.
+- `docs/` holds user guides and the tool reference; `docs/tools.md` is the complete 106-tool reference, grouped by area.
 - `docs/releases.md` documents tags/assets, the release installer, pinned plugin/skills/extension installs, rollback, troubleshooting, and the maintainer release process.
 - Maintainer/agent skills live in `skills/`; keep them operational and avoid duplicating README prose.
 - Update `docs/tools.md` and capability checks when tools change; update `CHANGELOG.md` for user-visible changes.
