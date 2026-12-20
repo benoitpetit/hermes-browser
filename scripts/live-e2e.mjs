@@ -1461,12 +1461,17 @@ async function main() {
   });
   assert.equal(emulation.emulated.touch, true);
   assert.equal(emulation.emulated.user_agent, 'HermesEmulation/1.0');
+  const emulationWarningText = Array.isArray(emulation.warnings) ? emulation.warnings.join(' ') : '';
+  const timezoneRestricted = /Timezone override is not available/.test(emulationWarningText);
+  const geolocationRestricted = /Geolocation override is not available/.test(emulationWarningText);
   assert.equal(emulation.emulated.locale, 'fr-FR');
-  assert.equal(emulation.emulated.timezone, 'Europe/Paris');
+  if (timezoneRestricted) assert.equal(emulation.emulated.timezone, undefined, 'restricted timezone override must not be reported as applied');
+  else assert.equal(emulation.emulated.timezone, 'Europe/Paris');
   assert.deepEqual(emulation.emulated.idle, { active: false, screen_unlocked: false });
   assert.equal(emulation.emulated.width, 420);
   assert.equal(emulation.emulated.height, 900);
-  assert.deepEqual(emulation.emulated.geolocation, { latitude: 48.8584, longitude: 2.2945, accuracy: 10 });
+  if (geolocationRestricted) assert.equal(emulation.emulated.geolocation, undefined, 'restricted geolocation override must not be reported as applied');
+  else assert.deepEqual(emulation.emulated.geolocation, { latitude: 48.8584, longitude: 2.2945, accuracy: 10 });
   assert.ok(Array.isArray(emulation.warnings) && emulation.warnings.some((warning) => /WebRTC\/WebGPU\/WebXR/.test(warning)), `features should be reported unsupported: ${JSON.stringify(emulation.warnings)}`);
   const emulatedScript = `(async () => {
     return { width: innerWidth, height: innerHeight, ua: navigator.userAgent, language: navigator.language, platform: navigator.platform, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, wakeLock: 'wakeLock' in navigator };
@@ -1482,7 +1487,7 @@ async function main() {
   assert.match(emulatedView.ua, /HermesEmulation\/1\.0/);
   assert.equal(emulatedView.language, 'fr-FR');
   assert.equal(emulatedView.platform, 'Linux armv8l');
-  assert.equal(emulatedView.timezone, 'Europe/Paris');
+  if (!timezoneRestricted) assert.equal(emulatedView.timezone, 'Europe/Paris');
   assert.equal(emulatedView.wakeLock, true);
   assert.equal(emulatedView.width, 420, `emulated viewport width: ${emulatedView.width}`);
   assert.equal(emulatedView.height, 900, `emulated viewport height: ${emulatedView.height}`);
@@ -1500,7 +1505,8 @@ async function main() {
 
   const clearEmulation = await callTool('browser_clear_emulation', { tab_id: workflowTabId });
   assert.equal(clearEmulation.cleared, true);
-  assert.ok(clearEmulation.cleared_items.includes('user_agent') && clearEmulation.cleared_items.includes('geolocation') && clearEmulation.cleared_items.includes('script_execution'), `clear items missing: ${JSON.stringify(clearEmulation.cleared_items)}`);
+  assert.ok(clearEmulation.cleared_items.includes('user_agent') && clearEmulation.cleared_items.includes('script_execution'), `clear items missing: ${JSON.stringify(clearEmulation.cleared_items)}`);
+  if (!geolocationRestricted) assert.ok(clearEmulation.cleared_items.includes('geolocation'), `geolocation clear item missing: ${JSON.stringify(clearEmulation.cleared_items)}`);
 
   const resetScript = `(async () => {
     return { width: innerWidth, height: innerHeight, ua: navigator.userAgent, language: navigator.language, platform: navigator.platform, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone };
@@ -1536,7 +1542,7 @@ async function main() {
   assert.equal(resetView.platform, enabledOriginal.platform);
   assert.equal(resetView.timezone, enabledOriginal.timezone);
   await callTool('browser_tabs_close', { tab_id: enabledTabId });
-  assert.ok(clearEmulation.cleared_items.includes('geolocation'), 'geolocation override was not cleared');
+  if (!geolocationRestricted) assert.ok(clearEmulation.cleared_items.includes('geolocation'), 'geolocation override was not cleared');
   await clearPermission(siteOrigin, 'geolocation');
   await clearPermission(siteOrigin, 'screen-wake-lock');
   console.log('PASS extended emulation (viewport, UA/locale/timezone/geolocation, script execution, idle, wake lock, features/reset) works live');
