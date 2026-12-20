@@ -22,10 +22,6 @@ jobs:
         run: npm ci
       - name: Audit dependencies
         run: npm audit --audit-level=high
-      - name: Run tests, contract, schema, docs and capability gates
-        run: npm test
-      - name: Static checks, versions and manifest
-        run: npm run check && npm run validate:manifest
       - name: Prepare Chrome sandbox helper
         run: |
           # The runner blocks unprivileged user namespaces. Install Google
@@ -70,8 +66,11 @@ jobs:
           printf 'Using CHROME_PATH=%s\n' "$CHROME_PATH"
           echo "CHROME_PATH=$CHROME_PATH" >> "$GITHUB_ENV"
 
-      - name: Run live E2E (headless)
-        run: npm run test:live:headless
+      - name: Run verify (check, tests/gates, live E2E headless)
+        run: npm run verify
+
+      - name: Validate extension manifest
+        run: npm run validate:manifest
 
       # Headed mode is informational: ubuntu runners have no display and no Edge,
       # so headless Chromium is the blocking live gate (cross-browser is deferred
