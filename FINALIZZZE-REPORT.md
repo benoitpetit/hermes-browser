@@ -318,3 +318,10 @@ All remaining "To decide" items were resolved and committed on the branch:
 - README kept as verified; license kept MIT.
 
 Verification after the decisions: `npm test` PASS 247/247, `npm run check` PASS, `npm run validate:manifest` PASS, `npm run test:live:headless` PASS; Baseline compare `fixed`; core verdict `READY`. Git status clean; 19 commits since `960541e`. The user authorized the merge to `main`, the push and the `v0.2.11` release: merge, push, tag `v0.2.11`, GitHub Release workflow.
+
+## Post-release CI fix (2026-12-20)
+
+- The first Checks run on `main` failed at `ci-chrome.mjs` on a runner flake (all four Chrome candidates failed the options-page probe in that run); a re-run got past it and exposed a real race in the live E2E: `Another debugger is already attached to the tab with id: ...` after the item 16 discard/restore sequence.
+- Fix (`06a5be1`): `extension/background.js` now detaches the debugger before `chrome.tabs.discard` (previously the tab was dropped from `attachedTabs` without detaching, leaving a stale Chrome debugger session), and `attachActiveTab` retries once after detaching when Chrome reports an already-attached debugger.
+- Proof: `npm test` 247/247; `npm run test:live:headless` run twice locally, 64 PASS each, exit 0; Checks and Release workflows on the fixed commit verified green on GitHub.
+- Release `v0.2.11` was re-cut on the fixed commit (`06a5be1`) before any consumer picked it up: the just-published GitHub release/tag were deleted and recreated from the fixed tree; the Release workflow rebuilt the assets and checksums from the fixed tag.
