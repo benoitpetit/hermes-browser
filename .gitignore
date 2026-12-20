@@ -1,18 +1,36 @@
+# dependencies
 node_modules/
-hermes-browser-extension/
-coverage/
+
+# build and test output
 dist/
+coverage/
+hermes-browser-extension/
+.tmp-capability-check/
+
+# finalizzze run evidence and quarantine
 .finalizzze/
+
+# environment and secrets
 .env
 .env.*
 !.env.example
 *.pem
 *.key
+
+# logs and temporary files
 *.log
+npm-debug.log*
 *.tmp
-*.swp
-*.swo
 *.bak
-*~
+*.tsbuildinfo
+
+# OS
 .DS_Store
 Thumbs.db
+
+# editors
+.idea/
+.vscode/
+*.swp
+*.swo
+*~

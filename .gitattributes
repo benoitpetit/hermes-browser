@@ -1,0 +1,18 @@
+* text=auto
+
+# scripts and sources stay LF
+*.mjs text eol=lf
+*.js text eol=lf
+
+# binary media
+*.png binary
+*.webp binary
+*.ico binary
+*.gif binary
+*.jpg binary
+*.jpeg binary
+
+# generated or vendored files
+package-lock.json linguist-generated=true
+server/standalone.cjs linguist-generated=true
+vendor/** linguist-vendored=true
