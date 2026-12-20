@@ -138,10 +138,10 @@ The repository is in good shape: clean structure outside two internal design/pla
 - [x] P0 `scripts/validate-manifest.mjs` expects permissions without `sessions` -> `npm run validate:manifest` exits 1 (CI step red) — owner: code — reversible: yes. DONE in `2755d90` (pre-existing failure repaired after user approval).
 - [x] P0 Design/plan docs at the public root: `PLAN-0.2.11.md` and `ANALYSE-CAPACITES-POSSIBILITES.md` — owner: clean (quarantine or move out of the public tree) — reversible: yes. DONE: quarantined in `.finalizzze/quarantine/2026-12-20T03-23-20-4b23/`.
 - [x] P1 Leftover `.tmp-capability-check/` at the root (ignored temp dir with `state.key`); add explicit ignore + clean it and make `scripts/capability-check.mjs` clean up (or use a temp dir outside the repo) — owner: clean + code — reversible: yes. DONE in `7be61a7` (script uses `os.tmpdir()` + exit cleanup; stale dir quarantined in the same run).
-- [ ] P1 Stale docs: `CONTRIBUTING.md` still says "48-check" live suite (lines 23, 49); update wording/count — owner: docs — reversible: yes.
+- [x] P1 Stale docs: `CONTRIBUTING.md` still says "48-check" live suite (lines 23, 49); update wording/count — owner: docs — reversible: yes. DONE in `71741d4` (count removed; script map and dev env notes refreshed; `HERMES_BROWSER_SESSION_ID` documented in README + security doc).
 - [ ] P1 CI alignment: `.github/workflows/test.yml` runs verify's components but not `npm run verify`; invoke verify (or keep exact parity) so gate drift is caught — owner: git — reversible: yes.
 - [ ] P2 Duplicate `redactUrl` helpers (`extension/helpers.mjs` vs `src/bridge-core.mjs`, the latter without hash redaction) — owner: code — **To decide** (behaviour differs, not merged per protocol; see Code phase).
-- [ ] P2 CHANGELOG `[0.2.0]` remains after `[Unreleased]` at the bottom; normalize ordering — owner: docs — reversible: yes.
+- [x] P2 CHANGELOG `[0.2.0]` remains after `[Unreleased]` at the bottom; normalize ordering — owner: docs — reversible: yes. DONE in `04f6caa` (order 0.2.0..0.2.11 then Unreleased).
 - [ ] P2 `FINALIZZZE-REPORT.md` disposition (keep / move to docs / delete) at the report gate; `vendor/axe-core.min.js`, `server/standalone.cjs` and `docs/schemas/tools.schema.json` are intentional tracked assets (note only).
 
 ## Phase 2 - Clean (2026-12-20)
@@ -170,3 +170,24 @@ Batch 1 (quarantine): moved the two internal design/plan docs out of the public 
 | `7be61a7` | `scripts/capability-check.mjs` used `.tmp-capability-check` inside the repo as automation state home and never cleaned it, leaving an ignored temp dir with `state.key` after every run | new assertion in `tests/capability-check.test.mjs` (`existsSync(root/.tmp-capability-check) === false`); the old script fails it, the fixed script uses `os.tmpdir()` and removes it on exit. Stale dir moved to `.finalizzze/quarantine/2026-12-20T03-23-20-4b23/.tmp-capability-check` (phase code). |
 
 - Checks after the two fixes: `npm test` 0 (247/247), `npm run check` 0, `npm run validate:manifest` 0, live 0; core compare: `status: fixed` (`fixed: npm run validate:manifest`), no new failure.
+
+## Phase 4 - Docs (2026-12-20)
+
+Doc classification: README (user entry), CHANGELOG (releases), CONTRIBUTING/SECURITY (maintainer/security), `docs/*` (user/maintainer guides: installation, setup-and-pairing, usage, tools, capabilities, releases, security-and-privacy, capture-and-rea, troubleshooting, README index), `skills/*/SKILL.md` (agent instructions), `FINALIZZZE-REPORT.md` (this ledger, skipped). The internal design/plan docs were already quarantined in Phase 2.
+
+README claims checked against the source (read-only, before editing):
+- Tool names/count (106) and version 0.2.11: `check-tool-docs` PASS, `check-version --changelog` OK; README says 106 tools and 0.2.11; MIT matches LICENSE.
+- 0 missing relative markdown links across README/CONTRIBUTING/SECURITY/CHANGELOG/docs; all referenced `scripts/*.mjs` paths exist.
+- Env keys in source vs docs: 22 keys; 6 were missing. Documented `HERMES_BROWSER_SESSION_ID` in the README configuration table and in `docs/security-and-privacy.md`; the other 5 are internal/CI/OS-only (`CHROME_CANDIDATES`, `GITHUB_REPOSITORY`, `GITHUB_SERVER_URL`, `LOCALAPPDATA`, `PROGRAMFILES`) and are now listed as such in CONTRIBUTING's test-env section.
+- Scripts not mentioned in docs: 5 new scripts (`check-tool-coverage.mjs`, `check-tool-docs.mjs`, `clean.mjs`, `export-schemas.mjs`, `verify.mjs`); added to the CONTRIBUTING script map.
+- Contradictory/stale phrases: `CONTRIBUTING.md` lines 23 and 49 still said "48-check" live suite -> count removed ("full live E2E suite"). `docs/releases.md` "There is no automatic downgrade." is a valid statement, kept.
+
+Docs changes (commits):
+- `71741d4` `docs: document session id env and refresh contributor script map` (README.md, CONTRIBUTING.md, docs/security-and-privacy.md).
+- `04f6caa` `docs: order CHANGELOG releases chronologically` (CHANGELOG.md: 0.2.0 now first, 0.2.1..0.2.11 ascending, `[Unreleased]` last).
+- Checks after the batch: `check-tool-docs` PASS; `check-version --changelog` OK (0.2.11, section present).
+
+Docs gate (timed out, no answer; safest non-interactive defaults applied and recorded):
+- README: kept as is (verified consistent; no rewrite).
+- License: kept MIT (existing); no license change.
+- CODE_OF_CONDUCT.md: not added (optional); listed in Remaining -> To decide.
