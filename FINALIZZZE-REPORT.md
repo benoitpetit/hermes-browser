@@ -85,3 +85,61 @@ Verdict: PENDING (audit in progress).
 - Git: base `960541e` (`release: v0.2.10`, `main`); working branch `finalizzze/2026-12-20`; WIP commit `2c8d363` = 73 files (32 modified + 41 new) carrying the uncommitted 0.2.11 work; `FINALIZZZE-REPORT.md` excluded from the WIP commit and tracked with this ledger. Previous report (read-only run 2026-12-19) kept above; its Remaining list was empty.
 - Stack: Node 20+ ESM package (`package.json`) with Chrome MV3 extension, MCP server, scripts and tests; version 0.2.11, 106 tools.
 - Structure, docs, code, tests/CI, Baseline and secrets: filled by phase 1 (audit) below.
+
+## Phase 1 - Audit (2026-12-20, read-only)
+
+Scope: full A-Z pass on branch `finalizzze/2026-12-20` at `e13cc3b` (WIP `2c8d363`, base `960541e`). Skipped trees (never walked): `.git`, `node_modules`, `dist`, `vendor`, the absent `hermes-browser-extension/`, and the generated `server/standalone.cjs` bundle (excluded from dead-code/TODO heuristics). `gitleaks`/`trufflehog`: skipped (not installed; the core secret scan was used).
+
+### Stack
+- JS/TS: `package.json` (ESM, Node 20+), Chrome MV3 extension (`extension/`), MCP server (`server/server.mjs` + shipped bundle `server/standalone.cjs`), `src/`, `scripts/`, `tests/`, `docs/`, `skills/`. No workspace/monorepo manifests. Version 0.2.11, 106 MCP tools.
+
+### Inventory (every line answered)
+- Structure
+  - Layout: readable (`src/`, `tests/`, `docs/`, `scripts/`, `extension/`, `server/`, `skills/`); root has 13 loose files (above the ~10 threshold), including `PLAN-0.2.11.md` and `ANALYSE-CAPACITES-POSSIBILITES.md` (design/plan docs) and `FINALIZZZE-REPORT.md` (report).
+  - Parasites (`*.bak`, `*.old`, `*.orig`, `*~`, `*.tmp`, `*.log`, `.DS_Store`, `Thumbs.db`, `__pycache__`, `*.pyc`, `*.tsbuildinfo`, `.cache/`): clean.
+  - Leftover temp: `.tmp-capability-check/` (ignored; holds `state.key`, hidden by the `*.key` ignore rule, and an empty `.hermes/hermes-browser/audit/` dir). Created on every run by `scripts/capability-check.mjs` (`homeDirectory: path.join(root, '.tmp-capability-check')`) and never removed.
+  - Empty dirs: `.tmp-capability-check/.hermes/hermes-browser/audit` (inside the temp dir).
+  - Suspicious names: clean.
+  - Huge files (>10 MB, excluding vendored trees): clean.
+  - Committed artifacts: `vendor/axe-core.min.js` (vendored runtime asset, referenced by `src/browser-tools.mjs`), `server/standalone.cjs` (intentional shipped bundle referenced by `mcp.json`), `docs/schemas/tools.schema.json` (generated contract, drift-checked by `check:schemas`) — intentional, not junk. Binary blobs: 7 legitimate images (`assets/hermes-browser-banner.png`, `assets/readme/*.webp`, `extension/icons/icon*.png`).
+- Git
+  - Repo present: yes; branch `finalizzze/2026-12-20`; clean after WIP (`2c8d363`) and report (`e13cc3b`); only `.finalizzze/` untracked (audit evidence).
+  - Untracked: `.finalizzze/`. Tracked-but-ignored: none. Ignored-but-present: `.tmp-capability-check/`, `dist/` (built 0.2.11 release artifacts), `node_modules/`.
+  - Merge markers: clean. Large objects: 1349 loose objects, 38.21 MiB, no pack (flag only; history contains several large `standalone.cjs` revisions).
+- Docs
+  - README: present, user-facing, consistent (106 tools, 0.2.11, MIT); all referenced `scripts/*.mjs` paths exist; command list matches package.json. LICENSE: MIT ("Copyright (c) 2026 Hermes Browser contributors"), consistent with README. CHANGELOG: present; `[0.2.11]` promoted; 0.2.1..0.2.11 ascending, then `[Unreleased]`, then `[0.2.0]` at the bottom (0.2.0 ordering leftover). CONTRIBUTING and SECURITY present; CODE_OF_CONDUCT absent (optional).
+  - Markdown classification: standard (`README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/*` user/maintainer guides, `skills/*/SKILL.md` skills); design/plan (`PLAN-0.2.11.md`, `ANALYSE-CAPACITES-POSSIBILITES.md`); report (`FINALIZZZE-REPORT.md`).
+  - Stale docs: `CONTRIBUTING.md` lines 23 and 49 still call the live suite "48-check" (outdated count). `docs/capabilities.md` mentions extension 0.2.10 intentionally (compatibility row).
+  - Docs referencing missing files/commands: clean (all checked `scripts/*.mjs` paths exist; `check:full`, `test:live`, `setup`, `release` scripts exist).
+- Code and dependencies
+  - Dead-file candidates: clean (every tracked `src/`, `extension/`, `scripts/` and `server/server.mjs` basename is referenced elsewhere).
+  - Unused deps: clean (`@modelcontextprotocol/sdk` subpath imports in `server/server.mjs`, `pdf-lib` in `src/browser-tools.mjs` + tests, `ws` in scripts, `zod` in server/src/scripts; devDeps: `esbuild` in the build/check scripts, `pixelmatch`+`pngjs` in `src/browser-tools.mjs` and tests).
+  - Duplicate utilities: `redactUrl` exported by `extension/helpers.mjs` (full implementation with hash redaction) and `src/bridge-core.mjs` (simpler copy without hash redaction) — drift risk.
+  - TODO/FIXME/HACK/XXX in application source: 0 (vendored/generated excluded). Commented-out code blocks: clean. Env files: none.
+- Tests and CI
+  - 48 `tests/*.test.mjs` files; runner `node --test tests/*.test.mjs` inside `npm test`. CI: `.github/workflows/test.yml` (audit, npm test, check + validate:manifest, sandbox helper, live headless, headed informational under Xvfb) and `.github/workflows/release.yml` (verify, build/assets, checksums, release).
+  - CI coverage: the workflow runs the verify components explicitly but never invokes `npm run verify` (drift risk if verify changes). `validate:manifest` is currently red (see Baseline).
+
+### Baseline (frozen)
+- `npm test` -> exit 0 (247/247 pass; build, bundle, capabilities, coverage, docs, schema gates PASS).
+- `npm run check` -> exit 0 (PASS, 0 hard failures, 2 known warnings).
+- `npm run validate:manifest` -> exit 1: `AssertionError: Browser-control permissions are incomplete or unexpected` — actual permissions include `sessions` (added for `browser_sessions`), the expected array in `scripts/validate-manifest.mjs:12` lacks it. Pre-existing in the WIP snapshot; the CI step `npm run check && npm run validate:manifest` would fail.
+- `npm run test:live:headless` -> exit 0 (full live E2E green: import/export, MCP resources/prompts, sessions restore, emulation presets, PDF bookmarks, downloads pause/resume/SHA-256, etc.).
+- Evidence: `.finalizzze/checks-baseline.json`.
+
+### Secrets
+- `core/cli.js secret-scan --json --history` -> `.finalizzze/secrets.json`: 137 files scanned, 7 skipped, 0 tree findings, 0 history findings. No `file:line` to report.
+
+### Summary
+The repository is in good shape: clean structure outside two internal design/plan docs at the root and one leftover temp directory created by `capability-check`; a coherent README/CHANGELOG/LICENSE/version 0.2.11 with 106 documented tools; no dead files, no TODO/FIXME, no unused dependency, no env files, no secrets in tree or history. The only red check is `npm run validate:manifest` (missing `sessions` in the expected permissions array); `npm test`, `npm run check` and the live E2E are green. Remaining work is small and local: fix the manifest validator, remove/quarantine the two design/plan docs at the root (and the leftover temp dir), refresh two stale doc counts, align CI with `npm run verify`, and tidy two P2 items.
+
+## Plan (2026-12-20)
+
+- [ ] P0 `scripts/validate-manifest.mjs` expects permissions without `sessions` -> `npm run validate:manifest` exits 1 (CI step red) — owner: code — reversible: yes. (Pre-existing Baseline failure; repair recommended.)
+- [ ] P0 Design/plan docs at the public root: `PLAN-0.2.11.md` and `ANALYSE-CAPACITES-POSSIBILITES.md` — owner: clean (quarantine or move out of the public tree) — reversible: yes.
+- [ ] P1 Leftover `.tmp-capability-check/` at the root (ignored temp dir with `state.key`); add explicit ignore + clean it and make `scripts/capability-check.mjs` clean up (or use a temp dir outside the repo) — owner: clean + code — reversible: yes.
+- [ ] P1 Stale docs: `CONTRIBUTING.md` still says "48-check" live suite (lines 23, 49); update wording/count — owner: docs — reversible: yes.
+- [ ] P1 CI alignment: `.github/workflows/test.yml` runs verify's components but not `npm run verify`; invoke verify (or keep exact parity) so gate drift is caught — owner: git — reversible: yes.
+- [ ] P2 Duplicate `redactUrl` helpers (`extension/helpers.mjs` vs `src/bridge-core.mjs`, the latter without hash redaction) — owner: code — reversible: yes.
+- [ ] P2 CHANGELOG `[0.2.0]` remains after `[Unreleased]` at the bottom; normalize ordering — owner: docs — reversible: yes.
+- [ ] P2 `FINALIZZZE-REPORT.md` disposition (keep / move to docs / delete) at the report gate; `vendor/axe-core.min.js`, `server/standalone.cjs` and `docs/schemas/tools.schema.json` are intentional tracked assets (note only).

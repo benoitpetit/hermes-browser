@@ -1,0 +1,8 @@
+{
+  "checks": [
+    "npm test",
+    "npm run check",
+    "npm run validate:manifest",
+    "npm run test:live:headless"
+  ]
+}
