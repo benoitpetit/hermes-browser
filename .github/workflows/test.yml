@@ -62,7 +62,20 @@ jobs:
           unset CHROME_PATH
           echo "CHROME_EXTRA_ARGS=--disable-namespace-sandbox" >> "$GITHUB_ENV"
           export CHROME_EXTRA_ARGS=--disable-namespace-sandbox
-          CHROME_PATH="$(node scripts/ci-chrome.mjs)"
+          selected=""
+          for attempt in 1 2 3; do
+            if selected="$(node scripts/ci-chrome.mjs)"; then
+              break
+            fi
+            selected=""
+            echo "ci-chrome probe attempt $attempt failed; retrying in 10s" >&2
+            sleep 10
+          done
+          if [ -z "$selected" ]; then
+            echo "No usable Chrome/Chromium build after 3 attempts." >&2
+            exit 1
+          fi
+          CHROME_PATH="$selected"
           printf 'Using CHROME_PATH=%s\n' "$CHROME_PATH"
           echo "CHROME_PATH=$CHROME_PATH" >> "$GITHUB_ENV"
 
