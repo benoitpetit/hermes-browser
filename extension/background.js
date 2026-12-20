@@ -497,7 +497,16 @@ async function attachActiveTab(tab, { select = true } = {}) {
   const current = await chrome.tabs.get(tabId);
   try { normalizeBrowserUrl(current.url); } catch { throw new Error('This Chrome page cannot be controlled. Select a regular website or file tab.'); }
   const target = { tabId };
-  const attachResult = await chrome.debugger.attach(target, '1.3');
+  let attachResult;
+  try {
+    attachResult = await chrome.debugger.attach(target, '1.3');
+  } catch (error) {
+    if (!/already attached/i.test(String(error?.message ?? error))) throw error;
+    // A discarded/restored tab can keep a stale debugger session from this or
+    // another extension; release it once and retry the attach.
+    await chrome.debugger.detach(target).catch(() => {});
+    attachResult = await chrome.debugger.attach(target, '1.3');
+  }
   const targetId = attachResult ? String(attachResult) : await resolvePageTargetId(tabId);
   if (targetId) attachedTargets.set(tabId, targetId);
   try {
@@ -1418,8 +1427,13 @@ async function handleRequest(message) {
         const tab = existingTabs.find((entry) => entry.id === id);
         return { id, url: tab?.url ?? '' };
       });
+      for (const tabId of tabIds) {
+        if (attachedTabs.has(tabId)) {
+          await chrome.debugger.detach({ tabId }).catch(() => {});
+          removeAttachedTab(tabId);
+        }
+      }
       for (const tabId of tabIds) await chrome.tabs.discard(tabId);
-      for (const tabId of tabIds) if (attachedTabs.has(tabId)) removeAttachedTab(tabId);
       // Chrome may replace a discarded tab with a new placeholder tab id; map by URL.
       const after = await chrome.tabs.query({});
       const replaced = [];
