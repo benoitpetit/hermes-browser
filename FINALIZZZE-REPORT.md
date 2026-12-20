@@ -135,12 +135,12 @@ The repository is in good shape: clean structure outside two internal design/pla
 
 ## Plan (2026-12-20)
 
-- [ ] P0 `scripts/validate-manifest.mjs` expects permissions without `sessions` -> `npm run validate:manifest` exits 1 (CI step red) — owner: code — reversible: yes. (Pre-existing Baseline failure; repair recommended.)
+- [x] P0 `scripts/validate-manifest.mjs` expects permissions without `sessions` -> `npm run validate:manifest` exits 1 (CI step red) — owner: code — reversible: yes. DONE in `2755d90` (pre-existing failure repaired after user approval).
 - [x] P0 Design/plan docs at the public root: `PLAN-0.2.11.md` and `ANALYSE-CAPACITES-POSSIBILITES.md` — owner: clean (quarantine or move out of the public tree) — reversible: yes. DONE: quarantined in `.finalizzze/quarantine/2026-12-20T03-23-20-4b23/`.
-- [ ] P1 Leftover `.tmp-capability-check/` at the root (ignored temp dir with `state.key`); add explicit ignore + clean it and make `scripts/capability-check.mjs` clean up (or use a temp dir outside the repo) — owner: clean + code — reversible: yes.
+- [x] P1 Leftover `.tmp-capability-check/` at the root (ignored temp dir with `state.key`); add explicit ignore + clean it and make `scripts/capability-check.mjs` clean up (or use a temp dir outside the repo) — owner: clean + code — reversible: yes. DONE in `7be61a7` (script uses `os.tmpdir()` + exit cleanup; stale dir quarantined in the same run).
 - [ ] P1 Stale docs: `CONTRIBUTING.md` still says "48-check" live suite (lines 23, 49); update wording/count — owner: docs — reversible: yes.
 - [ ] P1 CI alignment: `.github/workflows/test.yml` runs verify's components but not `npm run verify`; invoke verify (or keep exact parity) so gate drift is caught — owner: git — reversible: yes.
-- [ ] P2 Duplicate `redactUrl` helpers (`extension/helpers.mjs` vs `src/bridge-core.mjs`, the latter without hash redaction) — owner: code — reversible: yes.
+- [ ] P2 Duplicate `redactUrl` helpers (`extension/helpers.mjs` vs `src/bridge-core.mjs`, the latter without hash redaction) — owner: code — **To decide** (behaviour differs, not merged per protocol; see Code phase).
 - [ ] P2 CHANGELOG `[0.2.0]` remains after `[Unreleased]` at the bottom; normalize ordering — owner: docs — reversible: yes.
 - [ ] P2 `FINALIZZZE-REPORT.md` disposition (keep / move to docs / delete) at the report gate; `vendor/axe-core.min.js`, `server/standalone.cjs` and `docs/schemas/tools.schema.json` are intentional tracked assets (note only).
 
@@ -154,3 +154,19 @@ Batch 1 (quarantine): moved the two internal design/plan docs out of the public 
 - Checks after the batch: `npm test` 0, `npm run check` 0, `npm run validate:manifest` 1 (pre-existing Baseline failure), live 0 -> core compare `no-regression`.
 - `.tmp-capability-check/` is gitignored; left to the Code phase (script cleanup) and Git phase (explicit ignore rule), per the clean-phase rule not to touch ignored trees.
 - Structure, naming, parasites, empty dirs (other than the temp dir), huge files, binaries: no other cleanup needed.
+
+## Phase 3 - Code (2026-12-20)
+
+- Dead code: clean (no unreferenced source file; heuristic across `src/`, `extension/`, `scripts/`, `server/server.mjs`).
+- Unused dependencies: clean (all runtime and dev dependencies have import/CLI sites; `@modelcontextprotocol/sdk` via subpath imports in `server/server.mjs`; `esbuild` via the build/check scripts; `pdf-lib` in `src/browser-tools.mjs` + tests; `pixelmatch`/`pngjs` in visual diff + tests).
+- Duplicated utilities: `redactUrl` is exported by both `extension/helpers.mjs` (redacts secret params inside hash fragments, coerces non-strings with `String(value ?? '')`) and `src/bridge-core.mjs` (no hash redaction, returns `''` for non-strings). Behaviour is not identical, so the pair was left in place and listed under Remaining -> To decide (no silent behaviour change).
+- Comment noise: clean (no TODO/FIXME/HACK/XXX in application source, no commented-out code blocks, no plan/design references in code, no debug `console.log` left in `extension/background.js`).
+- Naming/consistency: clean.
+- Bug fixes (each isolated with a commit):
+
+| Commit | What was wrong | Test proving it |
+|---|---|---|
+| `2755d90` | `scripts/validate-manifest.mjs` expected the pre-0.2.11 permissions array without `sessions` (added for `browser_sessions`), so `npm run validate:manifest` exited 1 and the CI step would fail | `npm run validate:manifest` now exits 0 ("Manifest valid ..."); `npm test` 247/247 |
+| `7be61a7` | `scripts/capability-check.mjs` used `.tmp-capability-check` inside the repo as automation state home and never cleaned it, leaving an ignored temp dir with `state.key` after every run | new assertion in `tests/capability-check.test.mjs` (`existsSync(root/.tmp-capability-check) === false`); the old script fails it, the fixed script uses `os.tmpdir()` and removes it on exit. Stale dir moved to `.finalizzze/quarantine/2026-12-20T03-23-20-4b23/.tmp-capability-check` (phase code). |
+
+- Checks after the two fixes: `npm test` 0 (247/247), `npm run check` 0, `npm run validate:manifest` 0, live 0; core compare: `status: fixed` (`fixed: npm run validate:manifest`), no new failure.
