@@ -1,11 +1,17 @@
 #!/usr/bin/env node
 import { readFile } from 'node:fs/promises';
+import { rmSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createBrowserTools } from '../src/browser-tools.mjs';
 import { expectedTools, osGuiExceptionTools, coverageSummary } from './expected-tools.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const capabilityHome = path.join(os.tmpdir(), `hermes-browser-capability-check-${process.pid}`);
+process.on('exit', () => {
+  try { rmSync(capabilityHome, { recursive: true, force: true }); } catch {}
+});
 const hardFailures = [];
 const warnings = [];
 const checks = [];
@@ -28,7 +34,7 @@ const broker = {
 };
 const tools = createBrowserTools(broker, {
   env: process.env,
-  homeDirectory: path.join(root, '.tmp-capability-check'),
+  homeDirectory: capabilityHome,
   extensionDir: path.join(root, 'extension'),
   port: 8766,
   tokenConfigured: false,

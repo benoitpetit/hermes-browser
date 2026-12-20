@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expectedTools, coverageSummary } from '../scripts/expected-tools.mjs';
@@ -31,4 +32,5 @@ test('capability check exposes a positive coverage gate and documented OS GUI ex
   assert.ok(checks.includes('token rotation uses a token file in live E2E'));
   assert.ok(checks.includes('live E2E avoids OS GUI side effects'));
   assert.deepEqual(result.hardFailures, []);
+  assert.equal(existsSync(path.join(root, '.tmp-capability-check')), false, 'capability check must not leave temporary state in the repository');
 });
