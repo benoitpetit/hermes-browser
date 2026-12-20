@@ -1,5 +1,7 @@
 # Contributing
 
+By participating in this project, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report security issues privately as described in [SECURITY.md](SECURITY.md).
+
 Hermes Browser is a local Chrome extension and MCP server. Keep browser-control changes bounded and redacted by default, and keep end-user documentation focused on the user's goal.
 
 ## Requirements
