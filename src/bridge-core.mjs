@@ -1,3 +1,5 @@
+export { redactUrl } from '../extension/helpers.mjs';
+
 const SECRET_NAME = /(?:pass(?:word)?|token|secret|api[-_]?key|authorization|cookie|session|auth|credential|otp|code)/i;
 const SENSITIVE_HEADERS = /^(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token)$/i;
 
@@ -15,21 +17,6 @@ export function assertAttachedTab(tabId, attachedTabs) {
     throw new Error(`Tab ${tabId} is not attached by the user.`);
   }
   return tabId;
-}
-
-export function redactUrl(value) {
-  if (typeof value !== 'string') return '';
-  try {
-    const url = new URL(value);
-    for (const [key] of url.searchParams) {
-      if (SECRET_NAME.test(key)) url.searchParams.set(key, '[REDACTED]');
-    }
-    if (url.username) url.username = '[REDACTED]';
-    if (url.password) url.password = '[REDACTED]';
-    return url.toString();
-  } catch {
-    return value;
-  }
 }
 
 export function redactHeaders(headers) {

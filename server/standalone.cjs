@@ -64782,24 +64782,92 @@ var wrapper_default = import_websocket.default;
 var import_node_crypto = require("node:crypto");
 var import_node_events = require("node:events");
 
-// src/bridge-core.mjs
-var SECRET_NAME = /(?:pass(?:word)?|token|secret|api[-_]?key|authorization|cookie|session|auth|credential|otp|code)/i;
-function isExtensionOrigin(origin, extensionId2) {
-  return typeof origin === "string" && /^[a-p]{32}$/.test(extensionId2) && origin === `chrome-extension://${extensionId2}`;
+// extension/helpers.mjs
+var SECRET_PARAMETER = /(?:pass(?:word)?|token|secret|api[-_]?key|authorization|cookie|session|auth|credential|otp|code)/i;
+var SENSITIVE_BODY_KEY = /(?:password|passphrase|secret|token|authorization|cookie|session|api[-_]?key|credential|otp|one[-_]?time[-_]?code|client[-_]?secret|credit[-_ ]?card|cc[-_ ]?number|card[-_ ]?number|cvv|cvc|security[-_ ]?code|(?:^|[^a-z])pin(?:[-_]?code|[-_]?number)?(?:$|[^a-z])|(?:^|[^a-z])auth(?:$|[^a-z]))/i;
+function normalizeBrowserUrl(value) {
+  const input2 = String(value ?? "").trim();
+  if (input2.toLowerCase() === "about:blank") return "about:blank";
+  const candidate = /^[a-z][a-z\d+.-]*:/i.test(input2) ? input2 : `https://${input2}`;
+  let url2;
+  try {
+    url2 = new URL(candidate);
+  } catch {
+    throw new TypeError("Invalid browser URL.");
+  }
+  if (!["http:", "https:", "file:"].includes(url2.protocol)) {
+    throw new TypeError("Only http, https, file, or about:blank URLs are allowed.");
+  }
+  if (url2.username || url2.password) throw new TypeError("Browser URLs containing credentials are not allowed.");
+  if (url2.protocol !== "file:" && !url2.hostname) throw new TypeError("Invalid browser URL.");
+  return url2.toString();
+}
+function isSecretParameter(key) {
+  let decoded = key;
+  try {
+    decoded = decodeURIComponent(key.replaceAll("+", " "));
+  } catch {
+  }
+  return SECRET_PARAMETER.test(decoded);
+}
+function redactParameterList(value) {
+  return value.split("&").map((part) => {
+    const separator = part.indexOf("=");
+    if (separator < 0 || !isSecretParameter(part.slice(0, separator))) return part;
+    return `${part.slice(0, separator)}=${encodeURIComponent("[REDACTED]")}`;
+  }).join("&");
 }
 function redactUrl(value) {
-  if (typeof value !== "string") return "";
+  const input2 = String(value ?? "");
   try {
-    const url2 = new URL(value);
+    const url2 = new URL(input2);
     for (const [key] of url2.searchParams) {
-      if (SECRET_NAME.test(key)) url2.searchParams.set(key, "[REDACTED]");
+      if (isSecretParameter(key)) url2.searchParams.set(key, "[REDACTED]");
     }
     if (url2.username) url2.username = "[REDACTED]";
     if (url2.password) url2.password = "[REDACTED]";
+    const hash2 = url2.hash.slice(1);
+    if (hash2) {
+      const queryIndex = hash2.indexOf("?");
+      if (queryIndex >= 0) {
+        url2.hash = `${hash2.slice(0, queryIndex + 1)}${redactParameterList(hash2.slice(queryIndex + 1))}`;
+      } else if (hash2.includes("=")) {
+        url2.hash = redactParameterList(hash2);
+      }
+    }
     return url2.toString();
   } catch {
-    return value;
+    return input2;
   }
+}
+function redactInlineSecrets(value) {
+  return String(value).replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, "Bearer [REDACTED]").replace(/\b((?:credit[-_ ]?card(?:[-_ ]?number)?|cc[-_ ]?number|card[-_ ]?number)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|\d+(?:[ \t-]+\d+)+|[^\s&;,}]+)/gi, "$1[REDACTED]").replace(/\b((?:access[-_]?token|refresh[-_]?token|id[-_]?token|api[-_]?key|client[-_]?secret|password|passphrase|secret|authorization|auth|cookie|set[-_]?cookie|session(?:[-_]?id)?|credential|otp|one[-_]?time[-_]?code|cvv|cvc|security[-_ ]?code|pin)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s&;,}]+)/gi, "$1[REDACTED]");
+}
+function redactBodyText(body, mimeType = "", maxChars = 2e4) {
+  const limit = Math.min(2e4, Math.max(100, Number.isInteger(maxChars) ? maxChars : 2e4));
+  let value = String(body ?? "");
+  if (/json/i.test(String(mimeType))) {
+    if (value.length > limit * 10) return "[JSON body omitted because it exceeds the safe redaction limit.]";
+    try {
+      const redact = (item) => {
+        if (typeof item === "string") return redactInlineSecrets(item);
+        if (Array.isArray(item)) return item.map(redact);
+        if (!item || typeof item !== "object") return item;
+        return Object.fromEntries(Object.entries(item).map(([key, child]) => [key, SENSITIVE_BODY_KEY.test(key) ? "[REDACTED]" : redact(child)]));
+      };
+      value = JSON.stringify(redact(JSON.parse(value)));
+    } catch {
+      return "[JSON body omitted because it could not be safely redacted.]";
+    }
+  } else {
+    value = redactInlineSecrets(value);
+  }
+  return value.slice(0, limit);
+}
+
+// src/bridge-core.mjs
+function isExtensionOrigin(origin, extensionId2) {
+  return typeof origin === "string" && /^[a-p]{32}$/.test(extensionId2) && origin === `chrome-extension://${extensionId2}`;
 }
 
 // src/bridge-broker.mjs
@@ -65565,89 +65633,6 @@ async function callBrowserCdp(method, params = {}, { timeoutMs = 1e4 } = {}) {
   }
 }
 
-// extension/helpers.mjs
-var SECRET_PARAMETER = /(?:pass(?:word)?|token|secret|api[-_]?key|authorization|cookie|session|auth|credential|otp|code)/i;
-var SENSITIVE_BODY_KEY = /(?:password|passphrase|secret|token|authorization|cookie|session|api[-_]?key|credential|otp|one[-_]?time[-_]?code|client[-_]?secret|credit[-_ ]?card|cc[-_ ]?number|card[-_ ]?number|cvv|cvc|security[-_ ]?code|(?:^|[^a-z])pin(?:[-_]?code|[-_]?number)?(?:$|[^a-z])|(?:^|[^a-z])auth(?:$|[^a-z]))/i;
-function normalizeBrowserUrl(value) {
-  const input2 = String(value ?? "").trim();
-  if (input2.toLowerCase() === "about:blank") return "about:blank";
-  const candidate = /^[a-z][a-z\d+.-]*:/i.test(input2) ? input2 : `https://${input2}`;
-  let url2;
-  try {
-    url2 = new URL(candidate);
-  } catch {
-    throw new TypeError("Invalid browser URL.");
-  }
-  if (!["http:", "https:", "file:"].includes(url2.protocol)) {
-    throw new TypeError("Only http, https, file, or about:blank URLs are allowed.");
-  }
-  if (url2.username || url2.password) throw new TypeError("Browser URLs containing credentials are not allowed.");
-  if (url2.protocol !== "file:" && !url2.hostname) throw new TypeError("Invalid browser URL.");
-  return url2.toString();
-}
-function isSecretParameter(key) {
-  let decoded = key;
-  try {
-    decoded = decodeURIComponent(key.replaceAll("+", " "));
-  } catch {
-  }
-  return SECRET_PARAMETER.test(decoded);
-}
-function redactParameterList(value) {
-  return value.split("&").map((part) => {
-    const separator = part.indexOf("=");
-    if (separator < 0 || !isSecretParameter(part.slice(0, separator))) return part;
-    return `${part.slice(0, separator)}=${encodeURIComponent("[REDACTED]")}`;
-  }).join("&");
-}
-function redactUrl2(value) {
-  const input2 = String(value ?? "");
-  try {
-    const url2 = new URL(input2);
-    for (const [key] of url2.searchParams) {
-      if (isSecretParameter(key)) url2.searchParams.set(key, "[REDACTED]");
-    }
-    if (url2.username) url2.username = "[REDACTED]";
-    if (url2.password) url2.password = "[REDACTED]";
-    const hash2 = url2.hash.slice(1);
-    if (hash2) {
-      const queryIndex = hash2.indexOf("?");
-      if (queryIndex >= 0) {
-        url2.hash = `${hash2.slice(0, queryIndex + 1)}${redactParameterList(hash2.slice(queryIndex + 1))}`;
-      } else if (hash2.includes("=")) {
-        url2.hash = redactParameterList(hash2);
-      }
-    }
-    return url2.toString();
-  } catch {
-    return input2;
-  }
-}
-function redactInlineSecrets(value) {
-  return String(value).replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, "Bearer [REDACTED]").replace(/\b((?:credit[-_ ]?card(?:[-_ ]?number)?|cc[-_ ]?number|card[-_ ]?number)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|\d+(?:[ \t-]+\d+)+|[^\s&;,}]+)/gi, "$1[REDACTED]").replace(/\b((?:access[-_]?token|refresh[-_]?token|id[-_]?token|api[-_]?key|client[-_]?secret|password|passphrase|secret|authorization|auth|cookie|set[-_]?cookie|session(?:[-_]?id)?|credential|otp|one[-_]?time[-_]?code|cvv|cvc|security[-_ ]?code|pin)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s&;,}]+)/gi, "$1[REDACTED]");
-}
-function redactBodyText(body, mimeType = "", maxChars = 2e4) {
-  const limit = Math.min(2e4, Math.max(100, Number.isInteger(maxChars) ? maxChars : 2e4));
-  let value = String(body ?? "");
-  if (/json/i.test(String(mimeType))) {
-    if (value.length > limit * 10) return "[JSON body omitted because it exceeds the safe redaction limit.]";
-    try {
-      const redact = (item) => {
-        if (typeof item === "string") return redactInlineSecrets(item);
-        if (Array.isArray(item)) return item.map(redact);
-        if (!item || typeof item !== "object") return item;
-        return Object.fromEntries(Object.entries(item).map(([key, child]) => [key, SENSITIVE_BODY_KEY.test(key) ? "[REDACTED]" : redact(child)]));
-      };
-      value = JSON.stringify(redact(JSON.parse(value)));
-    } catch {
-      return "[JSON body omitted because it could not be safely redacted.]";
-    }
-  } else {
-    value = redactInlineSecrets(value);
-  }
-  return value.slice(0, limit);
-}
-
 // src/setup-status.mjs
 var import_node_fs2 = require("node:fs");
 var import_node_os2 = require("node:os");
@@ -65817,7 +65802,7 @@ function buildHar(rows2) {
       time: timings.send + timings.wait + timings.receive,
       request: {
         method: String(row.method ?? "GET"),
-        url: redactUrl2(row.url),
+        url: redactUrl(row.url),
         httpVersion: "HTTP/1.1",
         headers: headers(row.requestHeaders),
         queryString: [],
@@ -65861,9 +65846,9 @@ function redactText(value, mimeType, maxChars) {
 }
 function resolveSourceMap(value, base2) {
   try {
-    return redactUrl2(new URL(value, base2).href);
+    return redactUrl(new URL(value, base2).href);
   } catch {
-    return redactUrl2(value);
+    return redactUrl(value);
   }
 }
 var MAX_EVALUATE_CHARS = 6e4;
@@ -66072,13 +66057,13 @@ async function captureCase({ broker, tabId: tabId2, outputDir, options = {} }) {
         for (let index = 0; index < totalScripts; index += 1) {
           const script = await evaluateScriptMetadata(broker, targetTabId, index);
           if (!script) continue;
-          const network = script.src ? networkRows.find((row) => row.url === script.src || redactUrl2(row.url) === redactUrl2(script.src)) : null;
+          const network = script.src ? networkRows.find((row) => row.url === script.src || redactUrl(row.url) === redactUrl(script.src)) : null;
           const body = script.src && includeBodies ? network?.response_body : null;
           const text = script.src ? "" : await evaluateScriptText(broker, targetTabId, index, script.textLength);
           const sourceText = typeof body === "string" ? body : text;
           const entry = {
             index: script.index,
-            src: redactUrl2(script.src),
+            src: redactUrl(script.src),
             type: script.type,
             async: script.async,
             defer: script.defer,
@@ -66919,7 +66904,7 @@ function summarizeCpuProfile(profile) {
     const key = `${String(frame.functionName || "(anonymous)")}\0${String(frame.url || "")}\0${String(frame.lineNumber ?? "")}`;
     const entry = totals.get(key) ?? {
       function: String(frame.functionName || "(anonymous)").slice(0, 200),
-      url: redactUrl2(String(frame.url || "")).slice(0, 500),
+      url: redactUrl(String(frame.url || "")).slice(0, 500),
       line: Number(frame.lineNumber ?? 0),
       hits: 0
     };
@@ -67670,7 +67655,7 @@ var import_node_fs3 = require("node:fs");
 var import_node_os4 = __toESM(require("node:os"), 1);
 var import_node_path7 = __toESM(require("node:path"), 1);
 var import_promises5 = require("node:fs/promises");
-var SECRET_NAME2 = /(?:pass(?:word)?|token|secret|api[-_]?key|authorization|cookie|session|auth|credential|otp|code|password|text|value|data|content|html|body|email|phone)/i;
+var SECRET_NAME = /(?:pass(?:word)?|token|secret|api[-_]?key|authorization|cookie|session|auth|credential|otp|code|password|text|value|data|content|html|body|email|phone)/i;
 var SECRET_TEXT = /(?:bearer\s+[A-Za-z0-9._~+/-]{8,}|ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g;
 var ROTATED = /^audit-(\d+)\.jsonl$/;
 var DEFAULT_MAX_BYTES = 1024 * 1024;
@@ -67689,7 +67674,7 @@ function redactValue(value, depth = 0) {
   if (typeof value === "object") {
     const output2 = {};
     for (const [key, child] of Object.entries(value).slice(0, 50)) {
-      output2[key] = SECRET_NAME2.test(key) ? "[REDACTED]" : redactValue(child, depth + 1);
+      output2[key] = SECRET_NAME.test(key) ? "[REDACTED]" : redactValue(child, depth + 1);
     }
     return output2;
   }
@@ -69139,7 +69124,7 @@ function createBrowserTools(broker, options = {}) {
             planned: steps.map((step, index) => {
               const entry = { index, action: step.action, planned: true };
               if (step.ref) entry.ref = step.ref;
-              if (step.url) entry.url = redactUrl2(step.url);
+              if (step.url) entry.url = redactUrl(step.url);
               return entry;
             }),
             results: steps.map((step, index) => ({ index, action: step.action, ok: true, dry_run: true, planned: true })),
@@ -69788,7 +69773,7 @@ function createBrowserTools(broker, options = {}) {
       const roots = configuredOutputRoots({ env: settings.env });
       const resolved = await resolveOutputPath(output2, { roots, allowDirectory: false, overwrite: true, label: "bookmarks export file" });
       const response = await broker.request("browser.bookmarks_list", { ...query ? { query } : {}, redact });
-      const rows2 = (Array.isArray(response?.bookmarks) ? response.bookmarks : []).filter((item) => item && item.type !== "folder" && typeof item.url === "string" && item.url).map((item) => ({ title: String(item.title ?? "").slice(0, 300), url: redact ? redactUrl2(item.url) : item.url, ...item.parent_id ? { parent_id: String(item.parent_id).slice(0, 255) } : {} }));
+      const rows2 = (Array.isArray(response?.bookmarks) ? response.bookmarks : []).filter((item) => item && item.type !== "folder" && typeof item.url === "string" && item.url).map((item) => ({ title: String(item.title ?? "").slice(0, 300), url: redact ? redactUrl(item.url) : item.url, ...item.parent_id ? { parent_id: String(item.parent_id).slice(0, 255) } : {} }));
       const payload = { kind: "hermes-browser-bookmarks/1", exported_at: (/* @__PURE__ */ new Date()).toISOString(), redacted: redact, bookmarks: rows2 };
       const bytes = Buffer.from(`${JSON.stringify(payload, null, 2)}
 `);
@@ -69824,7 +69809,7 @@ function createBrowserTools(broker, options = {}) {
         valid.push({ title, url: url2 });
       }
       if (dry_run) {
-        return { dry_run: true, total: raw.length, planned: valid.map((entry) => ({ title: entry.title, url: redactUrl2(entry.url) })), skipped };
+        return { dry_run: true, total: raw.length, planned: valid.map((entry) => ({ title: entry.title, url: redactUrl(entry.url) })), skipped };
       }
       const failed = [];
       let imported = 0;
@@ -69855,7 +69840,7 @@ function createBrowserTools(broker, options = {}) {
       const response = await broker.request("browser.history_list", { ...query ? { query } : {}, maxResults: max_results, redact });
       const rows2 = (Array.isArray(response?.history) ? response.history : []).map((item) => ({
         title: String(item.title ?? "").slice(0, 300),
-        url: redact ? redactUrl2(String(item.url ?? "")) : String(item.url ?? ""),
+        url: redact ? redactUrl(String(item.url ?? "")) : String(item.url ?? ""),
         visit_count: Number(item.visit_count ?? 0),
         last_visit_time: Number(item.last_visit_time ?? 0)
       }));
@@ -69894,7 +69879,7 @@ function createBrowserTools(broker, options = {}) {
         valid.push({ title, url: url2 });
       }
       if (dry_run) {
-        return { dry_run: true, total: raw.length, planned: valid.map((entry) => ({ title: entry.title, url: redactUrl2(entry.url) })), skipped };
+        return { dry_run: true, total: raw.length, planned: valid.map((entry) => ({ title: entry.title, url: redactUrl(entry.url) })), skipped };
       }
       const failed = [];
       let imported = 0;
@@ -70427,7 +70412,7 @@ function createBrowserTools(broker, options = {}) {
     for (const key of ["tab_id", "window_id", "job_id", "recording_id", "watcher_id", "origin", "domain", "store", "key", "all", "tab_ids", "bookmark_id", "download_id", "id", "recursive", "sw_action", "service_worker_id", "target_id", "scope_url", "evict", "cache_name"]) {
       if (args[key] !== void 0) target[key] = args[key];
     }
-    if (args.url) target.url = redactUrl2(String(args.url));
+    if (args.url) target.url = redactUrl(String(args.url));
     if (args.storage !== void 0) target.storage = args.storage;
     if (args.startTime !== void 0 || args.endTime !== void 0) {
       target.time_range = { startTime: args.startTime, endTime: args.endTime };

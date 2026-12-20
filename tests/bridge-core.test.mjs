@@ -30,6 +30,8 @@ test('captured URLs redact common secret query parameters but retain ordinary pa
     'https://example.com/search?q=hello&access_token=%5BREDACTED%5D&lang=fr#section',
   );
   assert.equal(redactUrl('not a url'), 'not a url');
+  assert.equal(redactUrl('https://example.com/cb#access_token=secret&state=1'), 'https://example.com/cb#access_token=%5BREDACTED%5D&state=1');
+  assert.equal(redactUrl(undefined), '');
 });
 
 test('captured headers redact credentials and cookies case-insensitively', () => {
