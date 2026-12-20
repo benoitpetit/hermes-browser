@@ -136,10 +136,21 @@ The repository is in good shape: clean structure outside two internal design/pla
 ## Plan (2026-12-20)
 
 - [ ] P0 `scripts/validate-manifest.mjs` expects permissions without `sessions` -> `npm run validate:manifest` exits 1 (CI step red) — owner: code — reversible: yes. (Pre-existing Baseline failure; repair recommended.)
-- [ ] P0 Design/plan docs at the public root: `PLAN-0.2.11.md` and `ANALYSE-CAPACITES-POSSIBILITES.md` — owner: clean (quarantine or move out of the public tree) — reversible: yes.
+- [x] P0 Design/plan docs at the public root: `PLAN-0.2.11.md` and `ANALYSE-CAPACITES-POSSIBILITES.md` — owner: clean (quarantine or move out of the public tree) — reversible: yes. DONE: quarantined in `.finalizzze/quarantine/2026-12-20T03-23-20-4b23/`.
 - [ ] P1 Leftover `.tmp-capability-check/` at the root (ignored temp dir with `state.key`); add explicit ignore + clean it and make `scripts/capability-check.mjs` clean up (or use a temp dir outside the repo) — owner: clean + code — reversible: yes.
 - [ ] P1 Stale docs: `CONTRIBUTING.md` still says "48-check" live suite (lines 23, 49); update wording/count — owner: docs — reversible: yes.
 - [ ] P1 CI alignment: `.github/workflows/test.yml` runs verify's components but not `npm run verify`; invoke verify (or keep exact parity) so gate drift is caught — owner: git — reversible: yes.
 - [ ] P2 Duplicate `redactUrl` helpers (`extension/helpers.mjs` vs `src/bridge-core.mjs`, the latter without hash redaction) — owner: code — reversible: yes.
 - [ ] P2 CHANGELOG `[0.2.0]` remains after `[Unreleased]` at the bottom; normalize ordering — owner: docs — reversible: yes.
 - [ ] P2 `FINALIZZZE-REPORT.md` disposition (keep / move to docs / delete) at the report gate; `vendor/axe-core.min.js`, `server/standalone.cjs` and `docs/schemas/tools.schema.json` are intentional tracked assets (note only).
+
+## Phase 2 - Clean (2026-12-20)
+
+Batch 1 (quarantine): moved the two internal design/plan docs out of the public tree with the core quarantine tool:
+- `PLAN-0.2.11.md` -> `.finalizzze/quarantine/2026-12-20T03-23-20-4b23/PLAN-0.2.11.md` (internal design/plan doc at the public root).
+- `ANALYSE-CAPACITES-POSSIBILITES.md` -> `.finalizzze/quarantine/2026-12-20T03-23-20-4b23/ANALYSE-CAPACITES-POSSIBILITES.md` (internal analysis/design notes at the public root).
+- Added `.finalizzze/` to `.gitignore` in the same commit (quarantine manifests and evidence stay local; tracked evidence files will be untracked in the Git phase).
+- Commit: `clean: quarantine internal design and plan docs at root`.
+- Checks after the batch: `npm test` 0, `npm run check` 0, `npm run validate:manifest` 1 (pre-existing Baseline failure), live 0 -> core compare `no-regression`.
+- `.tmp-capability-check/` is gitignored; left to the Code phase (script cleanup) and Git phase (explicit ignore rule), per the clean-phase rule not to touch ignored trees.
+- Structure, naming, parasites, empty dirs (other than the temp dir), huge files, binaries: no other cleanup needed.
