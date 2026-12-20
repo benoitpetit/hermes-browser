@@ -78,7 +78,7 @@ READY - read-only report mode. No code changes, no commit. The repository is cle
 
 Run: 2026-12-20 - branch `finalizzze/2026-12-20` - mode: full - profile: standard - stack: JS/TS (package.json, Node 20+, Chrome MV3)
 
-Verdict: PENDING (audit in progress).
+Verdict: READY - checks green (including repaired `validate:manifest`), secrets tree/history clean, A-Z re-audit clean, quarantine verified (core verdict: READY). Gates timed out; non-interactive defaults applied (quarantine kept, report kept, README kept, MIT kept, no CoC).
 
 ## Initial state (2026-12-20)
 
@@ -211,3 +211,98 @@ Docs gate (timed out, no answer; safest non-interactive defaults applied and rec
 - [x] README claims verified against source, LICENSE present (MIT), no design/plan/spec doc at the root (internal docs quarantined; report disposition decided at the report gate)
 - [x] branch name and commit messages readable
 - [x] remote configured; the push stays the user's decision (never executed)
+
+## Final report (2026-12-20)
+
+Run: 2026-12-20 - branch `finalizzze/2026-12-20` - mode: full - profile: standard - stack: JS/TS (Node 20+ ESM, Chrome MV3 extension, MCP server)
+
+Verdict: READY (core verdict `READY`; checks green, Baseline repaired with user approval, secrets tree and history clean, A-Z re-audit clean, quarantine verified; gate timeouts resolved with the safest non-interactive defaults and the pending choices listed under "To decide").
+
+### Initial state
+- Git: `main` at `960541e` (`release: v0.2.10`), dirty tree with the uncommitted 0.2.11 work (32 modified tracked files + 42 untracked). Working branch `finalizzze/2026-12-20` created; WIP committed as `2c8d363` (73 files, `FINALIZZZE-REPORT.md` excluded).
+- Structure: `src/`, `extension/`, `server/`, `scripts/`, `tests/` (48 test files), `docs/`, `skills/`, `vendor/`, `.github/`; root had 13 loose files including design/plan docs; 106 MCP tools; version 0.2.11; LICENSE MIT; README/CHANGELOG/CONTRIBUTING/SECURITY present.
+- Baseline: `npm test` -> 0 (247/247), `npm run check` -> 0, `npm run validate:manifest` -> 1 (expected permissions array lacked `sessions`), `npm run test:live:headless` -> 0. Secrets: 137 files scanned, 0 findings; history 0 findings.
+- Previous run (2026-12-19, read-only): Remaining list empty; its report is kept above.
+
+### Plan (validated at the audit gate: whole plan, repair the pre-existing failure)
+- [x] P0 `scripts/validate-manifest.mjs` missing `sessions` permission -> `validate:manifest` exit 1 (code) - `2755d90`.
+- [x] P0 Design/plan docs at the public root: `PLAN-0.2.11.md`, `ANALYSE-CAPACITES-POSSIBILITES.md` (clean) - `677fb40`, quarantined.
+- [x] P1 Leftover `.tmp-capability-check/` + cleanup in `scripts/capability-check.mjs` (clean + code) - `7be61a7`, stale dir quarantined.
+- [x] P1 Stale docs: "48-check" in `CONTRIBUTING.md`; script map and env notes refreshed (docs) - `71741d4`.
+- [x] P1 CI alignment: workflow now runs `npm run verify` + `npm run validate:manifest` (git) - `9688b54`.
+- [ ] P2 Duplicate `redactUrl` helpers (`extension/helpers.mjs` vs `src/bridge-core.mjs`) - To decide (behaviour differs; not merged).
+- [x] P2 CHANGELOG `[0.2.0]` ordering (docs) - `04f6caa`.
+- [ ] P2 `FINALIZZZE-REPORT.md` disposition - gate timed out, kept (non-interactive default); can be moved/deleted later.
+
+### Skipped
+- None of the phases were skipped.
+- Checks skipped inside the audit: vendored/generated trees not walked (`.git`, `node_modules`, `dist`, `vendor`, `server/standalone.cjs`); external secret scanners `gitleaks`/`trufflehog` not installed (core `secret-scan --history` used).
+- Gates that timed out (no answer) resolved with the documented safest defaults: Docs gate (README kept, MIT kept, no CODE_OF_CONDUCT), Git untracking gate (nothing untracked), Quarantine gate (kept), Report gate (kept). Pending user choices are in "To decide".
+
+### Done per phase
+- Audit: full A-Z inventory, Baseline frozen in `.finalizzze/checks-baseline.json`, secrets in `.finalizzze/secrets.json`, plan with 2 P0 / 3 P1 / 3 P2.
+- Clean: quarantined the 2 internal design/plan docs into `.finalizzze/quarantine/2026-12-20T03-23-20-4b23/`; `.finalizzze/` added to `.gitignore`.
+- Code: fixed `validate-manifest.mjs` (sessions permission); moved capability-check state to `os.tmpdir()` with exit cleanup; added regression assertion in `tests/capability-check.test.mjs`; deleted/archived the leftover temp dir; dead code, unused deps, comment noise, naming: clean.
+- Docs: README verified against source (no rewrite); documented `HERMES_BROWSER_SESSION_ID`, refreshed CONTRIBUTING script map and dev-env note; removed the stale "48-check" claim; CHANGELOG ordered 0.2.0..0.2.11 then Unreleased; license MIT kept.
+- Git: `.gitignore` rebuilt with sections, `.gitattributes` added, CI runs `npm run verify` + `validate:manifest`, secrets re-scanned (tree + history 0), untracking of 3 `.finalizzze/` evidence files left pending confirmation.
+- Report: final A-Z re-audit clean, machine report in `.finalizzze/report.json`, this section.
+
+### Functional fixes
+
+| Commit | What was wrong | Test proving it |
+|---|---|---|
+| `2755d90` | Manifest validator expected permissions without `sessions` (added for `browser_sessions`) -> `npm run validate:manifest` failed | `npm run validate:manifest` exits 0; `npm test` 247/247 |
+| `7be61a7` | `scripts/capability-check.mjs` left `.tmp-capability-check/` with `state.key` in the repo root after every run | new assertion in `tests/capability-check.test.mjs` (`existsSync(root/.tmp-capability-check) === false`); passes only with the fix |
+
+### Quarantine
+
+| Path | Reason | Phase | Disposition |
+|---|---|---|---|
+| `PLAN-0.2.11.md` | internal design/plan doc at the public root | clean | kept |
+| `ANALYSE-CAPACITES-POSSIBILITES.md` | internal analysis/design notes at the public root | clean | kept |
+| `.tmp-capability-check/` | leftover temporary state directory created by capability-check | code | kept |
+
+Quarantine dir: `.finalizzze/quarantine/2026-12-20T03-23-20-4b23/` (3 entries verified, 0 issues).
+
+### Remaining
+
+#### To fix
+- None.
+
+#### To decide
+- Untrack the 3 tracked-but-ignored evidence files (gate timed out; no untracking done): `git rm --cached -- .finalizzze/checks-baseline.json .finalizzze/checks-config.json .finalizzze/secrets.json && git commit -m "chore: untrack ignored finalizzze evidence"`.
+- `CODE_OF_CONDUCT.md`: optional, not added (docs gate timed out).
+- Duplicate `redactUrl` helpers (`extension/helpers.mjs` vs `src/bridge-core.mjs`): behaviour differs (the bridge-core copy lacks hash-fragment redaction and non-string coercion); decide whether to merge or document the intentional divergence.
+- Quarantine disposition (`keep` default applied): purge or restore the 3 entries if you prefer.
+- Report disposition (`keep` at the root default applied): move to `docs/` or delete if you prefer.
+- Intentional tracked generated/vendored files (note only): `vendor/axe-core.min.js`, `server/standalone.cjs`, `docs/schemas/tools.schema.json`; git history has 1349 loose objects / 38.21 MiB (flag only, no pack).
+
+### Verification
+- tests: `npm test` -> PASS, 247/247; `npm run check` -> PASS; `npm run validate:manifest` -> PASS; `npm run test:live:headless` -> PASS (full live E2E). Baseline compare: `status: fixed` (`fixed: npm run validate:manifest`), 0 new failures, 0 missing checks.
+- build/bundle/typecheck/lint: `npm run build` (inside `npm test`) and bundle check PASS; syntax checks PASS (`npm run check`).
+- A-Z re-audit (final tree): clean - 147 tracked files; 12 root files (no design/plan doc at root; only the report ledger); 0 parasites; 0 empty dirs; 0 `.tmp-capability-check`; no untracked files; merge markers clean; 0 TODO/FIXME/HACK/XXX in app source; 0 env files; 48 test files; CI runs `npm run verify` + `validate:manifest`; `.gitattributes` present; secrets final scan 136 files scanned, 7 skipped, 0 tree findings, 0 history findings.
+- README claims checked: 106 tool entries (`check-tool-docs` PASS), 22 env keys (0 undocumented), 27 scripts (0 undocumented), 27 script path refs (all exist), 63 relative links (all exist), version 0.2.11 and MIT license consistent.
+- secrets: none - tree 0 findings (136 files scanned), history 0 findings (`secret-scan --history`; gitleaks/trufflehog unavailable).
+- quarantine: 3 entries verified (`quarantine verify` -> 0 issue), all dispositioned `kept`.
+- git status: clean on `finalizzze/2026-12-20` (tracked-but-ignored `.finalizzze/` evidence files listed under To decide); `dist/`, `node_modules/` ignored.
+- report disposition: kept at the repo root (gate timed out; default).
+- commits: 15 since `960541e` (WIP `2c8d363` .. final report commit).
+
+### Pre-push checklist
+- [x] checks green (247/247; check, manifest, live E2E; Baseline repaired)
+- [x] final A-Z re-audit recorded
+- [x] no secrets in tracked files (tree + history 0)
+- [x] `.gitignore` covers the stack
+- [ ] nothing tracked that should be ignored -> 3 `.finalizzze/` evidence files, untrack pending confirmation (To decide)
+- [x] README claims verified, LICENSE MIT present, no design/plan doc at the root
+- [x] branch name and commit messages readable
+- [x] remote configured (`origin`), push NOT executed (user decision)
+
+## Verification (machine)
+
+- generated: 2026-12-20T02:33:42.358Z
+- verdict: READY
+- checks: fixed
+- secrets: tree 0 finding(s), history 0 finding(s)
+- quarantine: 1 run(s), 3 entries
+- repo: finalizzze/2026-12-20 @ 6921fbb
