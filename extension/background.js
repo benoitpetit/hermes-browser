@@ -823,7 +823,7 @@ async function accessibilitySnapshot(tabId, maxNodes = 500) {
 }
 
 async function waitForFieldValue(tabId, frameId, index, expected) {
-  const deadline = Date.now() + 1000;
+  const deadline = Date.now() + 2000;
   while (Date.now() < deadline) {
     try {
       const snapshot = await evaluate(tabId, `(${collectPage.toString()})(false, ${MAX_CONTROLS}, ${index}, 0, false, true)`, frameId);
@@ -908,15 +908,19 @@ async function fillControl(tabId, ref, text, clear = true) {
   const { allowSensitiveFields = false } = await chrome.storage.local.get('allowSensitiveFields').catch(() => ({}));
   if (sensitive && allowSensitiveFields !== true) throw new Error('Typing into password, code, or financial-data fields is disabled in extension options.');
   if (!isWritableField(target.meta, { allowSensitive: allowSensitiveFields === true })) throw new Error('The reference does not identify a writable input field.');
-  await scrollControlIntoView(tabId, target);
-  const visibleTarget = await targetMetrics(tabId, ref);
-  const activated = await clickAt(tabId, visibleTarget.rect);
-  if (clear) {
-    await pressKey(tabId, 'a', ['Control']);
-    await pressKey(tabId, 'Backspace');
+  let verified = false;
+  let activated = false;
+  for (let attempt = 0; attempt < 2 && !verified; attempt += 1) {
+    await scrollControlIntoView(tabId, target);
+    const visibleTarget = await targetMetrics(tabId, ref);
+    activated = await clickAt(tabId, visibleTarget.rect);
+    if (clear) {
+      await pressKey(tabId, 'a', ['Control']);
+      await pressKey(tabId, 'Backspace');
+    }
+    await chrome.debugger.sendCommand({ tabId }, 'Input.insertText', { text: value });
+    verified = await waitForFieldValue(tabId, visibleTarget.frameId, visibleTarget.index, value);
   }
-  await chrome.debugger.sendCommand({ tabId }, 'Input.insertText', { text: value });
-  const verified = await waitForFieldValue(tabId, visibleTarget.frameId, visibleTarget.index, value);
   if (!verified) throw new Error('The page did not retain the value after filling. The page may normalize input or the reference may be stale; call browser_snapshot to refresh it.');
   return { ref, filled: true, verified: true, activated };
 }
