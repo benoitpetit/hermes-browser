@@ -1540,9 +1540,6 @@ async function main() {
   await clearPermission(siteOrigin, 'geolocation');
   await clearPermission(siteOrigin, 'screen-wake-lock');
   console.log('PASS extended emulation (viewport, UA/locale/timezone/geolocation, script execution, idle, wake lock, features/reset) works live');
-  await clearPermission(siteOrigin, 'geolocation');
-  await clearPermission(siteOrigin, 'screen-wake-lock');
-  console.log('PASS extended emulation (viewport, UA/locale/timezone/geolocation, script execution, idle, wake lock, features/reset) works live');
 
   const conditions = await callTool('browser_network_conditions', { tab_id: workflowTabId, offline: true, latency_ms: 100, download_throughput_bps: 100000, upload_throughput_bps: 100000 });
   assert.equal(conditions.offline, true);
