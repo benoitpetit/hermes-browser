@@ -1022,27 +1022,44 @@ async function captureScreenshot(tabId, params = {}) {
   const quality = Math.min(100, Math.max(1, Number(params.quality) || 85));
   const maxWidth = Number.isInteger(params.max_width) ? Math.min(4000, Math.max(100, params.max_width)) : null;
   const options = { format, captureBeyondViewport: params.full_page === true, fromSurface: true };
-  if (params.full_page === true || maxWidth !== null && !params.ref) {
-    const metrics = await chrome.debugger.sendCommand({ tabId }, 'Page.getLayoutMetrics');
-    const visual = metrics.cssVisualViewport;
-    const content = params.full_page === true
-      ? metrics.cssContentSize ?? metrics.contentSize
-      : metrics.cssLayoutViewport && Number.isFinite(metrics.cssLayoutViewport.width) && Number.isFinite(metrics.cssLayoutViewport.height)
-        ? metrics.cssLayoutViewport
-        : visual ? { width: visual.clientWidth, height: visual.clientHeight } : metrics.cssLayoutViewport ?? visual;
-    // Some CDP responses expose a viewport with width but no height; never emit an
-    // incomplete clip object, which Page.captureScreenshot rejects as an invalid binding.
-    const clip = screenshotClip(content, maxWidth);
-    if (clip) options.clip = clip;
-  } else if (params.ref) {
-    const target = await targetMetrics(tabId, params.ref);
-    const clip = screenshotClip(target?.rect, maxWidth);
-    if (clip) options.clip = clip;
+  // A tab that is not active in its window may not produce a compositor frame,
+  // so Page.captureScreenshot can wait indefinitely. Activate it for the capture
+  // and restore the previously active tab of that window afterwards.
+  let restoreTabId = null;
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    if (tab.active !== true && Number.isInteger(tab.windowId)) {
+      const activeTabs = await chrome.tabs.query({ windowId: tab.windowId, active: true }).catch(() => []);
+      restoreTabId = activeTabs[0]?.id ?? null;
+      await chrome.tabs.update(tabId, { active: true });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    if (params.full_page === true || maxWidth !== null && !params.ref) {
+      const metrics = await chrome.debugger.sendCommand({ tabId }, 'Page.getLayoutMetrics');
+      const visual = metrics.cssVisualViewport;
+      const content = params.full_page === true
+        ? metrics.cssContentSize ?? metrics.contentSize
+        : metrics.cssLayoutViewport && Number.isFinite(metrics.cssLayoutViewport.width) && Number.isFinite(metrics.cssLayoutViewport.height)
+          ? metrics.cssLayoutViewport
+          : visual ? { width: visual.clientWidth, height: visual.clientHeight } : metrics.cssLayoutViewport ?? visual;
+      // Some CDP responses expose a viewport with width but no height; never emit an
+      // incomplete clip object, which Page.captureScreenshot rejects as an invalid binding.
+      const clip = screenshotClip(content, maxWidth);
+      if (clip) options.clip = clip;
+    } else if (params.ref) {
+      const target = await targetMetrics(tabId, params.ref);
+      const clip = screenshotClip(target?.rect, maxWidth);
+      if (clip) options.clip = clip;
+    }
+    if (format !== 'png') options.quality = quality;
+    const result = await chrome.debugger.sendCommand({ tabId }, 'Page.captureScreenshot', options);
+    if (result.data.length > 8_000_000) throw new Error('Screenshot exceeds the 8 MB transfer limit. Use a smaller viewport or omit full_page.');
+    return { mimeType: format === 'jpeg' ? 'image/jpeg' : format === 'webp' ? 'image/webp' : 'image/png', data: result.data };
+  } finally {
+    if (restoreTabId && restoreTabId !== tabId) {
+      await chrome.tabs.update(restoreTabId, { active: true }).catch(() => {});
+    }
   }
-  if (format !== 'png') options.quality = quality;
-  const result = await chrome.debugger.sendCommand({ tabId }, 'Page.captureScreenshot', options);
-  if (result.data.length > 8_000_000) throw new Error('Screenshot exceeds the 8 MB transfer limit. Use a smaller viewport or omit full_page.');
-  return { mimeType: format === 'jpeg' ? 'image/jpeg' : format === 'webp' ? 'image/webp' : 'image/png', data: result.data };
 }
 
 function boundResult(value, maxChars = 100000) {
