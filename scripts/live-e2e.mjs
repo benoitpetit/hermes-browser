@@ -515,7 +515,15 @@ function request(method, params, timeoutMs = 15000) {
 }
 
 async function callTool(name, args = {}) {
-  const result = await request('tools/call', { name, arguments: args });
+  let result;
+  try {
+    result = await request('tools/call', { name, arguments: args });
+  } catch (error) {
+    if (/Timed out waiting for MCP/.test(String(error?.message))) {
+      throw new Error(`${error.message} (tool: ${name})`);
+    }
+    throw error;
+  }
   if (result?.isError) {
     throw new Error(String(result.content?.[0]?.text ?? `MCP tool ${name} failed`));
   }
