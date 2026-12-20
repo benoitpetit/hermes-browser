@@ -139,7 +139,7 @@ The repository is in good shape: clean structure outside two internal design/pla
 - [x] P0 Design/plan docs at the public root: `PLAN-0.2.11.md` and `ANALYSE-CAPACITES-POSSIBILITES.md` — owner: clean (quarantine or move out of the public tree) — reversible: yes. DONE: quarantined in `.finalizzze/quarantine/2026-12-20T03-23-20-4b23/`.
 - [x] P1 Leftover `.tmp-capability-check/` at the root (ignored temp dir with `state.key`); add explicit ignore + clean it and make `scripts/capability-check.mjs` clean up (or use a temp dir outside the repo) — owner: clean + code — reversible: yes. DONE in `7be61a7` (script uses `os.tmpdir()` + exit cleanup; stale dir quarantined in the same run).
 - [x] P1 Stale docs: `CONTRIBUTING.md` still says "48-check" live suite (lines 23, 49); update wording/count — owner: docs — reversible: yes. DONE in `71741d4` (count removed; script map and dev env notes refreshed; `HERMES_BROWSER_SESSION_ID` documented in README + security doc).
-- [ ] P1 CI alignment: `.github/workflows/test.yml` runs verify's components but not `npm run verify`; invoke verify (or keep exact parity) so gate drift is caught — owner: git — reversible: yes.
+- [x] P1 CI alignment: `.github/workflows/test.yml` runs verify's components but not `npm run verify`; invoke verify (or keep exact parity) so gate drift is caught — owner: git — reversible: yes. DONE in `9688b54` (CI now runs `npm run verify`, then `npm run validate:manifest`; duplicate steps removed).
 - [ ] P2 Duplicate `redactUrl` helpers (`extension/helpers.mjs` vs `src/bridge-core.mjs`, the latter without hash redaction) — owner: code — **To decide** (behaviour differs, not merged per protocol; see Code phase).
 - [x] P2 CHANGELOG `[0.2.0]` remains after `[Unreleased]` at the bottom; normalize ordering — owner: docs — reversible: yes. DONE in `04f6caa` (order 0.2.0..0.2.11 then Unreleased).
 - [ ] P2 `FINALIZZZE-REPORT.md` disposition (keep / move to docs / delete) at the report gate; `vendor/axe-core.min.js`, `server/standalone.cjs` and `docs/schemas/tools.schema.json` are intentional tracked assets (note only).
@@ -191,3 +191,23 @@ Docs gate (timed out, no answer; safest non-interactive defaults applied and rec
 - README: kept as is (verified consistent; no rewrite).
 - License: kept MIT (existing); no license change.
 - CODE_OF_CONDUCT.md: not added (optional); listed in Remaining -> To decide.
+
+## Phase 5 - Git (2026-12-20)
+
+- `.gitignore` rebuilt and merged with the JS/generic template (commit `822be61`), sections: dependencies, build/test output, finalizzze, env/secrets, logs/temp, OS, editors. Kept existing custom rules (`hermes-browser-extension/`, `*.pem`, `*.key`, `*.bak`, `*.swo`, `*.tmp`, `!.env.example`); added `.finalizzze/`, `.tmp-capability-check/` (safety for old capability-check runs), `.tsbuildinfo`, `npm-debug.log*`, `.idea/`, `.vscode/`.
+- `.gitattributes` added (same commit): `* text=auto`, LF for `*.mjs`/`*.js`, binary for png/webp/ico/gif/jpg/jpeg, linguist flags for `package-lock.json`, `server/standalone.cjs`, `vendor/**`. No tracked file needed renormalization (`git status` clean after the add).
+- CI aligned (commit `9688b54`): `.github/workflows/test.yml` now runs `npm run verify` (check + tests/gates + live headless) after Chrome selection, then `npm run validate:manifest`; the earlier separate `npm test`, `check` and `live headless` steps were removed (no duplicate runs); the headed Xvfb step stays informational. `npm test` after the change: PASS, 247/247.
+- Untracking: gate timed out twice, safest default applied (nothing untracked without confirmation). `git ls-files -ci --exclude-standard` lists `.finalizzze/checks-baseline.json`, `.finalizzze/checks-config.json`, `.finalizzze/secrets.json` (tracked in `1e12f2a` before `.finalizzze/` was ignored). Kept tracked; listed in Remaining -> To decide. Command when confirmed: `git rm --cached -- .finalizzze/checks-baseline.json .finalizzze/checks-config.json .finalizzze/secrets.json && git commit -m "chore: untrack ignored finalizzze evidence"`.
+- Secrets re-check: `core/cli.js secret-scan --history` -> 136 file(s) scanned, 7 skipped, 0 finding(s); history findings 0 (`gitleaks`/`trufflehog` not installed; core scan used).
+- Branch and commits: default branch `main`; working branch `finalizzze/2026-12-20`; base `960541e`; 13 commits from `2c8d363` (wip) to `9688b54` (ci), grouped by phase and readable (`wip:`, `chore:`, `clean:`, `fix:`, `docs:`, `ci:`).
+- Remote: `origin https://github.com/benoitpetit/hermes_browser.git`; nothing pushed, tagged or released.
+
+### Pre-push checklist (printed, never executed)
+- [x] checks green (247/247 unit/gates; check, validate:manifest and live E2E green; Baseline fixed)
+- [ ] final A-Z re-audit recorded in the report (phase 6)
+- [x] no secrets in tracked files (tree 0, history 0)
+- [x] .gitignore covers the stack
+- [ ] nothing tracked that should be ignored -> 3 `.finalizzze/` evidence files pending untrack confirmation (To decide)
+- [x] README claims verified against source, LICENSE present (MIT), no design/plan/spec doc at the root (internal docs quarantined; report disposition decided at the report gate)
+- [x] branch name and commit messages readable
+- [x] remote configured; the push stays the user's decision (never executed)
