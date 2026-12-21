@@ -88,7 +88,7 @@ if (cmd === 'check') {
     const tag = `v${version}`;
     if (git('tag', '--list', tag).trim()) throw new Error(`tag already exists: ${tag}`);
   }
-  console.log(`Release check OK: ${version} (package.json, plugin.json, extension/manifest.json)`);
+  console.log(`Release check OK: ${version} (all checked version carriers${process.argv.includes('--changelog') ? ' and changelog' : ''})`);
   process.exit(0);
 }
 
@@ -118,10 +118,11 @@ for (const [file, data] of files) {
 
 if (dryRun) {
   console.log(`Dry run: ${version} -> ${next}`);
-  console.log('Would update package.json, plugin.json, extension/manifest.json, server/server.mjs, the skill, and CHANGELOG.md; then rebuild server/standalone.cjs.');
+  console.log('Would update package.json, plugin.json, extension/manifest.json, server/server.mjs, the skill, and CHANGELOG.md; then rebuild server/standalone.cjs and regenerate docs/schemas/tools.schema.json.');
 } else {
   promoteChangelog(version, next);
   run('npm', ['run', 'build']);
+  run('npm', ['run', 'export:schemas']);
   run(process.execPath, ['scripts/check-version.mjs', '--changelog']);
   console.log(`Bumped ${version} -> ${next}.`);
   console.log('Next: review the diff, commit the versioned files, and push the working branch:');

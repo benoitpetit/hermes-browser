@@ -9,10 +9,12 @@ const readText = (file) => readFileSync(path.join(root, file), 'utf8');
 const pkg = readJson('package.json');
 const plugin = readJson('plugin.json');
 const manifest = readJson('extension/manifest.json');
+const toolSchema = readJson('docs/schemas/tools.schema.json');
 const versions = {
   package: pkg.version,
   plugin: plugin.version,
   extension: manifest.version,
+  'tool schema': toolSchema.version,
 };
 const semver = /^\d+\.\d+\.\d+$/;
 const problems = [];
@@ -21,7 +23,7 @@ for (const [name, version] of Object.entries(versions)) {
   if (!semver.test(version)) problems.push(`${name} version is not major.minor.patch: ${version}`);
 }
 if (new Set(Object.values(versions)).size !== 1) {
-  problems.push(`version mismatch: package.json=${versions.package}, plugin.json=${versions.plugin}, extension/manifest.json=${versions.extension}`);
+  problems.push(`version mismatch: ${Object.entries(versions).map(([name, value]) => `${name}=${value}`).join(', ')}`);
 }
 if (plugin.name !== pkg.name) {
   problems.push(`plugin name ${plugin.name} does not match package name ${pkg.name}`);
@@ -49,5 +51,5 @@ if (problems.length > 0) {
   process.exit(1);
 }
 
-console.log(`Versions OK: ${version} (package.json, plugin.json, extension/manifest.json, server/server.mjs, server/standalone.cjs, skill)`);
+console.log(`Versions OK: ${version} (package.json, plugin.json, extension/manifest.json, server/server.mjs, server/standalone.cjs, docs/schemas/tools.schema.json, skill)`);
 if (process.argv.includes('--changelog')) console.log('CHANGELOG: version section present');

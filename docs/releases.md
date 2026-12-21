@@ -4,7 +4,7 @@ Hermes Browser uses semantic versioning (`MAJOR.MINOR.PATCH`). GitHub Releases a
 
 ## Version sources
 
-`package.json` is the release source of truth. `npm run check:versions` verifies every version carrier, including the generated standalone bundle and the main Hermes skill; keep them in sync.
+`package.json` is the release source of truth. `npm run check:versions` verifies every version carrier, including the generated standalone bundle, the generated tool schema, and the main Hermes skill; keep them in sync.
 
 | Source | Purpose |
 |---|---|
@@ -13,6 +13,7 @@ Hermes Browser uses semantic versioning (`MAJOR.MINOR.PATCH`). GitHub Releases a
 | `extension/manifest.json` | Chrome extension version. |
 | `server/server.mjs` | MCP server version advertised during initialization. |
 | `server/standalone.cjs` | Generated runtime bundle; rebuild it after changing the server source. |
+| `docs/schemas/tools.schema.json` | Generated tool contract document; regenerate it after a version bump or tool-schema change. |
 | `skills/hermes-browser/SKILL.md` | Main Hermes skill version example/current recovery guidance. |
 | `CHANGELOG.md` | User-facing release notes; each release needs a `## [X.Y.Z]` section. |
 | Git tag `vX.Y.Z` | Immutable release tag; the release workflow builds and publishes assets. |
@@ -24,7 +25,7 @@ npm run check:versions
 npm run release -- check --changelog --clean --tag
 ```
 
-`npm run release -- patch`, `minor`, or `major` updates package/plugin/extension metadata, `server/server.mjs`, and the main Hermes skill, rebuilds `server/standalone.cjs`, and promotes the current non-empty `[Unreleased]` changelog notes into the new version section. It does not commit, tag, or push. Use `--dry-run` first:
+`npm run release -- patch`, `minor`, or `major` updates package/plugin/extension metadata, `server/server.mjs`, and the main Hermes skill, rebuilds `server/standalone.cjs`, regenerates `docs/schemas/tools.schema.json`, and promotes the current non-empty `[Unreleased]` changelog notes into the new version section. It does not commit, tag, or push. Use `--dry-run` first:
 
 ```bash
 npm run release -- patch --dry-run

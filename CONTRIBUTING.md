@@ -20,16 +20,16 @@ npm run test:live:headless
 
 - `npm test` rebuilds `server/standalone.cjs`, verifies the bundle and capability gates, and runs the unit test suite.
 - `npm run check` runs syntax checks for every source/script/extension file plus the bundle, capability, and version-sync checks.
-- `npm run check:versions` verifies the version across `package.json`, `plugin.json`, `extension/manifest.json`, `server/server.mjs`, the generated `server/standalone.cjs`, and `skills/hermes-browser/SKILL.md`.
+- `npm run check:versions` verifies the version across `package.json`, `plugin.json`, `extension/manifest.json`, `server/server.mjs`, the generated `server/standalone.cjs`, `docs/schemas/tools.schema.json`, and `skills/hermes-browser/SKILL.md`.
 - `npm run check:full` runs repository tests/checks, manifest/plugin validation, live E2E, MCP discovery on isolated port 8786, then a Hermes browser-tool check against the host gateway on 8766. It uses the current `$HOME/.hermes` installation and never kills 8766; the host gateway and installed plugin must be available. Temporary headless Chrome is opt-in via `--allow-temp-chrome` or `HERMES_FULL_CHECKUP_ALLOW_TEMP_CHROME=1`.
 - `npm run test:live:headless` runs the full live E2E suite against an isolated bridge (prefers port 8776 and falls back to a free loopback port).
 - After changing `src/` or `server/`, run `npm run build` (or `npm test`, which builds first) and commit the updated `server/standalone.cjs`.
 - Run `hermes plugins validate . --json` when changing plugin metadata, skills, or extension/options text.
 
 ## Releases
-The distribution channel is Git/GitHub Releases; `package.json` is `private`, so the package is not published to npm. `package.json` is the release source of truth; `plugin.json`, `extension/manifest.json`, `server/server.mjs`, generated `server/standalone.cjs`, and the main Hermes skill must match it.
+The distribution channel is Git/GitHub Releases; `package.json` is `private`, so the package is not published to npm. `package.json` is the release source of truth; `plugin.json`, `extension/manifest.json`, `server/server.mjs`, generated `server/standalone.cjs`, generated `docs/schemas/tools.schema.json`, and the main Hermes skill must match it.
 
-- `npm run release -- patch|minor|major [--dry-run]` updates all version carriers, rebuilds `server/standalone.cjs`, and promotes non-empty `CHANGELOG.md` `[Unreleased]` notes. It does not commit, tag, or push.
+- `npm run release -- patch|minor|major [--dry-run]` updates all version carriers, rebuilds `server/standalone.cjs`, regenerates `docs/schemas/tools.schema.json`, and promotes non-empty `CHANGELOG.md` `[Unreleased]` notes. It does not commit, tag, or push.
 - `npm run release -- check --changelog --clean --tag` runs the full mirror check, requires the current changelog section, a clean tree, and an unused release tag.
 - Create an annotated tag (`git tag -a vX.Y.Z -m "vX.Y.Z"`) after merging to `main`; pushing the tag runs the `Release` workflow, which verifies the tag, builds the extension/skills/standalone assets, checks checksums, and creates the GitHub release with generated notes.
 - Published releases are immutable: if a release fails or needs changes, cut a new patch. Never move or replace a published release/tag.
