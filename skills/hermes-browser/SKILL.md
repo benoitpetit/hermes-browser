@@ -23,7 +23,7 @@ Use this when browser tools error, the bridge/extension is unavailable, or Herme
 2. If the bridge/extension is still unavailable, check `hermes gateway status`. If the gateway is healthy, restart the hermes-browser MCP server/plugin through the supported gateway/plugin path; if the gateway is down/outdated, restart it from a separate shell/SSH (the agent cannot run gateway lifecycle commands) and poll ~30 s. Then re-run setup/status/tabs.
 3. If the extension is registered but disconnected/not paired: run `browser_setup` (read-only), then `browser_pair`/reload in `chrome://extensions` if needed; check the bridge port/token; re-pair after a token rotation. If the bridge is up but no extension is connected, guide the user to enable/reload/pair the extension; do not launch headless/Puppeteer/Chromium as a workaround. Use an isolated browser only if the user explicitly asks.
 4. If Hermes asks for a browser tool approval: `plugin.json` declares the schema-valid `full` trust value, but this does not disable the client's approval policy. Check the toolset/session and respect that policy; do not set `approvals.mode: off`/`--yolo` globally to silence it. If the tools are missing, add `hermes-browser` to `platform_toolsets.cli`, start with `-t hermes-browser`, or open a new session.
-5. If a screenshot/clip error persists, the plugin/extension is stale; update/reload to 0.2.11 and retry. No Chromium/Puppeteer fallback.
+5. If a screenshot/clip error persists, the plugin/extension is stale; update/reload to 0.2.12 and retry. No Chromium/Puppeteer fallback.
 
 ## Full checkup
 
@@ -75,7 +75,7 @@ When Chrome is attached and the plugin is available, use `mcp__hermes_browser__*
 If `browser_status`/`browser_tabs` list an attached tab, every navigation, inspection, action, and screenshot must use `mcp__hermes_browser__*`. Do not use Puppeteer/Playwright/Chromium CLI (`chromium --headless`, `chrome --headless`) or `browser_launch` headless for normal work.
 
 - If the attached Chrome is not connected or paired, run `browser_setup`/`browser_pair`/attach; do not launch headless as a fallback. If it is still unavailable, stop and report the blocker; the user must connect/attach Chrome.
-- If `browser_screenshot` fails, retry with `full_page:false` and `max_width`. A persistent timeout or `clip.height` error means the plugin/extension is stale (old 0.2.0 / not reloaded); update/reload to 0.2.11 and retry. Do not fall back to Chromium or Puppeteer.
+- If `browser_screenshot` fails, retry with `full_page:false` and `max_width`. A persistent timeout or `clip.height` error means the plugin/extension is stale (old 0.2.0 / not reloaded); update/reload to 0.2.12 and retry. Do not fall back to Chromium or Puppeteer.
 - Screenshots are image content; inspect them with vision. Do not use Chromium/Puppeteer screenshots as visual proof.
 
 ## Safety and permissions

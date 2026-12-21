@@ -148,7 +148,7 @@ All notable changes to this project are documented here.
 
 - Per-site host permissions, real cross-browser support (Edge/Brave/Firefox), extension i18n/accessibility, and remote/multi-browser bridge. Headed/Edge CI coverage remains informational; headless Chromium is the blocking gate.
 
-## [Unreleased]
+## [0.2.12]
 
 ### Added
 
@@ -163,3 +163,4 @@ All notable changes to this project are documented here.
 - `browser_scroll_to` highlights the target at its post-scroll position.
 - Mouse input (click, fill/type, select/check, drag and matching batch steps) now sends the CDP `buttons` bitmask on mouse events; headed Chrome ignored clicks whose `mousePressed` had no button state while hover and headless tests still passed.
 
+## [Unreleased]
