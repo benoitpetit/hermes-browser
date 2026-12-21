@@ -38,7 +38,7 @@
 - `console.json` — bounded console messages/errors.
 - `dom/` — serialized DOM/control data, chunked when large.
 - `scripts/` — page/inline scripts, and `scripts/sourcemaps/` when source maps are opted in.
-- `screenshots/` — viewport/full-page/element screenshots (not redacted).
+- `screenshots/` — viewport/full-page/element screenshots. They are not redacted and may contain visible sensitive page data. When captured through Hermes Browser's screenshot path, the Hermes in-page visual overlay is hidden before the CDP capture and restored afterwards, including on failure; external/OS capture methods are outside that guarantee.
 
 Bodies are opt-in: `include_bodies` with `include_request_body`/`include_response_body`, bounded by `max_body_chars`/`max_bodies`/network/console/DOM limits. `include_source_maps` fetches referenced maps into `scripts/sourcemaps/`; maps can contain original source and are not redacted. The tool does not overwrite an existing directory. A partial bundle is still useful; the manifest records failed sections/warnings instead of pretending success.
 

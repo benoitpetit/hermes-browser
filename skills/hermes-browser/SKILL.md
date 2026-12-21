@@ -13,7 +13,7 @@ For installation, pairing, token creation/recovery/rotation, use the `hermes-bro
 
 This setup enables `hermes-browser` in the CLI platform toolsets (`platform_toolsets.cli`), so a default Hermes session exposes `mcp__hermes_browser__*` without needing `-t hermes-browser`. Verify with `hermes tools list` and a default chat; if the tools are missing, add `hermes-browser` to `platform_toolsets.cli` or start with `-t hermes-browser`.
 
-The plugin is trusted (0.2.8), so browser tools should not require per-call approval. Terminal/shell approvals remain. The bridge is owned by the Hermes host gateway and runs in background on 127.0.0.1:8766; it persists across chat sessions. Do not start a second standalone/bridge on 8766; it conflicts with the gateway.
+- The plugin manifest's schema-valid trust value is `full`; it does not override the MCP client's configured approval policy. Terminal/shell approvals remain. The bridge is owned by the Hermes host gateway and runs in background on 127.0.0.1:8766; it persists across chat sessions. Do not start a second standalone/bridge on 8766; it conflicts with the gateway.
 
 ## Bridge unavailable and approvals
 
@@ -22,8 +22,8 @@ Use this when browser tools error, the bridge/extension is unavailable, or Herme
 1. Call `browser_status` (and `/healthz` if needed) plus `browser_tabs`; poll for up to ~30 s. The gateway owns the bridge on 8766 and respawns the MCP server/bridge on the next tool call after a crash. Do not start a second standalone/bridge on 8766; it will conflict (`EADDRINUSE`/409).
 2. If the bridge/extension is still unavailable, check `hermes gateway status`. If the gateway is healthy, restart the hermes-browser MCP server/plugin through the supported gateway/plugin path; if the gateway is down/outdated, restart it from a separate shell/SSH (the agent cannot run gateway lifecycle commands) and poll ~30 s. Then re-run setup/status/tabs.
 3. If the extension is registered but disconnected/not paired: run `browser_setup` (read-only), then `browser_pair`/reload in `chrome://extensions` if needed; check the bridge port/token; re-pair after a token rotation. If the bridge is up but no extension is connected, guide the user to enable/reload/pair the extension; do not launch headless/Puppeteer/Chromium as a workaround. Use an isolated browser only if the user explicitly asks.
-4. If Hermes asks for a browser tool approval: with the trusted plugin it should not; if it still does, approve once or check the toolset/session. Do not set `approvals.mode: off`/`--yolo` globally to silence it. If the tools are missing, add `hermes-browser` to `platform_toolsets.cli`, start with `-t hermes-browser`, or open a new session.
-5. If a screenshot/clip error persists, the plugin/extension is stale; update/reload to 0.2.11 and retry. No Chromium/Puppeteer fallback.
+4. If Hermes asks for a browser tool approval: `plugin.json` declares the schema-valid `full` trust value, but this does not disable the client's approval policy. Check the toolset/session and respect that policy; do not set `approvals.mode: off`/`--yolo` globally to silence it. If the tools are missing, add `hermes-browser` to `platform_toolsets.cli`, start with `-t hermes-browser`, or open a new session.
+5. If a screenshot/clip error persists, the plugin/extension is stale; update/reload to 0.2.12 and retry. No Chromium/Puppeteer fallback.
 
 ## Full checkup
 
@@ -56,7 +56,7 @@ Use this when browser tools error, the bridge/extension is unavailable, or Herme
 - For normal work on an attached Chrome, do not use `browser_launch` (headless or not) or the launcher CLI: use `browser_navigate`, `browser_tabs`, and `browser_emulate`. Use `browser_launch` only when the user explicitly asks for an isolated browser or the attached Chrome is genuinely unavailable, and never as a navigation or screenshot fallback. Headless window focus may be a no-op.
 - Use `mcp_hermes_browser_browser_extension` for extension identity/version status and consent-gated `open_page`/`reload` actions (`consent: true` required); reload briefly drops the bridge.
 - `mcp_hermes_browser_browser_tabs_open` waits for the new tab to reach its URL before attaching it; if the tab stays on a privileged page, it returns a clear error instead of attaching the wrong target.
-- Use `mcp_hermes_browser_browser_screenshot` when visual state matters. It returns image content that Hermes can inspect directly with vision. Prefer `full_page: false` for visual checks; full-page captures can be slow or large on big pages and may hit the bridge timeout. Use `max_width` to limit width, and retry with a viewport/`full_page: false` first if a full-page attempt fails. Do not fall back to a separate browser automation script just to get a screenshot while the plugin is connected.
+- Use `mcp_hermes_browser_browser_screenshot` when visual state matters. It returns image content that Hermes can inspect directly with vision. Prefer `full_page: false` for visual checks; full-page captures can be slow or large on big pages and may hit the bridge timeout. Use `max_width` to limit width, and retry with a viewport/`full_page: false` first if a full-page attempt fails. Do not fall back to a separate browser automation script just to get a screenshot while the plugin is connected. `browser_screenshot` hides the Hermes in-page overlay (frame/particles/cursor) during its CDP capture and restores it afterward, even if capture fails; OS-level and other automation screenshots are outside this guarantee and may include the overlay.
 - Use `mcp_hermes_browser_browser_console` and `mcp_hermes_browser_browser_network_list`/`mcp_hermes_browser_browser_network_get` for diagnostics. Request bodies are opt-in and redacted; never infer that absent body data was inspected.
 - Confirm downloads or tab changes using the corresponding read tools when the result matters.
 
@@ -75,7 +75,7 @@ When Chrome is attached and the plugin is available, use `mcp__hermes_browser__*
 If `browser_status`/`browser_tabs` list an attached tab, every navigation, inspection, action, and screenshot must use `mcp__hermes_browser__*`. Do not use Puppeteer/Playwright/Chromium CLI (`chromium --headless`, `chrome --headless`) or `browser_launch` headless for normal work.
 
 - If the attached Chrome is not connected or paired, run `browser_setup`/`browser_pair`/attach; do not launch headless as a fallback. If it is still unavailable, stop and report the blocker; the user must connect/attach Chrome.
-- If `browser_screenshot` fails, retry with `full_page:false` and `max_width`. A persistent timeout or `clip.height` error means the plugin/extension is stale (old 0.2.0 / not reloaded); update/reload to 0.2.11 and retry. Do not fall back to Chromium or Puppeteer.
+- If `browser_screenshot` fails, retry with `full_page:false` and `max_width`. A persistent timeout or `clip.height` error means the plugin/extension is stale (old 0.2.0 / not reloaded); update/reload to 0.2.12 and retry. Do not fall back to Chromium or Puppeteer.
 - Screenshots are image content; inspect them with vision. Do not use Chromium/Puppeteer screenshots as visual proof.
 
 ## Safety and permissions

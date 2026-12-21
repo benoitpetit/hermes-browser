@@ -14,7 +14,7 @@ The plugin exposes 106 MCP tools. Chrome 116+ and Node.js 20+ are required.
 - Tabs: list, select/attach, activate, open, focus, close, pin/unpin, duplicate, move, close-many, group/ungroup (including colored groups), and save/list/restore/delete named tab groups.
 - Pages: snapshot text, controls, accessibility trees, and frames; navigate/back/forward/reload/stop; click/hover/drag/fill/select/check/type/press/scroll/wait; bounded page JavaScript; screenshots; JavaScript dialogs; file uploads.
 
-Screenshots are returned as image content for Hermes vision. When Chrome is attached, prefer these MCP tools for navigation and screenshots over a separate Puppeteer/Playwright script.
+Screenshots are returned as image content for Hermes vision. When Chrome is attached, prefer these MCP tools for navigation and screenshots over a separate Puppeteer/Playwright script. Element screenshots clip to the element's own region (including scrolled sections). While the agent controls a tab, the extension shows a `#E9C503` control frame with continuously moving edge particles, target highlights, and a visible cursor that eases to each action and parks at the viewport edge when idle. MCP screenshots hide and restore this overlay so it does not contaminate page captures; direct OS desktop screenshots may still include it.
 
 ![Browser control: tabs, navigation, interactions, accessibility and screenshots](assets/readme/browser-control.webp)
 
@@ -49,7 +49,7 @@ hermes plugins install --force --enable benoitpetit/hermes-browser
 
 This self-hosted plugin triggers a caution from Hermes' security scan; `--force` is required for it. Review the scan output. For a pinned release, use the commit/ref from the release notes or `release.json` (see [Releases and updates](#releases-and-updates)).
 
-Open a new Hermes session so the MCP server and tools are discovered. If MCP support is missing, install it with `hermes pm install --extra mcp`.
+The portable MCP plugin supports both Hermes CLI and the native Desktop app. Install it in the profile used by the active gateway; if Desktop uses a remote gateway, install it on that gateway host and start a new Hermes session there. See the [Installation](docs/installation.md) guide for discovery and troubleshooting.
 
 Run the one-command setup:
 ```bash
@@ -120,7 +120,7 @@ Full reference: [MCP tools](docs/tools.md).
 | `browser_status` | Reports bridge connectivity and tabs currently attached to the extension; use `browser_tabs` to list all open tabs. |
 
 <details>
-<summary>All 88 tool names (descriptions and parameters in docs/tools.md)</summary>
+<summary>All 106 tool names (descriptions and parameters in docs/tools.md)</summary>
 
 - **Setup and pairing:** `browser_status`, `browser_setup`, `browser_rotate_token`, `browser_pair`
 - **Tabs:** `browser_tabs`, `browser_select_tab`, `browser_activate_tab`, `browser_tabs_open`, `browser_tabs_focus`, `browser_tabs_close`, `browser_tabs_pin`, `browser_tabs_unpin`, `browser_tabs_duplicate`, `browser_tabs_move`, `browser_tabs_close_many`, `browser_tabs_group`, `browser_tabs_ungroup`, `browser_tabs_discard`, `browser_tabs_restore`, `browser_tabs_search`, `browser_sessions`
@@ -174,7 +174,7 @@ Start with `browser_setup`/`browser_status` in Hermes or `node /path/to/hermes-b
 | Setup, pairing, token recovery | [Setup and pairing](docs/setup-and-pairing.md) |
 | Everyday usage and limits | [Usage](docs/usage.md) |
 | Tool reference (106 tools) | [MCP tools](docs/tools.md) |
-| Capabilities and limits (0.2.11) | [Capabilities](docs/capabilities.md) |
+| Capabilities and limits (0.2.12) | [Capabilities](docs/capabilities.md) |
 | Evidence bundles and REA | [Capture and REA](docs/capture-and-rea.md) |
 | Security model and data handling | [Security and privacy](docs/security-and-privacy.md) |
 | Troubleshooting | [Troubleshooting](docs/troubleshooting.md) |

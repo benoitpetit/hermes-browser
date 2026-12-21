@@ -53,18 +53,33 @@ const promoteChangelog = (current, next) => {
   write('CHANGELOG.md', updated);
 };
 
+const updateServerAndSkillVersions = (current, next) => {
+  const serverFile = 'server/server.mjs';
+  const server = read(serverFile);
+  const serverVersionText = `version: '${current}'`;
+  const serverVersionCount = server.split(serverVersionText).length - 1;
+  if (serverVersionCount !== 1) {
+    throw new Error(`expected one MCP server version in ${serverFile}, found ${serverVersionCount}`);
+  }
+  const skillFile = 'skills/hermes-browser/SKILL.md';
+  const skill = read(skillFile);
+  const skillVersionCount = skill.split(current).length - 1;
+  if (skillVersionCount === 0) throw new Error(`${skillFile} does not mention current version ${current}`);
+  if (!dryRun) {
+    write(serverFile, server.replace(serverVersionText, `version: '${next}'`));
+    write(skillFile, skill.replaceAll(current, next));
+  }
+};
+
 const cmd = process.argv[2] ?? 'check';
 const dryRun = process.argv.includes('--dry-run');
 
 if (cmd === 'check') {
-  const { pkg, plugin, manifest, version } = assertVersions();
-  if (process.argv.includes('--changelog')) {
-    const changelog = read('CHANGELOG.md');
-    const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (!new RegExp(`^## \\[${escaped}\\]`, 'm').test(changelog)) {
-      throw new Error(`CHANGELOG.md has no "## [${version}]" section`);
-    }
-  }
+  const { version } = assertVersions();
+  run(process.execPath, [
+    'scripts/check-version.mjs',
+    ...(process.argv.includes('--changelog') ? ['--changelog'] : []),
+  ]);
   if (process.argv.includes('--clean')) {
     const status = git('status', '--porcelain');
     if (status) throw new Error(`working tree is not clean:\n${status}`);
@@ -73,7 +88,7 @@ if (cmd === 'check') {
     const tag = `v${version}`;
     if (git('tag', '--list', tag).trim()) throw new Error(`tag already exists: ${tag}`);
   }
-  console.log(`Release check OK: ${version} (package.json, plugin.json, extension/manifest.json)`);
+  console.log(`Release check OK: ${version} (all checked version carriers${process.argv.includes('--changelog') ? ' and changelog' : ''})`);
   process.exit(0);
 }
 
@@ -85,6 +100,7 @@ if (!['patch', 'minor', 'major'].includes(cmd)) {
 
 const { pkg, plugin, manifest, version } = assertVersions();
 const next = bump(version, cmd);
+updateServerAndSkillVersions(version, next);
 const files = [
   ['package.json', pkg],
   ['plugin.json', plugin],
@@ -100,18 +116,18 @@ for (const [file, data] of files) {
   if (!dryRun) write(file, content.replace(oldValue, newValue));
 }
 
-if (!dryRun) promoteChangelog(version, next);
-
 if (dryRun) {
   console.log(`Dry run: ${version} -> ${next}`);
-  console.log('Would update package.json, plugin.json, extension/manifest.json, and CHANGELOG.md.');
+  console.log('Would update package.json, plugin.json, extension/manifest.json, server/server.mjs, the skill, and CHANGELOG.md; then rebuild server/standalone.cjs and regenerate docs/schemas/tools.schema.json.');
 } else {
+  promoteChangelog(version, next);
+  run('npm', ['run', 'build']);
+  run('npm', ['run', 'export:schemas']);
   run(process.execPath, ['scripts/check-version.mjs', '--changelog']);
   console.log(`Bumped ${version} -> ${next}.`);
-  console.log('Next:');
-  console.log(`  git commit -am "release: v${next}"`);
-  console.log(`  git push origin main`);
-  console.log(`  git tag -a v${next} -m "v${next}"`);
-  console.log(`  git push origin v${next}`);
-  console.log('The release workflow builds the versioned assets and creates the GitHub release.');
+  console.log('Next: review the diff, commit the versioned files, and push the working branch:');
+  console.log(`  git add <reviewed-paths> && git commit -m "release: v${next}"`);
+  console.log('  git push -u origin <branch>');
+  console.log('Open a PR if Checks is PR-gated; wait for blocking CI on the merged default-branch commit.');
+  console.log('Do not tag or publish until the release is explicitly authorized and the default-branch CI is green.');
 }

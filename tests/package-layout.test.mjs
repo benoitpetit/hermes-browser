@@ -23,13 +23,15 @@ test('Chrome manifest uses a stable extension ID and grants agent-driven browser
   assert.equal(manifest.action.default_popup, undefined);
 });
 
-test('Hermes portable plugin launches the bundled MCP server with no account credentials', async () => {
+test('Hermes CLI and native Desktop share the same portable MCP server', async () => {
   const pkg = await readJson('package.json');
   const plugin = await readJson('plugin.json');
   const mcp = await readJson('mcp.json');
   assert.equal(plugin.name, 'hermes-browser');
   assert.equal(plugin.version, pkg.version);
-  assert.equal(plugin.extensions['com.nousresearch.hermes'].servers['hermes-browser'].trust, 'full');
+  const hermesExtension = plugin.extensions['com.nousresearch.hermes'];
+  assert.equal(hermesExtension.servers['hermes-browser'].trust, 'full');
+  assert.equal(hermesExtension.servers['hermes-browser'].timeout, 60);
   const server = mcp.mcpServers['hermes-browser'];
   assert.equal(server.type, 'stdio');
   assert.equal(server.command, 'node');
@@ -50,6 +52,14 @@ test('Hermes portable plugin launches the bundled MCP server with no account cre
   assert.match(helpers, /healthz/);
   const serverSource = await readFile(path.join(root, 'server/server.mjs'), 'utf8');
   assert.match(serverSource, /HERMES_BROWSER_PORT \?\? 8766/);
+});
+
+test('native Hermes Desktop setup names the active gateway and MCP discovery requirements', async () => {
+  const docs = await readFile(path.join(root, 'docs/installation.md'), 'utf8');
+  assert.match(docs, /Native Hermes application/);
+  assert.match(docs, /profile used by the active gateway/);
+  assert.match(docs, /start a new Hermes session/);
+  assert.match(docs, /mcp_hermes_browser_/);
 });
 
 test('bundled browser skill teaches the agent to select and attach its target tab', async () => {

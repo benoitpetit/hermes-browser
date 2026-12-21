@@ -2,18 +2,23 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, readFile, writeFile, symlink, rm } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import {
   ISOLATED_BRIDGE_PORT,
   buildDefaultAgentPrompt,
-  renderIsolatedHermesConfig,
 } from './full-checkup-lib.mjs';
 import { expectedTools } from './expected-tools.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const expectedVersion = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+const allowTempChrome = process.argv.includes('--allow-temp-chrome')
+  || process.env.HERMES_FULL_CHECKUP_ALLOW_TEMP_CHROME === '1';
 const hermesHome = path.join(process.env.HOME ?? process.cwd(), '.hermes');
 const tokenFile = process.env.HERMES_BROWSER_TOKEN_FILE
   ?? path.join(hermesHome, 'hermes-browser', 'bridge-token');
@@ -42,24 +47,6 @@ async function removeTemp(directory) {
       await sleep(100);
     }
   }
-}
-
-async function createIsolatedHermesHome() {
-  const directory = await mkdtemp(path.join(tmpdir(), 'hermes-full-checkup-home-'));
-  const config = await readFile(path.join(hermesHome, 'config.yaml'), 'utf8');
-  await writeFile(
-    path.join(directory, 'config.yaml'),
-    renderIsolatedHermesConfig(config, ISOLATED_BRIDGE_PORT),
-    { mode: 0o600 },
-  );
-  for (const item of ['.env', 'auth.json', 'credentials', 'plugins', 'skills', 'profiles']) {
-    try {
-      await symlink(path.join(hermesHome, item), path.join(directory, item));
-    } catch (error) {
-      if (error.code !== 'ENOENT' && error.code !== 'EEXIST') throw error;
-    }
-  }
-  return directory;
 }
 
 async function readHealth(port) {
@@ -95,33 +82,63 @@ async function waitForConnected(port, timeoutMs) {
 
 async function isolatedMcpDiscovery() {
   console.log('\n=== MCP discovery (isolated port 8786) ===');
-  const directory = await createIsolatedHermesHome();
-  try {
-    const result = runStep('MCP discovery', 'hermes', ['mcp', 'test', 'hermes-browser'], {
-      ...process.env,
-      HERMES_HOME: directory,
-    });
-    const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`;
-    if (!new RegExp(`Tools discovered:\\s*${expectedTools.length}\\b`).test(output)) {
-      console.error(`\nFULL CHECKUP: FAIL at MCP discovery — expected ${expectedTools.length} tools.`);
-      process.exit(1);
-    }
-  } finally {
-    await removeTemp(directory);
+  const pluginRoot = process.env.HERMES_BROWSER_PLUGIN_ROOT
+    ?? path.join(hermesHome, 'plugins/hermes-browser');
+  const serverPath = path.join(pluginRoot, 'server/standalone.cjs');
+  if (!existsSync(serverPath)) {
+    console.error(`\nFULL CHECKUP: FAIL at MCP discovery — installed plugin server not found: ${serverPath}`);
+    process.exit(1);
   }
+
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [serverPath],
+    env: { ...process.env, HERMES_BROWSER_PORT: String(ISOLATED_BRIDGE_PORT) },
+  });
+  const client = new Client(
+    { name: 'hermes-browser-checkup', version: expectedVersion },
+    { capabilities: {} },
+  );
+
+  let failure = null;
+  try {
+    await client.connect(transport);
+    const { tools } = await client.listTools();
+    const names = tools.map((tool) => tool.name);
+    const missing = expectedTools.filter((name) => !names.includes(name));
+    const extra = names.filter((name) => !expectedTools.includes(name));
+    console.log(`Tools discovered: ${tools.length}`);
+    if (tools.length !== expectedTools.length || missing.length > 0 || extra.length > 0) {
+      failure = new Error(
+        `expected ${expectedTools.length} tools, found ${tools.length}`
+        + (missing.length > 0 ? `; missing: ${missing.join(', ')}` : '')
+        + (extra.length > 0 ? `; extra: ${extra.join(', ')}` : ''),
+      );
+    }
+  } catch (error) {
+    failure = error;
+  } finally {
+    await client.close().catch(() => {});
+  }
+
+  if (failure) {
+    console.error(`\nFULL CHECKUP: FAIL at MCP discovery — ${failure.message}`);
+    process.exit(1);
+  }
+  console.log('MCP discovery: installed plugin exposes the expected tool set.');
 }
 
 async function ensureHostBridge() {
   if (await waitForHealth(8766, 1500)) return true;
   console.log('\n=== HOST GATEWAY PREFLIGHT (start Hermes bridge 8766) ===');
+  // A plain chat does not spawn the plugin server; a browser-tool call does.
   const result = spawnSync('hermes', [
-    'chat', '-q', 'Reply OK.',
-    '--yolo', '--format', 'text', '--max-turns', '2',
+    'chat', '-q', 'Check browser status and report whether the Chrome extension is connected',
+    '--yolo', '--format', 'text', '--max-turns', '3',
   ], { cwd: root, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 });
   if (result.stdout?.trim()) console.log(result.stdout.trim());
   if (result.stderr?.trim()) console.error(result.stderr.trim());
-  if (result.status !== 0) return null;
-  return waitForHealth(8766, 30000);
+  return (await waitForHealth(8766, 30000))?.ok ? true : null;
 }
 
 async function startFixtureServer(title) {
@@ -145,14 +162,70 @@ async function startFixtureServer(title) {
   };
 }
 
+// Known Hermes plugin-guard false positives for this self-hosted repo, reviewed
+// one by one: axe-core.min.js is a single minified line, so the read_secrets_file
+// regex matches "catch" with a later ".env" token on that line without reading
+// anything; test.yml:56 sets the setuid bit on Chrome's sandbox helper in CI,
+// which is the documented sandbox setup. The allowlist is exact: any new,
+// moved, or additional critical finding fails the checkup.
+const KNOWN_PLUGIN_SCAN_CAUTIONS = [
+  /^dangerous: read_secrets_file \((?:vendor\/)?axe-core\.min\.js:12\), setuid_setgid \(test\.yml:56\)$/,
+];
+
+function runPluginValidation() {
+  console.log('\n=== plugin validation ===');
+  const result = spawnSync('hermes', ['plugins', 'validate', '.', '--json'], {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 20 * 1024 * 1024,
+  });
+  const output = `${result.stdout ?? ''}\n${result.stderr ?? ''}`.trim();
+  let report = null;
+  try {
+    report = JSON.parse(output);
+  } catch {
+    report = null;
+  }
+
+  if (report?.ok === true) {
+    console.log(output);
+    return;
+  }
+
+  const security = report?.checks?.find((check) => check.name === 'security scan');
+  const detail = String(security?.detail ?? '');
+  const otherFailures = (report?.checks ?? []).filter(
+    (check) => check.name !== 'security scan' && !check.ok,
+  );
+  const known = KNOWN_PLUGIN_SCAN_CAUTIONS.some((pattern) => pattern.test(detail));
+
+  if (report?.ok === false && otherFailures.length === 0 && known) {
+    console.log('KNOWN SCANNER CAUTIONS (reviewed, not failures):');
+    console.log(`  ${detail}`);
+    console.log('  axe-core.min.js:12 — minified single line; no file is read.');
+    console.log('  test.yml:56 — CI sets the setuid bit on Chrome\'s sandbox helper.');
+    console.log('  Any new or different critical finding fails the checkup.');
+    return;
+  }
+
+  console.error(output);
+  console.error('\nFULL CHECKUP: FAIL at plugin validation');
+  process.exit(1);
+}
+
 const steps = [
+  ['installed plugin sync', 'node', ['scripts/sync-installed-plugin.mjs']],
+  ['official install preflight', 'node', ['scripts/install-official.mjs']],
   ['npm test', 'npm', ['test']],
   ['npm run check', 'npm', ['run', 'check']],
   ['manifest validation', 'npm', ['run', 'validate:manifest']],
   ['plugin validation', 'hermes', ['plugins', 'validate', '.', '--json']],
   ['live E2E', 'npm', ['run', 'test:live:headless']],
 ];
-for (const [name, command, args] of steps) runStep(name, command, args);
+for (const [name, command, args] of steps) {
+  if (name === 'plugin validation') runPluginValidation();
+  else runStep(name, command, args);
+}
 
 await isolatedMcpDiscovery();
 
@@ -162,29 +235,35 @@ if (!hostHealth) {
   process.exit(1);
 }
 
-if (
-  hostHealth.connected !== true
-  && Number.isFinite(hostHealth.lastSeenAt)
-  && Date.now() - hostHealth.lastSeenAt < 120000
-) {
-  console.log('\n=== WAITING FOR ACTIVE EXTENSION RECONNECT (up to 30s) ===');
-  const reconnected = await waitForConnected(8766, 30000);
+if (hostHealth.connected !== true) {
+  console.log('\n=== WAITING FOR ACTIVE EXTENSION RECONNECT (up to 60s) ===');
+  const reconnected = await waitForConnected(8766, 60000);
   if (reconnected) hostHealth = reconnected;
 }
 
+if (hostHealth.connected === true && hostHealth.extension?.version !== expectedVersion) {
+  console.error(`\nFULL CHECKUP: FAIL — active extension ${hostHealth.extension?.version ?? 'unknown'} != ${expectedVersion}; reload/refresh the Chrome extension or restart Chrome.`);
+  process.exit(1);
+}
+
 let tempChrome = null;
+let activeMode = 'active';
 if (hostHealth.connected === true) {
-  console.log('\n=== ACTIVE EXTENSION (bridge 8766 already connected; skipping temporary Chrome) ===');
-} else {
+  console.log('\n=== ACTIVE EXTENSION (bridge 8766 connected; skipping temporary Chrome) ===');
+} else if (allowTempChrome) {
+  console.log('\n=== WARNING: --allow-temp-chrome: temporary headless Chrome, not the active extension ===');
   const launcherAttempt = await launchTempChrome();
   if (launcherAttempt.paired) {
     tempChrome = launcherAttempt;
+    activeMode = 'temp';
     console.log('\n=== LAUNCHER (temporary headless Chrome paired to bridge 8766) ===');
   } else {
-    console.log('\n=== LAUNCHER (temporary Chrome unavailable; using the active paired extension) ===');
-    console.log(launcherAttempt.error);
-    await stopTempChrome(launcherAttempt);
+    console.error(`\nFULL CHECKUP: FAIL — active extension not connected and temporary Chrome pairing failed: ${launcherAttempt.error}`);
+    process.exit(1);
   }
+} else {
+  console.error('\nFULL CHECKUP: FAIL — active extension not connected on 8766 after 60s. Start/connect the Chrome extension, or re-run with --allow-temp-chrome for an explicit headless fallback.');
+  process.exit(1);
 }
 
 async function launchTempChrome() {
@@ -292,5 +371,5 @@ try {
 }
 
 const passed = chatResult?.status === 0 && new RegExp(title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(chatResult.stdout ?? '');
-console.log(`\nFULL CHECKUP: ${passed ? 'PASS' : 'FAIL'} (default agent exit ${chatResult?.status ?? 'timeout/error'}, exact title ${passed ? 'yes' : 'no'}, fixture ${fixture.url})`);
+console.log(`\nFULL CHECKUP: ${passed ? 'PASS' : 'FAIL'} (default agent exit ${chatResult?.status ?? 'timeout/error'}, exact title ${passed ? 'yes' : 'no'}, fixture ${fixture.url}, active extension ${activeMode === 'active' ? 'yes' : 'temporary headless fallback (--allow-temp-chrome)'})`);
 process.exit(passed ? 0 : 1);

@@ -80,14 +80,25 @@ jobs:
           echo "CHROME_PATH=$CHROME_PATH" >> "$GITHUB_ENV"
 
       - name: Run verify (check, tests/gates, live E2E headless)
+        env:
+          HERMES_LIVE_E2E_CAPTURE_DIR: ${{ runner.temp }}/hermes-live-captures
         run: npm run verify
 
       - name: Validate extension manifest
         run: npm run validate:manifest
 
-      # Headed mode is informational: ubuntu runners have no display and no Edge,
-      # so headless Chromium is the blocking live gate (cross-browser is deferred
-      # to the 0.2.12 plan item). Xvfb lets the headed suite run when available.
+      - name: Upload visual E2E captures on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hermes-live-visual-captures
+          path: ${{ runner.temp }}/hermes-live-captures/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # Headed mode is informational: Ubuntu runners have no display and no Edge,
+      # so headless Chromium is the blocking live gate; cross-browser support has
+      # no target release assigned. Xvfb lets the headed suite run when available.
       - name: Install Xvfb (headed live, informational)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb
       - name: Run live E2E (headed, informational)

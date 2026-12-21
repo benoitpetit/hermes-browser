@@ -70550,6 +70550,7 @@ function buildChromeArgs({ profile, extension: extension2, debugPort, headless, 
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-dev-shm-usage",
+    "--hide-scrollbars",
     ...headless ? ["--headless=new"] : [],
     url2
   ];
@@ -70956,7 +70957,7 @@ async function start() {
 `);
   }).catch(() => {
   });
-  const mcp = new McpServer({ name: "hermes-browser", version: "0.2.11" });
+  const mcp = new McpServer({ name: "hermes-browser", version: "0.2.12" });
   const tools = createBrowserTools(broker, {
     extensionId,
     port,

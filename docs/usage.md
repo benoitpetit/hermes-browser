@@ -1,6 +1,6 @@
 # Usage
 
-This page covers everyday browser control. The complete 87-tool reference is [MCP tools](tools.md); use those tool names when calling Hermes directly.
+This page covers everyday browser control. The complete 106-tool reference is [MCP tools](tools.md); use those tool names when calling Hermes directly.
 
 ## Configuration and environment
 - `CHROME_PATH` overrides the Chrome/Chromium executable used by `browser_launch`, the launcher CLI, real-site capture, and live tests; otherwise it is auto-detected.
@@ -8,7 +8,7 @@ This page covers everyday browser control. The complete 87-tool reference is [MC
 - `HERMES_BROWSER_PORT`, `HERMES_BROWSER_EXTENSION_ID`, `HERMES_BROWSER_TOKEN`, `HERMES_BROWSER_TOKEN_FILE`, and `REA_CLI` are documented in the main [README configuration table](../README.md#configuration).
 
 ## Default runtime and approval
-This setup enables `hermes-browser` in the CLI platform toolsets (`platform_toolsets.cli`), so a default Hermes session exposes `mcp__hermes_browser__*` without needing `-t hermes-browser`. Verify with `hermes tools list` and a default chat. The plugin is trusted (0.2.8), so browser tools should not require per-call approval; terminal/shell approvals remain. The bridge is owned by the Hermes host gateway and runs in background on 127.0.0.1:8766; it persists across chat sessions. Do not start a second standalone/bridge on 8766. If the bridge/extension is unavailable, check `browser_status`/`browser_tabs`, then the gateway/extension pairing; do not launch a competing bridge or fall back to Chromium/Puppeteer.
+This setup enables `hermes-browser` in the CLI platform toolsets (`platform_toolsets.cli`), so a default Hermes session exposes `mcp__hermes_browser__*` without needing `-t hermes-browser`. Verify with `hermes tools list` and a default chat. The plugin manifest uses the schema-valid `full` trust value. This does not override the MCP client's configured approval policy or terminal/shell approvals. The bridge is owned by the Hermes host gateway and runs in background on 127.0.0.1:8766; it persists across chat sessions. Do not start a second standalone/bridge on 8766. If the bridge/extension is unavailable, check `browser_status`/`browser_tabs`, then the gateway/extension pairing; do not launch a competing bridge or fall back to Chromium/Puppeteer.
 
 ## Choose and control a tab
 1. Ask the agent to call `browser_status` (bridge/attached tabs) and `browser_tabs` (all controllable tabs).
@@ -18,6 +18,9 @@ This setup enables `hermes-browser` in the CLI platform toolsets (`platform_tool
 5. Pass `tab_id` explicitly only when working in another tab; otherwise the selected tab is used.
 
 Actions that send input (`click`, `fill`, `type`, `press`, `scroll`, `hover`, `drag`, `check`) activate the tab when needed and report `activated: true`. Read-only actions can work on a background tab. `browser_fill` verifies the value was retained; `browser_check` uses native clicks and a bounded DOM fallback for checkbox/radio state (radio unchecks are not forced). `browser_fill_form` fills text/select/check controls in order. `browser_snapshot` returns interactive controls in `elements` (each with a `ref`), not `controls`. `browser_tabs_open` waits for the new tab to reach its URL before attaching it and rejects privileged pages. `browser_tabs_close_many` takes 1–100 IDs; `browser_tabs_duplicate` attaches the copy; `browser_tabs_move` supports `window_id`/`index` and `-1` appends.
+
+## Visual overlay and screenshots
+When Hermes controls a tab, the extension shows a page-local viewport frame, ambient particles, and a cursor that remains visible while idle; action movement and click effects are transient, and target focus is highlighted for relevant controls. The overlay is `pointer-events: none` and does not change page layout. `browser_screenshot` hides the overlay for the CDP capture and restores it in a `finally` path, including when capture fails, so the returned image does not contain Hermes' visual layer. This guarantee applies to captures routed through Hermes Browser; screenshots produced by OS tools or other browser automation are outside that path and may include the in-page overlay.
 
 For short ordered interactions on one tab, `browser_batch` runs up to 20 actions and stops on failure. `browser_workflow` runs up to 50 steps with per-step retries, optional continue-on-error, and delay; it is a manual one-shot runner and does not run in the background. Use `browser_record` for recording/replay and `browser_schedule` for scheduled jobs.
 

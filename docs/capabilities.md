@@ -1,8 +1,8 @@
-# Capability and limits matrix (0.2.11)
+# Capability and limits matrix (0.2.12)
 
-Hermes Browser 0.2.11 exposes **106 MCP tools**; 105 are exercised by the automated live E2E suite and `browser_downloads_show` is the documented OS-GUI exception. This matrix maps each capability area to its tools and states the known limits or deferred work.
+Hermes Browser 0.2.12 exposes **106 MCP tools**; 105 are exercised by the automated live E2E suite and `browser_downloads_show` is the documented OS-GUI exception. This matrix maps each capability area to its tools and states the known limits or deferred work.
 
-| Area | Tools (0.2.11) | Status | Limits / deferred |
+| Area | Tools (0.2.12) | Status | Limits / deferred |
 |---|---|---|---|
 | Setup, pairing, extension | `browser_setup`, `browser_pair`, `browser_status`, `browser_rotate_token`, `browser_extension`, `browser_launch` | Shipped | Token stays local; extension reload/open page require explicit `consent: true`; `browser_launch` starts an isolated Chrome only. |
 | Tabs and windows | `browser_tabs`, `browser_select_tab`, `browser_activate_tab`, `browser_tabs_open`, `browser_tabs_focus`, `browser_tabs_close`, `browser_tabs_close_many`, `browser_tabs_pin`, `browser_tabs_unpin`, `browser_tabs_duplicate`, `browser_tabs_move`, `browser_tabs_group`, `browser_tabs_ungroup`, `browser_tabs_discard`, `browser_tabs_restore`, `browser_tabs_search`, `browser_tab_groups`, `browser_sessions`, `browser_windows_list`, `browser_windows_open`, `browser_windows_focus`, `browser_windows_close`, `browser_windows_set_bounds` | Shipped | Chrome may replace a discarded tab with a new placeholder id; `browser_tabs_discard` returns the surviving ids and the server remaps the session's tracked tabs. `browser_sessions` restores recently closed tabs/windows. |
@@ -17,13 +17,13 @@ Hermes Browser 0.2.11 exposes **106 MCP tools**; 105 are exercised by the automa
 | Bookmarks and history | `browser_bookmarks_list`, `browser_bookmarks_create`, `browser_bookmarks_remove`, `browser_bookmarks_export`, `browser_bookmarks_import`, `browser_history_list`, `browser_history_delete`, `browser_history_export`, `browser_history_import` | Shipped | Import/export JSON is bounded (default 100, max 500 items), validates http(s)/file URLs for bookmarks and http(s) for history, never executes content, redacts URLs by default, and rejects files outside the allowed output roots. |
 | MCP integration | Tools + resources `hermes-browser://status`, `://tabs`, `://snapshot`, `://tabs/{tab_id}/snapshot` + prompts `browser_investigate_page`, `browser_workflow` + progress notifications + structured errors | Shipped | Resources read the same redacted JSON as the corresponding tools; prompts only return text instructions. |
 | Schema and contract | `docs/schemas/tools.schema.json` (`hermes-browser-tools/1`), `npm run export:schemas`, `npm run check:schemas` | Shipped | Additive contract: fields are added, never renamed/removed; a breaking change requires a new contract version and a deprecation period of at least one minor release. `check:schemas` fails on drift. |
-| CI | `npm test`, `npm run check`, `npm run validate:manifest`, `npm run verify`, coverage/docs/schema/capability gates, redaction/schema fuzz tests, performance budgets, `npm audit --audit-level=high`, headless live E2E (blocking) + headed under Xvfb (informational) | Shipped | Ubuntu runners have no Edge; real cross-browser coverage is the 0.2.12 deferred item. CI fails on missing live coverage, missing docs, schema drift or version mismatch. |
-| Compatibility | Server 0.2.11 / extension 0.2.10 and the reverse | Contract additive | New tools return a clear error from an older extension (unknown method); older tools keep working with the new server. The two-way matrix is contract-tested rather than rerun per release. |
-| Deferred to 0.2.12 | Per-site host permissions, real cross-browser support, extension i18n/accessibility, remote/multi-browser bridge | Planned | Explicitly out of 0.2.11 scope; see `PLAN-0.2.11.md`. |
+| CI | `npm test`, `npm run check`, `npm run validate:manifest`, `npm run verify`, coverage/docs/schema/capability gates, redaction/schema fuzz tests, performance budgets, `npm audit --audit-level=high`, headless live E2E (blocking) + headed under Xvfb (informational) | Shipped | Headless Chromium is the blocking browser gate; cross-browser support/testing is not currently scheduled for a specific release. CI fails on missing live coverage, missing docs, schema drift or version mismatch. |
+| Compatibility | Server/plugin and extension must be updated together | Matching versions are release-checked | Mixed-version combinations are not guaranteed unless separately tested. |
+| Deferred (not scheduled) | Per-site host permissions, real cross-browser support, extension i18n/accessibility, remote/multi-browser bridge | Not included | These items have no target release assigned. |
 
 ## Validation notes
 
 - `npm run verify` (build, static checks, manifest, versions, bundle, capabilities, coverage, docs, schema, unit tests and live E2E) is the release gate.
 - `server/standalone.cjs` embeds the MCP server version; rebuild after bumping `server/server.mjs`.
 - `npm run clean` removes only the git-ignored `dist/`, `hermes-browser-extension/` and `coverage/` directories.
-- Release assets and SHA-256 checksums are produced locally by `node scripts/build-release.mjs v0.2.11` into the git-ignored `dist/` directory. Nothing is pushed, tagged or published without explicit user validation.
+- Release assets and SHA-256 checksums are produced locally by `node scripts/build-release.mjs v0.2.12` into the git-ignored `dist/` directory. Nothing is pushed, tagged or published without explicit user validation.

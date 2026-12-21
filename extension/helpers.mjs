@@ -46,6 +46,10 @@ export function normalizeHttpUrl(value) {
   return url.toString();
 }
 
+export function mouseButtonBits(button) {
+  return ({ left: 1, right: 2, middle: 4 })[button] ?? 1;
+}
+
 export async function ensureTabForeground(options) {
   const {
     tabId,

@@ -71,7 +71,7 @@ Destructive or state-changing tools say so in their descriptions. Confirm with t
 | `browser_scroll` | Scroll by a bounded number of pixels. |
 | `browser_scroll_to` | Scroll a referenced control into view. |
 | `browser_wait` | Wait for load, text, element, URL, or delay. |
-| `browser_screenshot` | Capture viewport, full-page, or element screenshots; returns image content. Prefer viewport for visual checks; full-page can be slow/large. |
+| `browser_screenshot` | Capture viewport, full-page, or element screenshots; returns image content. Element (`ref`) captures clip to the element's document region (including scrolled sections); viewport `max_width` captures keep the current scroll offset. Prefer viewport for visual checks; full-page can be slow/large. |
 | `browser_visual_diff` | Compare a 0600 baseline PNG with the current page (viewport/full-page/element via ref) or another PNG; tolerance and changed-pixel ratio, severity, optional annotated diff, 0600 outputs and temp capture cleanup. |
 | `browser_dialog` | Inspect, accept, or dismiss JavaScript dialogs. |
 

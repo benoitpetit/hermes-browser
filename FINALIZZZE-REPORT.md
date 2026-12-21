@@ -330,3 +330,74 @@ Verification after the decisions: `npm test` PASS 247/247, `npm run check` PASS,
 - Third CI cycle: the runner's Chromium also restricts `Emulation.setTimezoneOverride` (`Timezone override is only available to trusted clients`). The same tolerant handling now covers timezone and geolocation (warning recorded, values reported as applied only when they really are), `browser_clear_emulation` ignores the same restriction, and `scripts/live-e2e.mjs` checks the real page timezone/geolocation only when the Chrome build allows the override (and asserts the tool does not claim an unapplied override).
 - Subsequent CI cycles on the runner's Chromium uncovered additional robustness races, all fixed on `main`: the live `callTool` timeout now names the tool (`70d3d8c`); `browser_batch`/fill retries once when the value is not retained (`faf218c`); `captureScreenshot` activates a background tab for the capture, waits for its viewport size to settle, and restores the previously active tab (`ecb3d2f`, `b98c6df`); the Chrome probe step retries up to 3 times on runner flakes (`c18457f`).
 - Result: the `Checks` workflow on `main` is green (`b98c6df` and the report commit that follows), the Release workflow re-cut and published `v0.2.11` from the final commit, and the assets/checksums were re-verified.
+
+## finalizzze run 2026-12-21 (full, standard)
+
+Run: 2026-12-21 - branch `finalizzze/2026-12-21` - mode: full - profile: standard - stack: JS/TS (Node 20+ ESM, Chrome MV3 extension, MCP server)
+
+Verdict: READY (core verdict `READY`; local checks and hosted CI are green on `b8632a1`; PR merge and the post-merge `main` CI remain release gates).
+
+## Initial state (2026-12-21)
+
+- User scope: complete Finalizzze pass, comprehensive docs update, prepare version 0.2.12, repair issues, verify CI, commit/push, then merge the PR and create v0.2.12. Follow-up scope added continuous particles while the frame is visible, a clean frame entrance, cursor arrival/edge parking, visual cleanup on manual tab detach, and native Hermes Desktop MCP compatibility. The user explicitly requested a full project documentation update, including the README.
+- Git: base `d91a6816b4c10c56f17fff7829bd9b70601cfd7e` (`main`, tracking `origin/main`); working branch `finalizzze/2026-12-21`; WIP snapshot `7302acb` (`wip: snapshot current 0.2.11 work`), 18 paths, 1,928 insertions / 94 deletions; report ledger excluded from WIP and kept tracked separately.
+- Stack/version at snapshot: package `0.2.11`; Chrome MV3 extension, Node 20+ ESM; no workspace manifest observed yet (verify in audit).
+- Snapshot scope: all 18 dirty paths explicitly covered by the user's "commit all" instruction; no `.finalizzze/` evidence files included.
+- Pre-snapshot secrets: `core/cli.js secret-scan --json --history` -> 145 scanned, 7 skipped, tree findings 0, history findings 0 (2026-12-21).
+- Phase 1 Audit: baseline `npm run verify` PASS (59.3 s), `npm run validate:manifest` PASS (154 ms), `npm audit --audit-level=high` PASS (0 vulnerabilities); secret scan 145 files scanned / 7 skipped / 0 tree findings / 0 history findings. Inventory: 27 root entries, 51 test files, 10 Markdown files under `docs/` including its index, 2 GitHub workflows; no env/backup/temp/cache parasites, tracked ignored files, merge markers, or source TODO/FIXME/HACK/XXX. No suspect unused dependencies found. No workspace/monorepo manifest is present.
+- Audit findings/plan: fix stale tool-count/version and overlay/privacy claims; verify docs against the source, scripts, manifest, and CI; correct stale maintainer commands and version literals; move release notes to 0.2.12 and reconcile capability/deferred-work claims; add tests where a runtime behavior is modified; rerun the full verification/audit and report the exact CI outcome.
+- Phase 2 Clean: no current clear parasite files or misplaced items; no quarantine moves. `.finalizzze/`, generated `dist/`, `node_modules/`, vendored assets, and the prior verified quarantine remain untouched. Ambiguous/prior-kept items are preserved. `git diff --check` and `npm run check` PASS (148 hard capability checks; 0 hard failures, 2 documented warnings).
+- Phase 3 Code: no provably dead code or unused dependencies found. Fixed a release-helper drift: the 0.2.11 bump helper changed package/plugin/manifest/changelog but omitted `server/server.mjs`, the standalone build, and the current Hermes skill; it now updates the source/skill, rebuilds the bundle, and validates versions. Added a regression test for stale generated bundle versions and changed `release -- check` to run the full version checker (including server source/bundle, skill, and optional changelog) rather than checking manifests alone. The 0.2.12 overlay adds a 220 ms eased frame fade, continuous edge-particle motion (paused for screenshot captures and disabled/reduced for `prefers-reduced-motion`), a one-shot cursor entrance, and eased parking at the nearest screen edge after actions without adding an automation wait. Manual toolbar detachment cleans the overlay before CDP release; a regression test covers that ordering. The live E2E screenshot path is temp-scoped, waits for hidden-overlay paint before capture, refreshes references after scroll settles, and keeps visual-diff severity probes on a fixed-size page. Added native-Hermes Desktop MCP installation guidance and regression checks around the portable `com.nousresearch.hermes` manifest. Verified `npm run verify` PASS (263/263 unit tests; 148/148 hard capability checks; live headless E2E including direct overlay screenshots and reduced-motion behavior), `npm run validate:manifest` PASS, `npm run release -- check --changelog` PASS for 0.2.12, and `npm audit --audit-level=high` PASS (0 vulnerabilities).
+
+## Final A-Z re-audit and report completion (2026-12-21)
+
+### Phase 4 — Docs
+
+- Updated `README.md` to correct the tool count to 106, the capability matrix version to 0.2.12, describe the persistent overlay and screenshot exclusion, and link native Hermes Desktop setup. Updated `CHANGELOG.md`, `CONTRIBUTING.md`, `docs/README.md`, capability/usage/security/capture/release guides, `docs/tools.md`, the generated tool schema, both project Hermes skills, and workflow comments to reflect the current runtime, visual overlay/screenshot behavior, 106 tools, and 0.2.12 version mirrors. Added guidance for the native Hermes Desktop app: install the portable MCP plugin in the active gateway profile, distinguish local from remote gateways, and verify tool discovery.
+- The user subsequently authorized a full documentation update; the prior README approval gate is resolved. README claims now agree with the verified 106-tool / 0.2.12 tree and clarify that MCP screenshots omit the overlay, while direct OS desktop captures may include it. Full README correction and claim-by-claim verification are complete.
+- Local Markdown/file links and anchors: 69 checked across 18 tracked Markdown files; 0 broken.
+
+### Phase 5 — Git
+
+- `.gitignore` already excludes `.finalizzze/`; generated `dist/` and `node_modules/` remain ignored and untouched. No untracked paths, tracked-but-ignored paths, tracked env/key files, or whitespace errors remain. No history rewrite, tag, or release was performed.
+- The version-preparation and release-helper commits use the working branch / PR guidance; they do not instruct maintainers to push `main` or tag before approval.
+- Branch audit before merge: `finalizzze/2026-12-20`, `docs/user-coherence-e2e`, `docs/readme-illustrations`, `feat/hermes-browser-setup-token-docs`, and `feat/setup-docs-token-recovery` are all ancestors of `origin/main` (0 unique commits each). Only `finalizzze/2026-12-21` remains unmerged; its 15 commits, including the overlay screenshot fix, are scoped to PR #1, so merging that PR loses no branch work.
+
+### Phase 6 — Report / A-Z
+
+- Re-audit: 27 root entries; 153 tracked files; 51 test files; 18 tracked Markdown files. No active parasite files or source TODO/FIXME/HACK/XXX markers found outside the generated standalone bundle; no workspace manifest or tracked env/key file found. No documentation findings remain.
+- `npm run verify` on the current local tree: PASS; 264/264 unit tests, 148/148 hard capability checks, 106/106 tool coverage (1 explicit OS-GUI exception), docs/schema/bundle checks pass, and the live headless E2E passes. Local screenshots omit and restore the overlay. Artifact from CI run #50813217877 shows 155 yellow antialias pixels in content but 0 at the frame edge; the direct overlay image has 4,340 yellow edge pixels. The E2E assertions now distinguish text antialiasing from the frame.
+- `npm run validate:manifest`: PASS. `npm audit --audit-level=high`: PASS, 0 vulnerabilities. `npm run release -- check --changelog`: PASS for 0.2.12 and all checked version carriers, including `docs/schemas/tools.schema.json`.
+- Core check comparison: `same` against the recorded baseline. Core verdict: READY. Hosted CI run #50816200132 passed on `b8632a1` (2m14s); PR merge and the post-merge `main` CI remain release gates. Current Hermes app session itself successfully called `mcp__hermes_browser__browser_status` and `browser_tabs`; status reported `connected: true`, extension `0.2.12`, and one attached/selected tab. This verifies tool access in the active app session, not a separate remote gateway/profile.
+- Secret scan via the Finalizzze core: 145 files scanned, 7 skipped, 0 tree findings; history scan completed with 0 findings and was not truncated. `gitleaks` is not installed. Quarantine verification: 3/3 entries verified, all retained with disposition `kept`; no prior-run quarantine was moved, restored, or purged.
+- Report disposition: keep `FINALIZZZE-REPORT.md` at the repository root (the unanswered disposition gate uses the documented keep default).
+
+## Functional fixes in this run
+
+| Commit | Finding / change | Evidence |
+|---|---|---|
+| `18c7d91` | Release version checks omitted generated / distributed mirrors. | Release-check and stale-mirror regression tests; full version checker. |
+| `1572729` | User and maintainer guides did not consistently reflect current capabilities and runtime behavior. | 69 local doc links/anchors resolve; docs/tool coverage checks pass. |
+| `e221d35` | Release helper suggested pushing `main` / tagging instead of preparing a branch for review. | Regression test asserts branch push guidance and no tag suggestion. |
+| `fcae4ab` | Prepared the 0.2.12 version and changelog release section. | `npm run release -- check --changelog` PASS. |
+| `6e0e269` | Generated JSON tool schema was a missed version mirror. | Schema drift test and `npm run check:versions` PASS. |
+| `bd26625` | Changed overlay capture hiding from `visibility:hidden` to `display:none !important`, preserving the previous display value/priority. | The screenshot itself was clean; a later CI artifact showed the old color-count assertion was a false positive. |
+| `c8ac5a8` | Added CI artifact upload and bounded yellow-pixel coordinates for failed screenshot captures. | Artifact from #50813217877 established that the 155 pixels were inside page content, with 0 frame-edge pixels; visible overlay had 4,340 edge pixels. |
+| `18ef8a6` | Changed E2E screenshot checks to distinguish frame-edge pixels from subpixel text antialiasing. | Uses a 500-pixel overall tolerance only for viewport capture and a 100-pixel edge threshold for viewport/full-page/section; targeted tests and full local verification pass. |
+| `b8632a1` | Removed total-yellow limits from full-page and section captures, where large page text can exceed the viewport threshold without indicating an overlay. | Targeted screenshot/capability tests pass 7/7; hosted CI run #50816200132 passed on this commit. |
+
+## Remaining
+
+### To fix
+
+- No known functional issue remains from the screenshot check; the CI detector now ignores subpixel text color fringes and checks the frame perimeter. Hosted CI run #50816200132 passed on `b8632a1`.
+
+### To decide / verify
+
+- The screenshot-threshold failures from runs #50807504362, #50811426086, and #50814785034 are resolved. Run #50816200132 passed on `b8632a1`. After committing this report update, require green CI for that exact new PR head, merge PR #1, then verify the `main` CI run before tagging/releasing v0.2.12.
+
+## Pre-push checklist (before report commit)
+
+- Working branch: `finalizzze/2026-12-21`; base: `d91a6816b4c10c56f17fff7829bd9b70601cfd7e` (`main`).
+- Local verification and core baseline comparison are green; secret tree/history scans are clean; quarantine is verified.
+- The user explicitly authorized pushing this branch, merging the PR after green CI, and creating v0.2.12. README corrections are included under the user's comprehensive documentation scope.
