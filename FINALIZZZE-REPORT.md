@@ -380,6 +380,7 @@ Verdict: UNVERIFIED (local checks are green; the README approval gate remains un
 | `e221d35` | Release helper suggested pushing `main` / tagging instead of preparing a branch for review. | Regression test asserts branch push guidance and no tag suggestion. |
 | `fcae4ab` | Prepared the 0.2.12 version and changelog release section. | `npm run release -- check --changelog` PASS. |
 | `6e0e269` | Generated JSON tool schema was a missed version mirror. | Schema drift test and `npm run check:versions` PASS. |
+| `bd26625` | CSS `visibility:hidden` could leave composited overlay pixels in headless CI screenshots. | Capture now removes the host from layout with `display:none !important`, restores the exact prior display declaration, and has nested-capture coverage; local live screenshots are overlay-free. |
 
 ## Remaining
 
@@ -389,7 +390,7 @@ Verdict: UNVERIFIED (local checks are green; the README approval gate remains un
 
 ### To decide / verify
 
-- Hosted CI: run #50803505205 exposed an overlay compositor race (155 yellow pixels in the viewport screenshot); the capture path now waits for hidden state to paint. Run #50805118232 exposed a live visual-diff fixture mismatch (`dimensions-changed` vs `different`) after navigating from a long page to a short one; the major-diff probe now changes the background on the same page. Run #50806309655 exposed a stale pre-capture viewport-size assertion after tab activation; the E2E now validates non-empty/non-blank screenshot output and compares full-page height against the returned viewport image. Each failure has a targeted regression test; local `npm run verify` passes with the corrected cases. Push this fix and require CI green on its exact SHA before merge/release.
+- Hosted CI: run #50807504362 on `e4fcb55` reproduced the screenshot leak (155 yellow pixels). Local diagnosis confirmed the captured viewport itself is clean on this machine; the overlay capture now uses `display:none !important` during CDP capture, preserves/restores any previous inline display value and priority, and has nested-capture coverage. `npm run verify`, `npm run validate:manifest`, `npm run release -- check --changelog`, and `npm audit --audit-level=high` all pass locally after `bd26625`; the exact pushed SHA still needs green hosted CI before merge/release.
 
 ## Pre-push checklist (before report commit)
 
