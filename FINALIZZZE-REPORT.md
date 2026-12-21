@@ -335,11 +335,11 @@ Verification after the decisions: `npm test` PASS 247/247, `npm run check` PASS,
 
 Run: 2026-12-21 - branch `finalizzze/2026-12-21` - mode: full - profile: standard - stack: JS/TS (Node 20+ ESM, Chrome MV3 extension, MCP server)
 
-Verdict: UNVERIFIED (core computed READY; lowered because the README approval gate remains unanswered and README still has stale 88-tool / 0.2.11 claims; hosted CI is not yet verified).
+Verdict: UNVERIFIED (local checks are green; the README approval gate remains unanswered and hosted CI has not yet run on the updated PR SHA).
 
 ## Initial state (2026-12-21)
 
-- User scope: complete Finalizzze pass, comprehensive docs update, prepare version 0.2.12, repair issues, verify CI, commit all changes and push. No tag or release requested.
+- User scope: complete Finalizzze pass, comprehensive docs update, prepare version 0.2.12, repair issues, verify CI, commit/push, then merge the PR and create v0.2.12. Follow-up scope added continuous particles while the frame is visible, a clean frame entrance, cursor arrival/edge parking, visual cleanup on manual tab detach, and native Hermes Desktop MCP compatibility. The user explicitly requested a full project documentation update, including the README.
 - Git: base `d91a6816b4c10c56f17fff7829bd9b70601cfd7e` (`main`, tracking `origin/main`); working branch `finalizzze/2026-12-21`; WIP snapshot `7302acb` (`wip: snapshot current 0.2.11 work`), 18 paths, 1,928 insertions / 94 deletions; report ledger excluded from WIP and kept tracked separately.
 - Stack/version at snapshot: package `0.2.11`; Chrome MV3 extension, Node 20+ ESM; no workspace manifest observed yet (verify in audit).
 - Snapshot scope: all 18 dirty paths explicitly covered by the user's "commit all" instruction; no `.finalizzze/` evidence files included.
@@ -347,14 +347,14 @@ Verdict: UNVERIFIED (core computed READY; lowered because the README approval ga
 - Phase 1 Audit: baseline `npm run verify` PASS (59.3 s), `npm run validate:manifest` PASS (154 ms), `npm audit --audit-level=high` PASS (0 vulnerabilities); secret scan 145 files scanned / 7 skipped / 0 tree findings / 0 history findings. Inventory: 27 root entries, 51 test files, 10 Markdown files under `docs/` including its index, 2 GitHub workflows; no env/backup/temp/cache parasites, tracked ignored files, merge markers, or source TODO/FIXME/HACK/XXX. No suspect unused dependencies found. No workspace/monorepo manifest is present.
 - Audit findings/plan: fix stale tool-count/version and overlay/privacy claims; verify docs against the source, scripts, manifest, and CI; correct stale maintainer commands and version literals; move release notes to 0.2.12 and reconcile capability/deferred-work claims; add tests where a runtime behavior is modified; rerun the full verification/audit and report the exact CI outcome.
 - Phase 2 Clean: no current clear parasite files or misplaced items; no quarantine moves. `.finalizzze/`, generated `dist/`, `node_modules/`, vendored assets, and the prior verified quarantine remain untouched. Ambiguous/prior-kept items are preserved. `git diff --check` and `npm run check` PASS (148 hard capability checks; 0 hard failures, 2 documented warnings).
-- Phase 3 Code: no provably dead code or unused dependencies found. Fixed a release-helper drift: the 0.2.11 bump helper changed package/plugin/manifest/changelog but omitted `server/server.mjs`, the standalone build, and the current Hermes skill; it now updates the source/skill, rebuilds the bundle, and validates versions. Added a regression test for stale generated bundle versions and changed `release -- check` to run the full version checker (including server source/bundle, skill, and optional changelog) rather than checking manifests alone. Verified release dry-run `0.2.11 -> 0.2.12`, the adversarial release-check test, `npm run check` PASS, `npm test` PASS (258/258), and headless live E2E PASS including the three screenshot-overlay exclusion/restore cases.
+- Phase 3 Code: no provably dead code or unused dependencies found. Fixed a release-helper drift: the 0.2.11 bump helper changed package/plugin/manifest/changelog but omitted `server/server.mjs`, the standalone build, and the current Hermes skill; it now updates the source/skill, rebuilds the bundle, and validates versions. Added a regression test for stale generated bundle versions and changed `release -- check` to run the full version checker (including server source/bundle, skill, and optional changelog) rather than checking manifests alone. The 0.2.12 overlay adds a 220 ms eased frame fade, continuous edge-particle motion (paused for screenshot captures and disabled/reduced for `prefers-reduced-motion`), a one-shot cursor entrance, and eased parking at the nearest screen edge after actions without adding an automation wait. Manual toolbar detachment already cleaned the overlay before CDP release; a regression test now covers that ordering. The live E2E screenshot path is temp-scoped, and the scroll test refreshes references after the scroll settles. Added native-Hermes Desktop MCP installation guidance and regression checks around the portable `com.nousresearch.hermes` manifest. Verified `npm run verify` PASS (262/262 unit tests; 148/148 hard capability checks; live headless E2E including direct overlay screenshots and reduced-motion behavior), `npm run validate:manifest` PASS, `npm run release -- check --changelog` PASS for 0.2.12, and `npm audit --audit-level=high` PASS (0 vulnerabilities).
 
 ## Final A-Z re-audit and report completion (2026-12-21)
 
 ### Phase 4 — Docs
 
-- Updated `CHANGELOG.md`, `CONTRIBUTING.md`, `docs/README.md`, capability/usage/security/capture/release guides, `docs/tools.md`, the generated tool schema, both project Hermes skills, and the workflow comments to reflect the current runtime, visual overlay/screenshot behavior, 106 tools, and 0.2.12 version mirrors.
-- README gate timed out without approval of a concrete draft. No README edit was made during this docs phase. The README still says `All 88 tool names` and `Capabilities and limits (0.2.11)`; both conflict with the verified 106-tool / 0.2.12 tree. A prior overlay sentence in the README is part of the pre-existing branch snapshot and was not changed in this phase. Full README correction and claim-by-claim approval remain open.
+- Updated `README.md` to correct the tool count to 106, the capability matrix version to 0.2.12, describe the persistent overlay and screenshot exclusion, and link native Hermes Desktop setup. Updated `CHANGELOG.md`, `CONTRIBUTING.md`, `docs/README.md`, capability/usage/security/capture/release guides, `docs/tools.md`, the generated tool schema, both project Hermes skills, and workflow comments to reflect the current runtime, visual overlay/screenshot behavior, 106 tools, and 0.2.12 version mirrors. Added guidance for the native Hermes Desktop app: install the portable MCP plugin in the active gateway profile, distinguish local from remote gateways, and verify tool discovery.
+- The user subsequently authorized a full documentation update; the prior README approval gate is resolved. README claims now agree with the verified 106-tool / 0.2.12 tree and clarify that MCP screenshots omit the overlay, while direct OS desktop captures may include it. Full README correction and claim-by-claim verification are complete.
 - Local Markdown/file links and anchors: 69 checked across 18 tracked Markdown files; 0 broken.
 
 ### Phase 5 — Git
@@ -364,10 +364,10 @@ Verdict: UNVERIFIED (core computed READY; lowered because the README approval ga
 
 ### Phase 6 — Report / A-Z
 
-- Re-audit: 27 root entries; 153 tracked files; 51 test files; 18 tracked Markdown files. No active parasite files or source TODO/FIXME/HACK/XXX markers found outside the generated standalone bundle; no workspace manifest or tracked env/key file found. The only outstanding documentation finding is the README mismatch above.
-- `npm run verify` on the current tree: PASS; 259/259 unit tests, 148/148 hard capability checks, 106/106 tool coverage (1 explicit OS-GUI exception), docs/schema/bundle checks pass, and the live headless E2E passes. The two capability warnings remain documented: Chrome Web Store auto-update is not automated; `browser_downloads_show` opens an OS GUI and is excluded from automation.
+- Re-audit: 27 root entries; 153 tracked files; 51 test files; 18 tracked Markdown files. No active parasite files or source TODO/FIXME/HACK/XXX markers found outside the generated standalone bundle; no workspace manifest or tracked env/key file found. No documentation findings remain.
+- `npm run verify` on the current tree: PASS; 262/262 unit tests, 148/148 hard capability checks, 106/106 tool coverage (1 explicit OS-GUI exception), docs/schema/bundle checks pass, and the live headless E2E passes. Direct CDP captures show the overlay when visually controlled, while normal browser screenshots remain overlay-free; a reduced-motion capture disables ambient particle motion and shortens the frame fade. The two capability warnings remain documented: Chrome Web Store auto-update is not automated; `browser_downloads_show` opens an OS GUI and is excluded from automation.
 - `npm run validate:manifest`: PASS. `npm audit --audit-level=high`: PASS, 0 vulnerabilities. `npm run release -- check --changelog`: PASS for 0.2.12 and all checked version carriers, including `docs/schemas/tools.schema.json`.
-- Core check comparison: `same` against the recorded baseline. Core verdict: READY. Final report verdict is intentionally lowered to UNVERIFIED because the README gate is unanswered and stale README claims remain; hosted GitHub CI is also pending a PR run.
+- Core check comparison: `same` against the recorded baseline. Core verdict: READY. Final report verdict remains UNVERIFIED until hosted CI passes on the updated PR SHA. Current Hermes app session itself successfully called `mcp__hermes_browser__browser_status` and `browser_tabs`; status reported `connected: true`, extension `0.2.12`, and one attached/selected tab. This verifies tool access in the active app session, not a separate remote gateway/profile.
 - Secret scan via the Finalizzze core: 145 files scanned, 7 skipped, 0 tree findings; history scan completed with 0 findings and was not truncated. `gitleaks` is not installed. Quarantine verification: 3/3 entries verified, all retained with disposition `kept`; no prior-run quarantine was moved, restored, or purged.
 - Report disposition: keep `FINALIZZZE-REPORT.md` at the repository root (the unanswered disposition gate uses the documented keep default).
 
@@ -385,15 +385,14 @@ Verdict: UNVERIFIED (core computed READY; lowered because the README approval ga
 
 ### To fix
 
-- None in code or local verification. Do not claim the documentation phase complete while the README mismatch remains.
+- None in code or local documentation. Hosted CI must pass on the pushed SHA before the merge/release gate.
 
 ### To decide / verify
 
-- README: approve a concrete correction for the stale 88-tool and 0.2.11 claims (the README skill gate requires approval). Until then, keep it unchanged.
-- Hosted CI: a branch push alone does not trigger this repository's `main`-push / PR-target workflow; open a PR to `main` and verify checks for the exact pushed SHA. Do not merge.
+- Hosted CI: PR #1 failed on the old SHA at the controlled-page screenshot because its output path was hard-coded to this workstation's scratch directory. The harness now writes under its own temp directory and refreshes the scroll ref after settling; `npm run verify` passes locally on the current working tree. Push the updated branch, require CI green on that exact SHA, then merge and create the release as explicitly requested.
 
 ## Pre-push checklist (before report commit)
 
 - Working branch: `finalizzze/2026-12-21`; base: `d91a6816b4c10c56f17fff7829bd9b70601cfd7e` (`main`).
 - Local verification and core baseline comparison are green; secret tree/history scans are clean; quarantine is verified.
-- One known documentation gate remains; no tag, release, or merge is authorized. User explicitly authorized pushing the working branch.
+- The user explicitly authorized pushing this branch, merging the PR after green CI, and creating v0.2.12. README corrections are included under the user's comprehensive documentation scope.

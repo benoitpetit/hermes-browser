@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import { readFile } from 'node:fs/promises';
 import {
   OVERLAY_COLOR,
   visualCleanupExpression,
@@ -10,7 +11,7 @@ import {
 } from '../extension/visual-overlay.mjs';
 
 function createOverlayContext() {
-  const state = { host: null, timers: new Map(), nextTimerId: 1 };
+  const state = { host: null, timers: new Map(), nextTimerId: 1, animationEnd: null };
   const makeClassList = () => {
     const values = new Set();
     return {
@@ -38,6 +39,7 @@ function createOverlayContext() {
       getBoundingClientRect() { return { x: 0, y: 0, width: 0, height: 0 }; },
       setAttribute(name, value) { attributes.set(name, String(value)); },
       getAttribute(name) { return attributes.get(name) ?? null; },
+      removeAttribute(name) { attributes.delete(name); },
       remove() {
         this.isConnected = false;
         if (state.host === this) state.host = null;
@@ -59,6 +61,12 @@ function createOverlayContext() {
         },
       };
       node.attachShadow = () => { node.shadowRoot = shadow; return shadow; };
+    } else if (tagName === 'cursor') {
+      node.querySelector = (selector) => selector === 'svg' ? {
+        addEventListener(type, callback) {
+          if (type === 'animationend') state.animationEnd = callback;
+        },
+      } : null;
     }
     return node;
   };
@@ -87,16 +95,20 @@ function createOverlayContext() {
 test('overlay source contains only the viewport frame, particles, and action cursor/target', () => {
   assert.equal(OVERLAY_COLOR.toLowerCase(), '#e9c503');
   const source = visualSetupExpression();
-  assert.match(source, /const OVERLAY_VERSION = '13';/);
+  assert.match(source, /const OVERLAY_VERSION = '14';/);
   for (const selector of ['hv-frame', 'hv-particles', 'hv-cursor', 'hv-target', 'hv-ring']) {
     assert.ok(source.includes(selector), `missing ${selector}`);
   }
   assert.match(source, /inset: 3px/);
-  assert.doesNotMatch(source, /hv-(?:typing|scroll|state|capture|selection|line)/);
-  assert.doesNotMatch(source, /\binfinite\b/, 'ambient effects must not loop');
-  assert.match(source, /opacity: var\(--hv-rest-opacity/,
-    'particles should remain visible after their one-shot entrance');
-  assert.match(source, /1 both/);
+  assert.doesNotMatch(source, /(?<!data-)hv-(?:typing|scroll|state|capture|selection|line)/);
+  assert.equal((source.match(/\binfinite\b/g) ?? []).length, 1, 'only ambient particles may loop');
+  assert.match(source, /hv-particle-drift/);
+  assert.match(source, /\.hv-frame\.hv-active ~ \.hv-particles \.hv-particle/);
+  assert.match(source, /prefers-reduced-motion: reduce/);
+  assert.match(source, /data-hv-capture-hidden/);
+  assert.match(source, /hv-cursor-arrive/);
+  assert.match(source, /hv-idle/);
+  assert.match(source, /transition: opacity 220ms/);
 });
 
 test('setup and show are idempotent and cleanup removes the controlled overlay', () => {
@@ -159,16 +171,36 @@ test('mouse cursor stays visible while idle and after transient action cleanup',
 
   const cursor = state.host.shadowRoot.querySelector('.hv-cursor');
   assert.equal(cursor.classList.contains('hv-active'), true);
-  assert.equal(cursor.style.getPropertyValue('--hv-cx'), '512px');
-  assert.equal(cursor.style.getPropertyValue('--hv-cy'), '384px');
+  assert.equal(cursor.classList.contains('hv-idle'), true);
+  assert.equal(cursor.classList.contains('hv-entering'), true);
+  assert.equal(cursor.style.getPropertyValue('--hv-cx'), '980px');
+  assert.equal(cursor.style.getPropertyValue('--hv-cy'), '522px');
+  assert.equal(typeof state.animationEnd, 'function');
+  state.animationEnd();
+  assert.equal(cursor.classList.contains('hv-entering'), false, 'the entrance class should clear when the one-shot animation ends');
 
   assert.equal(vm.runInContext(visualShowExpression({ action: 'click', rect: { x: 10, y: 20, width: 80, height: 30 } }), context), true);
+  assert.equal(cursor.classList.contains('hv-idle'), false);
   assert.equal(vm.runInContext(visualEndExpression({ action: 'click' }), context), true);
   const [timerId, timer] = [...state.timers.entries()][0];
   timer.callback();
   state.timers.delete(timerId);
   assert.equal(cursor.classList.contains('hv-active'), true);
   assert.equal(cursor.classList.contains('hv-click'), false);
+  assert.equal(cursor.classList.contains('hv-idle'), true);
+  assert.equal(cursor.style.getPropertyValue('--hv-cx'), '16px');
+});
+
+test('manual extension disconnect removes the overlay before releasing the debugger', async () => {
+  const source = await readFile(new URL('../extension/background.js', import.meta.url), 'utf8');
+  const detachBody = source.match(/async function detachTab\(tabId\) \{([\s\S]*?)\n\}/)?.[1] ?? '';
+  const clearIndex = detachBody.indexOf('await clearControlOverlay(tabId)');
+  const debuggerDetachIndex = detachBody.indexOf('await chrome.debugger.detach({ tabId })');
+
+  assert.ok(clearIndex >= 0, 'manual detachment must clean up the visual overlay');
+  assert.ok(debuggerDetachIndex > clearIndex, 'overlay cleanup must complete before CDP is detached');
+  assert.match(source, /if \(attachedTabs\.has\(tab\.id\)\) await detachTab\(tab\.id\)/,
+    'the extension action must route its manual disconnect through detachTab');
 });
 
 test('overlay stays hidden only during screenshot capture and restores after nested captures', () => {
@@ -181,11 +213,13 @@ test('overlay stays hidden only during screenshot capture and restores after nes
   assert.equal(typeof overlay.restoreAfterCapture, 'function');
   assert.equal(overlay.hideForCapture(), true);
   assert.equal(state.host.style.visibility, 'hidden');
+  assert.equal(state.host.getAttribute('data-hv-capture-hidden'), 'true');
   assert.equal(overlay.hideForCapture(), true);
   assert.equal(overlay.restoreAfterCapture(), true);
   assert.equal(state.host.style.visibility, 'hidden');
   assert.equal(overlay.restoreAfterCapture(), true);
   assert.equal(state.host.style.visibility, '');
+  assert.equal(state.host.getAttribute('data-hv-capture-hidden'), null);
   assert.equal(overlay.restoreAfterCapture(), false);
   assert.equal(state.host.shadowRoot.querySelector('.hv-frame').classList.contains('hv-active'), true);
   assert.equal(state.host.shadowRoot.querySelector('.hv-cursor').classList.contains('hv-active'), true);

@@ -13,10 +13,17 @@ const SHARED_STYLE = `
       inset 0 0 56px 10px rgba(233, 197, 3, 0.12),
       0 0 12px 1px rgba(233, 197, 3, 0.2);
     opacity: 0;
-    transition: opacity 180ms ease-out;
+    transition: opacity 220ms cubic-bezier(0.16, 1, 0.3, 1);
   }
   .hv-frame.hv-active { opacity: 1; }
-  .hv-particles { position: fixed; inset: 0; overflow: hidden; }
+  .hv-particles {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    opacity: 0;
+    transition: opacity 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .hv-frame.hv-active ~ .hv-particles { opacity: 1; }
   .hv-particle {
     position: absolute;
     width: var(--hv-s, 3px);
@@ -25,13 +32,17 @@ const SHARED_STYLE = `
     background: #E9C503;
     box-shadow: 0 0 6px 1px rgba(233, 197, 3, 0.85), 0 0 14px 3px rgba(233, 197, 3, 0.35);
     opacity: 0;
-    animation: hv-particle-enter var(--hv-dur, 1.5s) ease-out var(--hv-delay, 0s) 1 both;
+    animation: hv-particle-drift var(--hv-dur, 3.2s) ease-in-out var(--hv-delay, 0s) infinite alternate;
+    animation-play-state: paused;
   }
-  @keyframes hv-particle-enter {
-    0% { opacity: 0; transform: translate3d(0, 0, 0) scale(0.35); }
-    20% { opacity: var(--hv-o, 0.65); }
-    68% { opacity: var(--hv-rest-opacity, 0.26); }
-    100% { opacity: var(--hv-rest-opacity, 0.26); transform: translate3d(var(--hv-dx, 0px), var(--hv-dy, 0px), 0) scale(1); }
+  .hv-frame.hv-active ~ .hv-particles .hv-particle {
+    opacity: var(--hv-rest-opacity, 0.24);
+    animation-play-state: running;
+  }
+  :host([data-hv-capture-hidden]) .hv-particle { animation-play-state: paused; }
+  @keyframes hv-particle-drift {
+    0%, 100% { opacity: var(--hv-rest-opacity, 0.24); transform: translate3d(0, 0, 0) scale(0.82); }
+    50% { opacity: var(--hv-o, 0.6); transform: translate3d(var(--hv-dx, 0px), var(--hv-dy, 0px), 0) scale(1.05); }
   }
   .hv-target {
     position: fixed;
@@ -64,6 +75,7 @@ const SHARED_STYLE = `
     transition: transform 125ms cubic-bezier(0.22, 0.82, 0.25, 1), opacity 90ms ease-out;
   }
   .hv-cursor.hv-active { opacity: 1; }
+  .hv-cursor.hv-idle { transition: transform 380ms cubic-bezier(0.16, 1, 0.3, 1), opacity 120ms ease-out; }
   .hv-cursor.hv-instant { transition: none !important; }
   .hv-cursor svg {
     display: block;
@@ -72,6 +84,11 @@ const SHARED_STYLE = `
     overflow: visible;
     transform-origin: 0 0;
     filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5)) drop-shadow(0 0 5px rgba(233, 197, 3, 0.5));
+  }
+  .hv-cursor.hv-entering svg { animation: hv-cursor-arrive 260ms cubic-bezier(0.16, 1, 0.3, 1) 1 both; }
+  @keyframes hv-cursor-arrive {
+    0% { opacity: 0; transform: translate3d(7px, 3px, 0) scale(0.9); }
+    100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
   }
   .hv-cursor.hv-click svg { animation: hv-cursor-press 170ms ease-out 1; }
   @keyframes hv-cursor-press {
@@ -94,6 +111,12 @@ const SHARED_STYLE = `
     0% { transform: scale(0.45); opacity: 0.7; }
     100% { transform: scale(1.25); opacity: 0; }
   }
+  @media (prefers-reduced-motion: reduce) {
+    .hv-frame, .hv-particles { transition-duration: 100ms; }
+    .hv-particle { animation: none !important; opacity: var(--hv-rest-opacity, 0.24); }
+    .hv-cursor, .hv-cursor.hv-idle { transition-duration: 150ms, 100ms; }
+    .hv-cursor.hv-entering svg { animation: none; }
+  }
 `;
 
 const SHARED_MARKUP = `
@@ -111,10 +134,11 @@ const SHARED_MARKUP = `
 
 export function visualOverlayFactory() {
   const HOST_ID = 'hermes-visual-overlay';
-  const OVERLAY_VERSION = '13';
+  const OVERLAY_VERSION = '14';
   let host = null;
   let lastPoint = null;
   let hideTimer = null;
+  let hasEntered = false;
   let captureHideCount = 0;
   let savedVisibility = '';
 
@@ -138,10 +162,10 @@ export function visualOverlayFactory() {
     };
     for (let i = 0; i < 18; i += 1) {
       const size = 2.5 + random() * 3;
-      const duration = 1.2 + random() * 0.6;
-      const delay = random() * 0.2;
-      const opacity = 0.5 + random() * 0.25;
-      const restOpacity = 0.18 + random() * 0.12;
+      const duration = 2.8 + random() * 2.2;
+      const delay = random() * 1.8;
+      const opacity = 0.38 + random() * 0.16;
+      const restOpacity = 0.14 + random() * 0.1;
       const offset = 6 + random() * 16;
       const span = random() * 100;
       add(`${span.toFixed(2)}%`, `${offset.toFixed(1)}px`, (random() - 0.5) * 22, 14 + random() * 20, size, duration, delay, opacity, restOpacity);
@@ -184,6 +208,18 @@ export function visualOverlayFactory() {
     cursor.style.setProperty('--hv-cx', `${point.x}px`);
     cursor.style.setProperty('--hv-cy', `${point.y}px`);
   };
+  const idlePoint = (point = null) => {
+    const width = Math.max(1, Number(window.innerWidth) || 1);
+    const height = Math.max(1, Number(window.innerHeight) || 1);
+    const left = point && point.x < width / 2;
+    return {
+      x: left ? 16 : Math.max(16, width - 44),
+      y: Math.round(Math.min(Math.max(16, height - 52), Math.max(16, (point?.y ?? height * 0.68) + (point ? 12 : 0)))),
+    };
+  };
+  const clearEntryAnimation = (cursor = null) => {
+    cursor?.classList.remove('hv-entering');
+  };
 
   const show = (params = {}) => {
     try {
@@ -195,18 +231,27 @@ export function visualOverlayFactory() {
       const cursor = query('.hv-cursor');
       if (!target || !cursor) return false;
       if (!action) {
-        if (!lastPoint) lastPoint = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
-        cursor.classList.add('hv-instant', 'hv-active');
+        if (!lastPoint) lastPoint = idlePoint();
+        cursor.classList.add('hv-instant', 'hv-active', 'hv-idle');
         setCursorPoint(cursor, lastPoint);
         void cursor.getBoundingClientRect();
         cursor.classList.remove('hv-instant');
+        if (!hasEntered) {
+          hasEntered = true;
+          if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+            cursor.classList.add('hv-entering');
+            cursor.querySelector?.('svg')?.addEventListener?.('animationend', () => clearEntryAnimation(cursor), { once: true });
+          }
+        }
         return true;
       }
 
       if (hideTimer !== null) window.clearTimeout(hideTimer);
       hideTimer = null;
+      clearEntryAnimation(cursor);
+      hasEntered = true;
       target.classList.remove('hv-active', 'hv-focus');
-      cursor.classList.remove('hv-click');
+      cursor.classList.remove('hv-click', 'hv-idle');
 
       const from = asRect(params.from);
       const to = asRect(params.to);
@@ -268,6 +313,11 @@ export function visualOverlayFactory() {
       hideTimer = window.setTimeout(() => {
         target.classList.remove('hv-active', 'hv-focus');
         cursor.classList.remove('hv-click', 'hv-instant');
+        const parked = idlePoint(lastPoint);
+        cursor.classList.add('hv-idle');
+        void cursor.getBoundingClientRect();
+        setCursorPoint(cursor, parked);
+        lastPoint = parked;
         hideTimer = null;
       }, action === 'click' ? 270 : ['type', 'select', 'check'].includes(action) ? 420 : action === 'drag' ? 230 : 190);
       return true;
@@ -283,6 +333,7 @@ export function visualOverlayFactory() {
       if (captureHideCount === 0) savedVisibility = current.style.visibility;
       captureHideCount += 1;
       current.style.visibility = 'hidden';
+      current.setAttribute('data-hv-capture-hidden', 'true');
       return true;
     } catch {
       return false;
@@ -295,7 +346,10 @@ export function visualOverlayFactory() {
       captureHideCount -= 1;
       if (captureHideCount === 0) {
         const current = document.getElementById(HOST_ID) ?? host;
-        if (current?.isConnected) current.style.visibility = savedVisibility;
+        if (current?.isConnected) {
+          current.style.visibility = savedVisibility;
+          current.removeAttribute('data-hv-capture-hidden');
+        }
         savedVisibility = '';
       }
       return true;
@@ -308,6 +362,8 @@ export function visualOverlayFactory() {
     try {
       if (hideTimer !== null) window.clearTimeout(hideTimer);
       hideTimer = null;
+      clearEntryAnimation();
+      hasEntered = false;
       lastPoint = null;
       captureHideCount = 0;
       savedVisibility = '';

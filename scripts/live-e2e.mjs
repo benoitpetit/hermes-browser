@@ -1989,6 +1989,8 @@ async function main() {
     const frame = shadow?.querySelector('.hv-frame');
     const frameRect = frame?.getBoundingClientRect();
     const cursor = shadow?.querySelector('.hv-cursor');
+    const particle = shadow?.querySelector('.hv-particle');
+    const particleStyle = particle ? getComputedStyle(particle) : null;
     const target = shadow?.querySelector('.hv-target');
     const ring = cursor?.querySelector('.hv-ring');
     return {
@@ -1997,10 +1999,15 @@ async function main() {
       pointerEvents: host ? getComputedStyle(host).pointerEvents : '',
       frameActive: Boolean(frame?.classList.contains('hv-active')),
       frame: frameRect ? { x: frameRect.x, y: frameRect.y, width: frameRect.width, height: frameRect.height } : null,
+      frameTransition: frame ? getComputedStyle(frame).transitionDuration : '',
       borderWidth: frame ? getComputedStyle(frame).borderTopWidth : '',
       particles: shadow?.querySelectorAll('.hv-particle').length ?? 0,
-      particleIterations: shadow?.querySelector('.hv-particle') ? getComputedStyle(shadow.querySelector('.hv-particle')).animationIterationCount : '',
+      particleIterations: particleStyle?.animationIterationCount ?? '',
+      particlePlayState: particleStyle?.animationPlayState ?? '',
+      particleAnimation: particleStyle?.animationName ?? '',
       cursorActive: Boolean(cursor?.classList.contains('hv-active')),
+      cursorIdle: Boolean(cursor?.classList.contains('hv-idle')),
+      cursorEntering: Boolean(cursor?.classList.contains('hv-entering')),
       cursorPoint: cursor ? { x: cursor.style.getPropertyValue('--hv-cx'), y: cursor.style.getPropertyValue('--hv-cy') } : null,
       cursorTransition: cursor ? getComputedStyle(cursor).transition : '',
       click: Boolean(cursor?.classList.contains('hv-click')),
@@ -2015,17 +2022,99 @@ async function main() {
 
   const viewport = await evalValue('({ width: innerWidth, height: innerHeight })');
   const initialOverlay = await overlayState();
-  assert.equal(initialOverlay.version, '13', `The controlled page did not load overlay v13: ${JSON.stringify(initialOverlay)}.`);
+  assert.equal(initialOverlay.version, '14', `The controlled page did not load overlay v14: ${JSON.stringify(initialOverlay)}.`);
   assert.equal(initialOverlay.pointerEvents, 'none');
   assert.ok(initialOverlay.frameActive && initialOverlay.frame, 'The viewport frame is missing while the tab is controlled.');
   assert.equal(initialOverlay.borderWidth, '2px');
+  assert.match(initialOverlay.frameTransition, /(?:0\.22s|220ms)/, `The frame does not fade in cleanly: ${initialOverlay.frameTransition}.`);
   assert.ok(initialOverlay.frame.x <= 3.5 && initialOverlay.frame.y <= 3.5, 'The frame is not inset around the viewport.');
   assert.ok(initialOverlay.particles >= 48, `The persistent particle layer is missing: ${initialOverlay.particles}.`);
-  assert.equal(initialOverlay.particleIterations, '1', 'Ambient particles must settle without looping.');
+  assert.equal(initialOverlay.particleAnimation, 'hv-particle-drift');
+  assert.equal(initialOverlay.particleIterations, 'infinite', 'Ambient particles should animate for as long as the frame is visible.');
+  assert.equal(initialOverlay.particlePlayState, 'running');
   assert.equal(initialOverlay.cursorActive, true, 'The mouse cursor should remain visible while the controlled tab is idle.');
+  assert.equal(initialOverlay.cursorIdle, true, 'The idle mouse cursor should rest at the viewport edge.');
+  assert.ok(Number.parseFloat(initialOverlay.cursorPoint.x) >= viewport.width - 60, 'The idle mouse cursor did not park at a side.');
   assert.equal(initialOverlay.forbidden, false, 'Only the frame/particles and action cursor/target should remain.');
 
-  const visualViewport = await screenshotStats({ full_page: false }, '/home/ben/.hermes/cache/scratch/hermes-visual-controlled.png');
+  const entryProbe = await evalJson(`(() => {
+    const overlay = window.__hermesVisualOverlay;
+    overlay.cleanup();
+    overlay.show();
+    const host = document.getElementById('hermes-visual-overlay');
+    const shadow = host?.shadowRoot;
+    const cursor = shadow?.querySelector('.hv-cursor');
+    const svg = cursor?.querySelector('svg');
+    return {
+      frameActive: shadow?.querySelector('.hv-frame')?.classList.contains('hv-active') ?? false,
+      cursorEntering: cursor?.classList.contains('hv-entering') ?? false,
+      cursorAnimation: svg ? getComputedStyle(svg).animationName : '',
+      cursorIdle: cursor?.classList.contains('hv-idle') ?? false,
+    };
+  })()`);
+  assert.equal(entryProbe.frameActive, true);
+  assert.equal(entryProbe.cursorEntering, true, 'The cursor arrival should be a one-shot entrance.');
+  assert.equal(entryProbe.cursorAnimation, 'hv-cursor-arrive');
+  assert.equal(entryProbe.cursorIdle, true);
+  console.log('PASS frame fades in; ambient particles loop while present; cursor enters once and parks at the edge');
+
+  const visualTargetCdp = async () => {
+    const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
+    assert.equal(response.ok, true, 'Chrome target list was unavailable for overlay render verification.');
+    const targets = await response.json();
+    const target = targets.find((entry) => entry.type === 'page' && entry.url === `http://127.0.0.1:${sitePort}/visual.html`);
+    assert.ok(target?.webSocketDebuggerUrl, 'The controlled visual fixture has no CDP endpoint.');
+    const cdp = await connectCdp(target.webSocketDebuggerUrl);
+    await cdp.send('Page.enable');
+    return cdp;
+  };
+  const visualArtifactDir = process.env.HERMES_LIVE_E2E_CAPTURE_DIR
+    ? path.resolve(process.env.HERMES_LIVE_E2E_CAPTURE_DIR)
+    : temp;
+  if (visualArtifactDir !== temp) mkdirSync(visualArtifactDir, { recursive: true });
+  const visualCdp = await visualTargetCdp();
+  try {
+    const rawOverlay = await visualCdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true, captureBeyondViewport: false });
+    const overlayPng = Buffer.from(rawOverlay.data, 'base64');
+    writeFileSync(path.join(visualArtifactDir, 'hermes-visual-overlay-visible.png'), overlayPng);
+    const overlayImage = PNG.sync.read(overlayPng);
+    let overlayYellowPixels = 0;
+    for (let index = 0; index < overlayImage.data.length; index += 4) {
+      const red = overlayImage.data[index];
+      const green = overlayImage.data[index + 1];
+      const blue = overlayImage.data[index + 2];
+      if (red > 220 && green > 180 && blue < 140) overlayYellowPixels += 1;
+    }
+    assert.ok(overlayYellowPixels > 100, `The direct CDP render did not show the frame/particles (${overlayYellowPixels} yellow pixels).`);
+    await sleep(500);
+    const rawOverlayLater = await visualCdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true, captureBeyondViewport: false });
+    const overlayLaterPng = Buffer.from(rawOverlayLater.data, 'base64');
+    writeFileSync(path.join(visualArtifactDir, 'hermes-visual-overlay-motion.png'), overlayLaterPng);
+    const overlayLaterImage = PNG.sync.read(overlayLaterPng);
+    let movingPixels = 0;
+    for (let index = 0; index < overlayImage.data.length; index += 4) {
+      if ([0, 1, 2].some((channel) => Math.abs(overlayImage.data[index + channel] - overlayLaterImage.data[index + channel]) > 12)) movingPixels += 1;
+    }
+    assert.ok(movingPixels > 20, `The visible overlay showed no particle motion across two captures (${movingPixels} changed pixels).`);
+
+    await visualCdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await evalValue('window.__hermesVisualOverlay.cleanup(); window.__hermesVisualOverlay.show(); true');
+    const reducedMotion = await overlayState();
+    assert.equal(reducedMotion.particleAnimation, 'none', 'Reduced motion must stop ambient particle movement.');
+    assert.match(reducedMotion.frameTransition, /(?:0\.1s|100ms)/, 'Reduced motion must shorten the frame transition.');
+    assert.equal(reducedMotion.cursorEntering, false, 'Reduced motion must skip the cursor entrance movement.');
+    const rawReducedOverlay = await visualCdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true, captureBeyondViewport: false });
+    writeFileSync(path.join(visualArtifactDir, 'hermes-visual-overlay-reduced.png'), Buffer.from(rawReducedOverlay.data, 'base64'));
+
+    await visualCdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
+    await evalValue('window.__hermesVisualOverlay.show(); true');
+    assert.equal((await overlayState()).particlePlayState, 'running', 'Restoring normal motion did not resume the ambient particles.');
+  } finally {
+    visualCdp.close();
+  }
+  console.log('PASS direct CDP render shows the overlay; reduced-motion mode calms it and restores cleanly');
+
+  const visualViewport = await screenshotStats({ full_page: false }, path.join(temp, 'hermes-visual-controlled.png'));
   const viewportRestored = await overlayState();
   const visualFullPage = await screenshotStats({ full_page: true });
   const fullPageRestored = await overlayState();
@@ -2039,6 +2128,7 @@ async function main() {
     assert.equal(restored.hostVisibility, 'visible', `The overlay was not restored after the ${label} screenshot.`);
     assert.equal(restored.frameActive, true, `The viewport frame did not persist after the ${label} screenshot.`);
     assert.equal(restored.cursorActive, true, `The idle cursor did not persist after the ${label} screenshot.`);
+    assert.equal(restored.particlePlayState, 'running', `The ambient particles did not resume after the ${label} screenshot.`);
   }
   console.log('PASS idle cursor stays visible; viewport/full-page screenshots omit and then restore the overlay');
 
@@ -2063,6 +2153,10 @@ async function main() {
   const afterClick = await overlayState();
   assert.equal(afterClick.targetActive || afterClick.click, false, 'Click transient layers did not clean up.');
   assert.equal(afterClick.cursorActive, true, 'The mouse cursor disappeared after click cleanup.');
+  assert.equal(afterClick.cursorIdle, true, 'The cursor did not park naturally after the click.');
+  assert.ok(Number.parseFloat(afterClick.cursorPoint.x) <= 60 || Number.parseFloat(afterClick.cursorPoint.x) >= viewport.width - 60,
+    'The idle mouse cursor did not move to a viewport edge.');
+  assert.match(afterClick.cursorTransition, /(?:0\.38s|380ms)/, `The idle parking motion is not eased: ${afterClick.cursorTransition}.`);
   assert.equal(afterClick.frameActive, true, 'Click cleanup removed the persistent viewport frame.');
   console.log(`PASS click cursor eases to the button, plays once, cleans up, and adds no deliberate delay (${clickElapsed}ms)`);
 
@@ -2083,7 +2177,9 @@ async function main() {
   const afterFocus = await overlayState();
   assert.equal(afterFocus.targetActive || afterFocus.targetFocus, false, 'The input focus highlight did not clean up.');
   assert.equal(afterFocus.cursorActive, true, 'The mouse cursor disappeared after focus cleanup.');
+  assert.equal(afterFocus.cursorIdle, true, 'The cursor did not park naturally after focus.');
   assert.equal(afterFocus.frameActive, true, 'Focus cleanup removed the persistent frame.');
+  assert.equal(afterFocus.particlePlayState, 'running', 'Ambient particles stopped while the frame remained visible.');
   console.log('PASS fill focuses the input and moves the cursor near its end without typing/status decorations');
 
   await callTool('browser_scroll_to', { ref: visualRef('visual-drag') });
@@ -2108,6 +2204,8 @@ async function main() {
   await callTool('browser_scroll', { direction: 'up', amount: 450 });
   const scrollUp = await evalValue('window.scrollY');
   assert.ok(scrollUp < scrollDown, `Page did not scroll back up (${scrollDown} -> ${scrollUp}).`);
+  await sleep(200);
+  visualElements = (await callTool('browser_snapshot', {})).elements ?? [];
 
   await callTool('browser_scroll_to', { ref: visualRef('visual-section-b') });
   const sectionState = await evalValue(`(() => {
@@ -2128,6 +2226,7 @@ async function main() {
   assert.equal(sectionRestored.hostVisibility, 'visible', 'The overlay was not restored after the section screenshot.');
   assert.equal(sectionRestored.frameActive, true, 'The viewport frame did not persist after the section screenshot.');
   assert.equal(sectionRestored.cursorActive, true, 'The idle cursor did not persist after the section screenshot.');
+  assert.equal(sectionRestored.particlePlayState, 'running', 'Ambient particles did not resume after the section screenshot.');
   assert.equal(sectionRestored.targetActive, true, 'The scroll target highlight did not persist after the section screenshot.');
   console.log('PASS scroll and scroll_to preserve the fixed frame and place the current target; section screenshot omits and restores overlay');
 

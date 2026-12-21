@@ -19,6 +19,14 @@ This self-hosted plugin triggers a caution from Hermes' security scan; `--force`
 
 Open a new Hermes session so the MCP server and tools are discovered. If MCP support is missing, install it with `hermes pm install --extra mcp`.
 
+### Native Hermes application (CLI and Desktop)
+
+Hermes Browser is a portable Agent Plugins v1 MCP plugin, not a Desktop UI plugin. `plugin.json` declares the `com.nousresearch.hermes` integration, while `mcp.json` launches the same bundled server for Hermes' native MCP client. Tools are exposed with the `mcp_hermes_browser_*` prefix.
+
+Install and enable the plugin in the Hermes profile used by the active gateway. If the Desktop app connects to a remote gateway, install the plugin on that gateway host and in its active profile; installing it in the local CLI profile does not add tools to the remote agent. After installation or an update, start a new Hermes session to rediscover MCP tools.
+
+To diagnose missing tools, run `hermes plugins show hermes-browser` and `hermes mcp list` on the same host and in the same profile as the active gateway. A native `mcp_servers.hermes-browser` entry with the same name takes precedence over the portable plugin entry: verify that it points to the up-to-date installed `server/standalone.cjs` and uses the same local port as the extension.
+
 The plugin starts its local bridge on `127.0.0.1:8766` by default and serves the browser tools to Hermes. Set `HERMES_BROWSER_PORT` and the extension's **Local bridge port** together to use another loopback port.
 
 Run the one-command setup from the installed plugin (no npm install required):

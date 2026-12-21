@@ -14,6 +14,11 @@ const script = path.join(root, 'scripts/capability-check.mjs');
 const liveSource = await readFile(path.join(root, 'scripts/live-e2e.mjs'), 'utf8');
 const coverage = coverageSummary(liveSource);
 
+test('live E2E screenshot artifacts stay inside its temporary directory', () => {
+  assert.doesNotMatch(liveSource, /\/home\/ben\/\.hermes\/cache\/scratch\/hermes-visual-controlled\.png/);
+  assert.match(liveSource, /screenshotStats\(\{ full_page: false \}, path\.join\(temp, 'hermes-visual-controlled\.png'\)\)/);
+});
+
 test('capability check exposes a positive coverage gate and documented OS GUI exception', async () => {
   const { stdout } = await execFileAsync(process.execPath, [script, '--json']);
   const result = JSON.parse(stdout);
