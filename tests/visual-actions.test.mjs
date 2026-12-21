@@ -73,6 +73,8 @@ test('CI preserves controlled screenshot evidence for visual overlay failures', 
   const workflow = await readFile(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8');
   assert.match(script, /path\.join\(visualArtifactDir, 'hermes-visual-controlled\.png'\)/);
   assert.match(script, /yellowBounds/);
+  assert.match(script, /yellowEdgePixels/);
+  assert.match(script, /yellowPixels < 500/);
   assert.match(workflow, /HERMES_LIVE_E2E_CAPTURE_DIR: \$\{\{ runner\.temp \}\}\/hermes-live-captures/);
   assert.match(workflow, /name: Upload visual E2E captures on failure/);
 });

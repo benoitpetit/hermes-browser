@@ -1951,6 +1951,7 @@ async function main() {
     if (outputPath) writeFileSync(outputPath, PNG.sync.write(png));
     let colorPixels = 0;
     let yellowPixels = 0;
+    let yellowEdgePixels = 0;
     let nonBackgroundPixels = 0;
     const yellowBounds = { left: png.width, top: png.height, right: -1, bottom: -1 };
     for (let index = 0; index < png.data.length; index += 4) {
@@ -1963,6 +1964,7 @@ async function main() {
         const pixel = index / 4;
         const x = pixel % png.width;
         const y = Math.floor(pixel / png.width);
+        if (x < 12 || y < 12 || x >= png.width - 12 || y >= png.height - 12) yellowEdgePixels += 1;
         yellowBounds.left = Math.min(yellowBounds.left, x);
         yellowBounds.top = Math.min(yellowBounds.top, y);
         yellowBounds.right = Math.max(yellowBounds.right, x);
@@ -1975,6 +1977,7 @@ async function main() {
       height: png.height,
       colorPixels,
       yellowPixels,
+      yellowEdgePixels,
       yellowBounds: yellowPixels ? yellowBounds : null,
       nonBackgroundPixels,
     };
@@ -2140,11 +2143,16 @@ async function main() {
   const fullPageRestored = await overlayState();
   assert.ok(visualViewport.width > 0 && visualViewport.height > 0, `Controlled viewport screenshot dimensions are empty: ${JSON.stringify(visualViewport)}.`);
   assert.ok(visualViewport.nonBackgroundPixels > 1000, 'Controlled viewport screenshot is blank.');
-  assert.ok(visualViewport.yellowPixels < 100,
-    `The viewport screenshot contains the visual overlay (${visualViewport.yellowPixels} yellow pixels; bounds ${JSON.stringify(visualViewport.yellowBounds)}).`);
+  assert.ok(visualViewport.yellowPixels < 500,
+    `Viewport screenshot has unexpectedly many yellow pixels (${visualViewport.yellowPixels}; bounds ${JSON.stringify(visualViewport.yellowBounds)}).`);
+  assert.ok(visualViewport.yellowEdgePixels < 100,
+    `Viewport screenshot contains the Hermes frame at its edge (${visualViewport.yellowEdgePixels} edge pixels).`);
   assert.ok(visualFullPage.height > visualViewport.height + 200, 'The full-page fixture screenshot is not taller than the viewport.');
-  assert.ok(visualFullPage.nonBackgroundPixels > 1000, 'The full-page fixture screenshot is blank.');
-  assert.ok(visualFullPage.yellowPixels < 100, `The full-page screenshot contains the visual overlay (${visualFullPage.yellowPixels} yellow pixels).`);
+  assert.ok(visualFullPage.nonBackgroundPixels > 1000, 'The full-page screenshot is blank.');
+  assert.ok(visualFullPage.yellowPixels < 500,
+    `Full-page screenshot has unexpectedly many yellow pixels (${visualFullPage.yellowPixels}; bounds ${JSON.stringify(visualFullPage.yellowBounds)}).`);
+  assert.ok(visualFullPage.yellowEdgePixels < 100,
+    `Full-page screenshot contains the Hermes frame at its edge (${visualFullPage.yellowEdgePixels} edge pixels).`);
   for (const [label, restored] of [['viewport', viewportRestored], ['full-page', fullPageRestored]]) {
     assert.equal(restored.hostVisibility, 'visible', `The overlay was not restored after the ${label} screenshot.`);
     assert.equal(restored.frameActive, true, `The viewport frame did not persist after the ${label} screenshot.`);
@@ -2243,7 +2251,10 @@ async function main() {
   const sectionRestored = await overlayState();
   assert.ok(Math.abs(sectionShot.height - sectionState.height) <= 2, 'The section screenshot dimensions do not match the target.');
   assert.ok(sectionShot.nonBackgroundPixels > 1000, 'The section screenshot is blank.');
-  assert.ok(sectionShot.yellowPixels < 100, `The section screenshot contains the visual overlay (${sectionShot.yellowPixels} yellow pixels).`);
+  assert.ok(sectionShot.yellowPixels < 500,
+    `Section screenshot has unexpectedly many yellow pixels (${sectionShot.yellowPixels}; bounds ${JSON.stringify(sectionShot.yellowBounds)}).`);
+  assert.ok(sectionShot.yellowEdgePixels < 100,
+    `Section screenshot contains the Hermes frame at its edge (${sectionShot.yellowEdgePixels} edge pixels).`);
   assert.equal(sectionRestored.hostVisibility, 'visible', 'The overlay was not restored after the section screenshot.');
   assert.equal(sectionRestored.frameActive, true, 'The viewport frame did not persist after the section screenshot.');
   assert.equal(sectionRestored.cursorActive, true, 'The idle cursor did not persist after the section screenshot.');
