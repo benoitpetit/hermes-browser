@@ -14,6 +14,7 @@ import { cp, mkdir, readFile, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { expectedTools } from './expected-tools.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -103,6 +104,7 @@ const main = async () => {
   console.log(`official install target: ${repoUrl}@${ref}`);
   console.log(`installed plugin: ${pluginRoot} (version ${pluginPkg.version}, standalone ${installedHash.slice(0, 12)}...)`);
   console.log(`repo build: version ${repoPkg.version}, standalone ${repoHash.slice(0, 12)}...`);
+  const installedSummary = `${repoPkg.version}, ${expectedTools.length} tools, bridge healthy`;
 
   if (!apply) {
     const verified = await verifyInstalled(15000);
@@ -111,7 +113,7 @@ const main = async () => {
       console.error('Run: npm run sync:plugin   (then re-run this preflight).');
       process.exit(1);
     }
-    console.log('\nOFFICIAL INSTALL PREFLIGHT: installed plugin verified/synced (0.2.11, 106 tools, bridge healthy).');
+    console.log(`\nOFFICIAL INSTALL PREFLIGHT: installed plugin verified/synced (${installedSummary}).`);
     console.log(`Official command: hermes plugins install ${repoUrl} --ref ${ref} --force --enable`);
     console.log('\nThe official install is not attempted in plan mode.');
     printKnownCautions();
@@ -130,7 +132,7 @@ const main = async () => {
   if (result.status === 0) {
     const verified = await verifyInstalled(90000);
     if (verified) {
-      console.log('\nOFFICIAL INSTALL: OK — installed plugin verified/synced (0.2.11, 106 tools, bridge healthy).');
+      console.log(`\nOFFICIAL INSTALL: OK — installed plugin verified/synced (${installedSummary}).`);
       console.log(`backup (pre-install): ${backupPath}`);
       return;
     }
@@ -138,7 +140,7 @@ const main = async () => {
     await restorePlugin(backupPath).catch((error) => console.error(`restore failed: ${error.message}`));
     const resync = spawnSync('node', ['scripts/sync-installed-plugin.mjs'], { cwd: root, encoding: 'utf8', timeout: 300000 });
     if (resync.status === 0) {
-      console.error('restored/synced to the repo build 0.2.11; the official install was not kept.');
+      console.error(`restored/synced to the repo build ${repoPkg.version}; the official install was not kept.`);
     } else {
       console.error(`resync failed: ${resync.stderr?.trim() ?? resync.stdout?.trim() ?? 'unknown'}`);
     }
@@ -158,7 +160,7 @@ const main = async () => {
   await restorePlugin(backupPath).catch((error) => console.error(`restore failed: ${error.message}`));
   const resync = spawnSync('node', ['scripts/sync-installed-plugin.mjs'], { cwd: root, encoding: 'utf8', timeout: 300000 });
   if (resync.status === 0) {
-    console.error('restored/synced to the repo build 0.2.11.');
+    console.error(`restored/synced to the repo build ${repoPkg.version}.`);
   } else {
     console.error(`resync failed: ${resync.stderr?.trim() ?? resync.stdout?.trim() ?? 'unknown'}`);
   }

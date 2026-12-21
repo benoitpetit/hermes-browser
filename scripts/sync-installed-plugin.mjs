@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Sync/verify the installed Hermes Browser plugin against the repo build.
 //
-// The plugin is a git checkout; a manual update can leave the runtime bundle at
-// 0.2.11 while metadata/dev files stay at 0.2.10. This script mirrors the repo's
+// The plugin is a git checkout; a manual update can leave the runtime bundle
+// and package metadata at different versions. This script mirrors the repo's
 // plugin package into the installed directory (with a backup), restarts the
 // bridge, and verifies hashes, the MCP tool set, and /healthz.
 //

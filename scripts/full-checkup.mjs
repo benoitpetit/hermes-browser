@@ -96,7 +96,7 @@ async function isolatedMcpDiscovery() {
     env: { ...process.env, HERMES_BROWSER_PORT: String(ISOLATED_BRIDGE_PORT) },
   });
   const client = new Client(
-    { name: 'hermes-browser-checkup', version: '0.2.11' },
+    { name: 'hermes-browser-checkup', version: expectedVersion },
     { capabilities: {} },
   );
 

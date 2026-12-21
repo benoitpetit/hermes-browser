@@ -53,6 +53,24 @@ const promoteChangelog = (current, next) => {
   write('CHANGELOG.md', updated);
 };
 
+const updateServerAndSkillVersions = (current, next) => {
+  const serverFile = 'server/server.mjs';
+  const server = read(serverFile);
+  const serverVersionText = `version: '${current}'`;
+  const serverVersionCount = server.split(serverVersionText).length - 1;
+  if (serverVersionCount !== 1) {
+    throw new Error(`expected one MCP server version in ${serverFile}, found ${serverVersionCount}`);
+  }
+  const skillFile = 'skills/hermes-browser/SKILL.md';
+  const skill = read(skillFile);
+  const skillVersionCount = skill.split(current).length - 1;
+  if (skillVersionCount === 0) throw new Error(`${skillFile} does not mention current version ${current}`);
+  if (!dryRun) {
+    write(serverFile, server.replace(serverVersionText, `version: '${next}'`));
+    write(skillFile, skill.replaceAll(current, next));
+  }
+};
+
 const cmd = process.argv[2] ?? 'check';
 const dryRun = process.argv.includes('--dry-run');
 
@@ -85,6 +103,7 @@ if (!['patch', 'minor', 'major'].includes(cmd)) {
 
 const { pkg, plugin, manifest, version } = assertVersions();
 const next = bump(version, cmd);
+updateServerAndSkillVersions(version, next);
 const files = [
   ['package.json', pkg],
   ['plugin.json', plugin],
@@ -100,12 +119,12 @@ for (const [file, data] of files) {
   if (!dryRun) write(file, content.replace(oldValue, newValue));
 }
 
-if (!dryRun) promoteChangelog(version, next);
-
 if (dryRun) {
   console.log(`Dry run: ${version} -> ${next}`);
-  console.log('Would update package.json, plugin.json, extension/manifest.json, and CHANGELOG.md.');
+  console.log('Would update package.json, plugin.json, extension/manifest.json, server/server.mjs, the skill, and CHANGELOG.md; then rebuild server/standalone.cjs.');
 } else {
+  promoteChangelog(version, next);
+  run('npm', ['run', 'build']);
   run(process.execPath, ['scripts/check-version.mjs', '--changelog']);
   console.log(`Bumped ${version} -> ${next}.`);
   console.log('Next:');
