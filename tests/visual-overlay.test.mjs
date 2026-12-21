@@ -28,10 +28,24 @@ function createOverlayContext() {
       isConnected: true,
       style: {
         cssText: '',
+        display: '',
         visibility: '',
         values,
-        setProperty(name, value) { values.set(name, value); },
-        getPropertyValue(name) { return values.get(name) ?? ''; },
+        priorities: new Map(),
+        setProperty(name, value, priority = '') {
+          values.set(name, value);
+          this.priorities.set(name, priority);
+          if (name === 'display') this.display = value;
+        },
+        getPropertyValue(name) { return values.get(name) ?? (name === 'display' ? this.display : ''); },
+        getPropertyPriority(name) { return this.priorities.get(name) ?? ''; },
+        removeProperty(name) {
+          const previous = this.getPropertyValue(name);
+          values.delete(name);
+          this.priorities.delete(name);
+          if (name === 'display') this.display = '';
+          return previous;
+        },
       },
       classList: makeClassList(),
       children: [],
@@ -211,14 +225,17 @@ test('overlay stays hidden only during screenshot capture and restores after nes
   const overlay = context.window.__hermesVisualOverlay;
   assert.equal(typeof overlay.hideForCapture, 'function');
   assert.equal(typeof overlay.restoreAfterCapture, 'function');
+  state.host.style.setProperty('display', 'contents', 'important');
   assert.equal(overlay.hideForCapture(), true);
-  assert.equal(state.host.style.visibility, 'hidden');
+  assert.equal(state.host.style.getPropertyValue('display'), 'none');
+  assert.equal(state.host.style.getPropertyPriority('display'), 'important');
   assert.equal(state.host.getAttribute('data-hv-capture-hidden'), 'true');
   assert.equal(overlay.hideForCapture(), true);
   assert.equal(overlay.restoreAfterCapture(), true);
-  assert.equal(state.host.style.visibility, 'hidden');
+  assert.equal(state.host.style.getPropertyValue('display'), 'none');
   assert.equal(overlay.restoreAfterCapture(), true);
-  assert.equal(state.host.style.visibility, '');
+  assert.equal(state.host.style.getPropertyValue('display'), 'contents');
+  assert.equal(state.host.style.getPropertyPriority('display'), 'important');
   assert.equal(state.host.getAttribute('data-hv-capture-hidden'), null);
   assert.equal(overlay.restoreAfterCapture(), false);
   assert.equal(state.host.shadowRoot.querySelector('.hv-frame').classList.contains('hv-active'), true);

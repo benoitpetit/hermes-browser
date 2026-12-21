@@ -140,7 +140,7 @@ export function visualOverlayFactory() {
   let hideTimer = null;
   let hasEntered = false;
   let captureHideCount = 0;
-  let savedVisibility = '';
+  let savedDisplay = { value: '', priority: '' };
 
   const addParticles = (shadow) => {
     const layer = shadow?.querySelector('.hv-particles');
@@ -330,9 +330,14 @@ export function visualOverlayFactory() {
     try {
       const current = document.getElementById(HOST_ID) ?? host;
       if (!current?.isConnected) return false;
-      if (captureHideCount === 0) savedVisibility = current.style.visibility;
+      if (captureHideCount === 0) {
+        savedDisplay = {
+          value: current.style.getPropertyValue('display'),
+          priority: current.style.getPropertyPriority('display'),
+        };
+      }
       captureHideCount += 1;
-      current.style.visibility = 'hidden';
+      current.style.setProperty('display', 'none', 'important');
       current.setAttribute('data-hv-capture-hidden', 'true');
       return true;
     } catch {
@@ -347,10 +352,11 @@ export function visualOverlayFactory() {
       if (captureHideCount === 0) {
         const current = document.getElementById(HOST_ID) ?? host;
         if (current?.isConnected) {
-          current.style.visibility = savedVisibility;
+          current.style.removeProperty('display');
+          if (savedDisplay.value) current.style.setProperty('display', savedDisplay.value, savedDisplay.priority);
           current.removeAttribute('data-hv-capture-hidden');
         }
-        savedVisibility = '';
+        savedDisplay = { value: '', priority: '' };
       }
       return true;
     } catch {
