@@ -1952,15 +1952,32 @@ async function main() {
     let colorPixels = 0;
     let yellowPixels = 0;
     let nonBackgroundPixels = 0;
+    const yellowBounds = { left: png.width, top: png.height, right: -1, bottom: -1 };
     for (let index = 0; index < png.data.length; index += 4) {
       const red = png.data[index];
       const green = png.data[index + 1];
       const blue = png.data[index + 2];
       if (Math.abs(red - 233) <= 24 && Math.abs(green - 197) <= 24 && Math.abs(blue - 3) <= 24) colorPixels += 1;
-      if (red > 220 && green > 180 && blue < 140) yellowPixels += 1;
+      if (red > 220 && green > 180 && blue < 140) {
+        yellowPixels += 1;
+        const pixel = index / 4;
+        const x = pixel % png.width;
+        const y = Math.floor(pixel / png.width);
+        yellowBounds.left = Math.min(yellowBounds.left, x);
+        yellowBounds.top = Math.min(yellowBounds.top, y);
+        yellowBounds.right = Math.max(yellowBounds.right, x);
+        yellowBounds.bottom = Math.max(yellowBounds.bottom, y);
+      }
       if (!(red === 255 && green === 255 && blue === 255)) nonBackgroundPixels += 1;
     }
-    return { width: png.width, height: png.height, colorPixels, yellowPixels, nonBackgroundPixels };
+    return {
+      width: png.width,
+      height: png.height,
+      colorPixels,
+      yellowPixels,
+      yellowBounds: yellowPixels ? yellowBounds : null,
+      nonBackgroundPixels,
+    };
   };
 
   const visualTab = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/visual.html`, focus: false });
@@ -2114,13 +2131,17 @@ async function main() {
   }
   console.log('PASS direct CDP render shows the overlay; reduced-motion mode calms it and restores cleanly');
 
-  const visualViewport = await screenshotStats({ full_page: false }, path.join(temp, 'hermes-visual-controlled.png'));
+  const visualViewport = await screenshotStats(
+    { full_page: false },
+    path.join(visualArtifactDir, 'hermes-visual-controlled.png'),
+  );
   const viewportRestored = await overlayState();
   const visualFullPage = await screenshotStats({ full_page: true });
   const fullPageRestored = await overlayState();
   assert.ok(visualViewport.width > 0 && visualViewport.height > 0, `Controlled viewport screenshot dimensions are empty: ${JSON.stringify(visualViewport)}.`);
   assert.ok(visualViewport.nonBackgroundPixels > 1000, 'Controlled viewport screenshot is blank.');
-  assert.ok(visualViewport.yellowPixels < 100, `The viewport screenshot contains the visual overlay (${visualViewport.yellowPixels} yellow pixels).`);
+  assert.ok(visualViewport.yellowPixels < 100,
+    `The viewport screenshot contains the visual overlay (${visualViewport.yellowPixels} yellow pixels; bounds ${JSON.stringify(visualViewport.yellowBounds)}).`);
   assert.ok(visualFullPage.height > visualViewport.height + 200, 'The full-page fixture screenshot is not taller than the viewport.');
   assert.ok(visualFullPage.nonBackgroundPixels > 1000, 'The full-page fixture screenshot is blank.');
   assert.ok(visualFullPage.yellowPixels < 100, `The full-page screenshot contains the visual overlay (${visualFullPage.yellowPixels} yellow pixels).`);

@@ -67,3 +67,12 @@ test('live visual-diff severity probes keep viewport dimensions stable', async (
   const source = await readFile(new URL('../scripts/live-e2e.mjs', import.meta.url), 'utf8');
   assert.match(source, /browser_evaluate'.*backgroundColor.*\n\s*const visualMajor = await callTool\('browser_visual_diff'/);
 });
+
+test('CI preserves controlled screenshot evidence for visual overlay failures', async () => {
+  const script = await readFile(new URL('../scripts/live-e2e.mjs', import.meta.url), 'utf8');
+  const workflow = await readFile(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8');
+  assert.match(script, /path\.join\(visualArtifactDir, 'hermes-visual-controlled\.png'\)/);
+  assert.match(script, /yellowBounds/);
+  assert.match(workflow, /HERMES_LIVE_E2E_CAPTURE_DIR: \$\{\{ runner\.temp \}\}\/hermes-live-captures/);
+  assert.match(workflow, /name: Upload visual E2E captures on failure/);
+});

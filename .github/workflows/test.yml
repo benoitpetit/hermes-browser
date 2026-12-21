@@ -80,10 +80,21 @@ jobs:
           echo "CHROME_PATH=$CHROME_PATH" >> "$GITHUB_ENV"
 
       - name: Run verify (check, tests/gates, live E2E headless)
+        env:
+          HERMES_LIVE_E2E_CAPTURE_DIR: ${{ runner.temp }}/hermes-live-captures
         run: npm run verify
 
       - name: Validate extension manifest
         run: npm run validate:manifest
+
+      - name: Upload visual E2E captures on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hermes-live-visual-captures
+          path: ${{ runner.temp }}/hermes-live-captures/
+          if-no-files-found: ignore
+          retention-days: 7
 
       # Headed mode is informational: Ubuntu runners have no display and no Edge,
       # so headless Chromium is the blocking live gate; cross-browser support has

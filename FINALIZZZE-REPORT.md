@@ -361,11 +361,12 @@ Verdict: UNVERIFIED (local checks are green; the README approval gate remains un
 
 - `.gitignore` already excludes `.finalizzze/`; generated `dist/` and `node_modules/` remain ignored and untouched. No untracked paths, tracked-but-ignored paths, tracked env/key files, or whitespace errors remain. No history rewrite, tag, or release was performed.
 - The version-preparation and release-helper commits use the working branch / PR guidance; they do not instruct maintainers to push `main` or tag before approval.
+- Branch audit before merge: `finalizzze/2026-12-20`, `docs/user-coherence-e2e`, `docs/readme-illustrations`, `feat/hermes-browser-setup-token-docs`, and `feat/setup-docs-token-recovery` are all ancestors of `origin/main` (0 unique commits each). Only `finalizzze/2026-12-21` remains unmerged; its 15 commits, including the overlay screenshot fix, are scoped to PR #1, so merging that PR loses no branch work.
 
 ### Phase 6 — Report / A-Z
 
 - Re-audit: 27 root entries; 153 tracked files; 51 test files; 18 tracked Markdown files. No active parasite files or source TODO/FIXME/HACK/XXX markers found outside the generated standalone bundle; no workspace manifest or tracked env/key file found. No documentation findings remain.
-- `npm run verify` on the current tree: PASS; 263/263 unit tests, 148/148 hard capability checks, 106/106 tool coverage (1 explicit OS-GUI exception), docs/schema/bundle checks pass, and the live headless E2E passes. Direct CDP captures show the overlay when visually controlled, while normal browser screenshots remain overlay-free; a reduced-motion capture disables ambient particle motion and shortens the frame fade. The two capability warnings remain documented: Chrome Web Store auto-update is not automated; `browser_downloads_show` opens an OS GUI and is excluded from automation.
+- `npm run verify` on the current local tree: PASS; 264/264 unit tests, 148/148 hard capability checks, 106/106 tool coverage (1 explicit OS-GUI exception), docs/schema/bundle checks pass, and the live headless E2E passes. Local direct CDP captures show the overlay; local browser screenshots omit it and restore it afterwards. Hosted CI still reports 155 yellow pixels in the ordinary viewport screenshot; the underlying cause remains under investigation.
 - `npm run validate:manifest`: PASS. `npm audit --audit-level=high`: PASS, 0 vulnerabilities. `npm run release -- check --changelog`: PASS for 0.2.12 and all checked version carriers, including `docs/schemas/tools.schema.json`.
 - Core check comparison: `same` against the recorded baseline. Core verdict: READY. Final report verdict remains UNVERIFIED until hosted CI passes on the updated PR SHA. Current Hermes app session itself successfully called `mcp__hermes_browser__browser_status` and `browser_tabs`; status reported `connected: true`, extension `0.2.12`, and one attached/selected tab. This verifies tool access in the active app session, not a separate remote gateway/profile.
 - Secret scan via the Finalizzze core: 145 files scanned, 7 skipped, 0 tree findings; history scan completed with 0 findings and was not truncated. `gitleaks` is not installed. Quarantine verification: 3/3 entries verified, all retained with disposition `kept`; no prior-run quarantine was moved, restored, or purged.
@@ -380,17 +381,17 @@ Verdict: UNVERIFIED (local checks are green; the README approval gate remains un
 | `e221d35` | Release helper suggested pushing `main` / tagging instead of preparing a branch for review. | Regression test asserts branch push guidance and no tag suggestion. |
 | `fcae4ab` | Prepared the 0.2.12 version and changelog release section. | `npm run release -- check --changelog` PASS. |
 | `6e0e269` | Generated JSON tool schema was a missed version mirror. | Schema drift test and `npm run check:versions` PASS. |
-| `bd26625` | CSS `visibility:hidden` could leave composited overlay pixels in headless CI screenshots. | Capture now removes the host from layout with `display:none !important`, restores the exact prior display declaration, and has nested-capture coverage; local live screenshots are overlay-free. |
+| `bd26625` | Changed overlay capture hiding from `visibility:hidden` to `display:none !important`, preserving the previous display value/priority. | The local live screenshot is overlay-free, but hosted CI run #50811426086 still reports 155 yellow pixels. Root cause is unconfirmed; the next CI run now retains the screenshot and logs its pixel bounds. |
 
 ## Remaining
 
 ### To fix
 
-- None in code or local documentation. Hosted CI must pass on the pushed SHA before the merge/release gate.
+- Hosted headless Chromium still reports 155 yellow pixels in the ordinary viewport screenshot (runs #50807504362 and #50811426086). Root cause is not yet isolated; wait for failure artifact from the diagnostic run and fix before merge/release.
 
 ### To decide / verify
 
-- Hosted CI: run #50807504362 on `e4fcb55` reproduced the screenshot leak (155 yellow pixels). Local diagnosis confirmed the captured viewport itself is clean on this machine; the overlay capture now uses `display:none !important` during CDP capture, preserves/restores any previous inline display value and priority, and has nested-capture coverage. `npm run verify`, `npm run validate:manifest`, `npm run release -- check --changelog`, and `npm audit --audit-level=high` all pass locally after `bd26625`; the exact pushed SHA still needs green hosted CI before merge/release.
+- Hosted CI: run #50807504362 on `e4fcb55` and run #50811426086 on `eb4221d` both failed the same viewport screenshot check with 155 yellow pixels; changing capture hiding to `display:none !important` did not clear it. To avoid guessing, the next run saves the controlled screenshot as an artifact on failure and reports the bounding box of yellow pixels. The next pushed SHA must have green hosted CI before merge/release.
 
 ## Pre-push checklist (before report commit)
 
