@@ -394,10 +394,19 @@ Verdict: READY (core verdict `READY`; local checks and hosted CI are green on `b
 
 ### To decide / verify
 
-- The screenshot-threshold failures from runs #50807504362, #50811426086, and #50814785034 are resolved. Run #50816200132 passed on `b8632a1`. After committing this report update, require green CI for that exact new PR head, merge PR #1, then verify the `main` CI run before tagging/releasing v0.2.12.
+- Resolved: the screenshot-threshold failures from runs #50807504362, #50811426086, and #50814785034 were fixed by edge-band assertions; run #50816200132 passed on `b8632a1`. PR #1 merged as `6e2fef7`, the post-merge `main` CI run #50817558793 passed, tag `v0.2.12` (`e06f9f1`) was pushed, and the GitHub Release was published with its assets/checksums verified. The installed plugin was synced to `0.2.12` and verified (106 tools, bridge ok, extension `0.2.12`).
 
 ## Pre-push checklist (before report commit)
 
 - Working branch: `finalizzze/2026-12-21`; base: `d91a6816b4c10c56f17fff7829bd9b70601cfd7e` (`main`).
 - Local verification and core baseline comparison are green; secret tree/history scans are clean; quarantine is verified.
 - The user explicitly authorized pushing this branch, merging the PR after green CI, and creating v0.2.12. README corrections are included under the user's comprehensive documentation scope.
+
+## Release v0.2.12 (2026-12-21)
+
+- Merge: PR #1 merged to `main`; merge commit `6e2fef779aa968b6ebcf0376baf2da0deabef971`.
+- CI: post-merge `main` run #50817558793 passed (including live headless E2E and the visual overlay/capture suites).
+- Tag and release: annotated tag `v0.2.12` (`e06f9f122815819e69dda767e2341fa6407b8a39`) pushed to origin; GitHub Release v0.2.12 published with `hermes-browser-extension-0.2.12.zip`, `hermes-browser-skills-0.2.12.zip`, `hermes-browser-standalone-0.2.12.cjs`, `release.json`, `checksums.sha256`, and `release-notes.md`.
+- Verification: `sha256sum -c checksums.sha256` passes for every asset; `release.json` records commit `6e2fef7` and the three build assets; the extension and skills zips pass `unzip -t`.
+- Plugin compatibility: the installed plugin was synced to 0.2.12 (`hermes plugins list` shows `hermes-browser 0.2.12 enabled`), `npm run check:installed` passes (106 tools, bridge ok, extension `0.2.12`), and the portable `com.nousresearch.hermes` manifest path remains covered by the plugin/sync checks.
+- Remaining release gate: none for v0.2.12. Future cuts should merge the branch, confirm green `main` CI for that exact head, then tag and publish with `scripts/release.mjs`/`build-release.mjs`, verifying checksums and the installed plugin afterwards.
