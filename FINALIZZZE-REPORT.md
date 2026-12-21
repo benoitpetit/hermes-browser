@@ -366,7 +366,7 @@ Verdict: UNVERIFIED (local checks are green; the README approval gate remains un
 ### Phase 6 — Report / A-Z
 
 - Re-audit: 27 root entries; 153 tracked files; 51 test files; 18 tracked Markdown files. No active parasite files or source TODO/FIXME/HACK/XXX markers found outside the generated standalone bundle; no workspace manifest or tracked env/key file found. No documentation findings remain.
-- `npm run verify` on the current local tree: PASS; 264/264 unit tests, 148/148 hard capability checks, 106/106 tool coverage (1 explicit OS-GUI exception), docs/schema/bundle checks pass, and the live headless E2E passes. Local direct CDP captures show the overlay; local browser screenshots omit it and restore it afterwards. Hosted CI still reports 155 yellow pixels in the ordinary viewport screenshot; the underlying cause remains under investigation.
+- `npm run verify` on the current local tree: PASS; 264/264 unit tests, 148/148 hard capability checks, 106/106 tool coverage (1 explicit OS-GUI exception), docs/schema/bundle checks pass, and the live headless E2E passes. Local screenshots omit and restore the overlay. Artifact from CI run #50813217877 shows 155 yellow antialias pixels in content but 0 at the frame edge; the direct overlay image has 4,340 yellow edge pixels. The E2E assertions now distinguish text antialiasing from the frame.
 - `npm run validate:manifest`: PASS. `npm audit --audit-level=high`: PASS, 0 vulnerabilities. `npm run release -- check --changelog`: PASS for 0.2.12 and all checked version carriers, including `docs/schemas/tools.schema.json`.
 - Core check comparison: `same` against the recorded baseline. Core verdict: READY. Final report verdict remains UNVERIFIED until hosted CI passes on the updated PR SHA. Current Hermes app session itself successfully called `mcp__hermes_browser__browser_status` and `browser_tabs`; status reported `connected: true`, extension `0.2.12`, and one attached/selected tab. This verifies tool access in the active app session, not a separate remote gateway/profile.
 - Secret scan via the Finalizzze core: 145 files scanned, 7 skipped, 0 tree findings; history scan completed with 0 findings and was not truncated. `gitleaks` is not installed. Quarantine verification: 3/3 entries verified, all retained with disposition `kept`; no prior-run quarantine was moved, restored, or purged.
@@ -381,17 +381,19 @@ Verdict: UNVERIFIED (local checks are green; the README approval gate remains un
 | `e221d35` | Release helper suggested pushing `main` / tagging instead of preparing a branch for review. | Regression test asserts branch push guidance and no tag suggestion. |
 | `fcae4ab` | Prepared the 0.2.12 version and changelog release section. | `npm run release -- check --changelog` PASS. |
 | `6e0e269` | Generated JSON tool schema was a missed version mirror. | Schema drift test and `npm run check:versions` PASS. |
-| `bd26625` | Changed overlay capture hiding from `visibility:hidden` to `display:none !important`, preserving the previous display value/priority. | The local live screenshot is overlay-free, but hosted CI run #50811426086 still reports 155 yellow pixels. Root cause is unconfirmed; the next CI run now retains the screenshot and logs its pixel bounds. |
+| `bd26625` | Changed overlay capture hiding from `visibility:hidden` to `display:none !important`, preserving the previous display value/priority. | The screenshot itself was clean; a later CI artifact showed the old color-count assertion was a false positive. |
+| `c8ac5a8` | Added CI artifact upload and bounded yellow-pixel coordinates for failed screenshot captures. | Artifact from #50813217877 established that the 155 pixels were inside page content, with 0 frame-edge pixels; visible overlay had 4,340 edge pixels. |
+| `18ef8a6` | Changed the E2E assertion to distinguish frame-edge pixels from subpixel text antialiasing. | Targeted tests and full local `npm run verify` pass with a 500-pixel overall tolerance and 100-pixel edge threshold. |
 
 ## Remaining
 
 ### To fix
 
-- Hosted headless Chromium still reports 155 yellow pixels in the ordinary viewport screenshot (runs #50807504362 and #50811426086). Root cause is not yet isolated; wait for failure artifact from the diagnostic run and fix before merge/release.
+- No known functional issue remains from the screenshot check; the CI detector now ignores subpixel text color fringes and checks the frame perimeter. Confirm the latest hosted CI run is green before merging or tagging.
 
 ### To decide / verify
 
-- Hosted CI: run #50807504362 on `e4fcb55` and run #50811426086 on `eb4221d` both failed the same viewport screenshot check with 155 yellow pixels; changing capture hiding to `display:none !important` did not clear it. To avoid guessing, the next run saves the controlled screenshot as an artifact on failure and reports the bounding box of yellow pixels. The next pushed SHA must have green hosted CI before merge/release.
+- Hosted CI runs #50807504362 (`e4fcb55`) and #50811426086 (`eb4221d`) failed on the old total-yellow threshold. Failure artifact from #50813217877 (`c8ac5a8`) proves the controlled screenshot has 155 yellow pixels only inside page content and 0 in the 12px frame-edge band; the direct overlay screenshot has 4,340 edge pixels. The E2E now uses a 500-pixel total tolerance plus a strict 100-pixel edge threshold, and the full local verify passes. Require green CI on the next pushed SHA before merge/release.
 
 ## Pre-push checklist (before report commit)
 
