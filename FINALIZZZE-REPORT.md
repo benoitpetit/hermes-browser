@@ -335,7 +335,7 @@ Verification after the decisions: `npm test` PASS 247/247, `npm run check` PASS,
 
 Run: 2026-12-21 - branch `finalizzze/2026-12-21` - mode: full - profile: standard - stack: JS/TS (Node 20+ ESM, Chrome MV3 extension, MCP server)
 
-Verdict: PENDING
+Verdict: UNVERIFIED (core computed READY; lowered because the README approval gate remains unanswered and README still has stale 88-tool / 0.2.11 claims; hosted CI is not yet verified).
 
 ## Initial state (2026-12-21)
 
@@ -348,3 +348,52 @@ Verdict: PENDING
 - Audit findings/plan: fix stale tool-count/version and overlay/privacy claims; verify docs against the source, scripts, manifest, and CI; correct stale maintainer commands and version literals; move release notes to 0.2.12 and reconcile capability/deferred-work claims; add tests where a runtime behavior is modified; rerun the full verification/audit and report the exact CI outcome.
 - Phase 2 Clean: no current clear parasite files or misplaced items; no quarantine moves. `.finalizzze/`, generated `dist/`, `node_modules/`, vendored assets, and the prior verified quarantine remain untouched. Ambiguous/prior-kept items are preserved. `git diff --check` and `npm run check` PASS (148 hard capability checks; 0 hard failures, 2 documented warnings).
 - Phase 3 Code: no provably dead code or unused dependencies found. Fixed a release-helper drift: the 0.2.11 bump helper changed package/plugin/manifest/changelog but omitted `server/server.mjs`, the standalone build, and the current Hermes skill; it now updates the source/skill, rebuilds the bundle, and validates versions. Added a regression test for stale generated bundle versions and changed `release -- check` to run the full version checker (including server source/bundle, skill, and optional changelog) rather than checking manifests alone. Verified release dry-run `0.2.11 -> 0.2.12`, the adversarial release-check test, `npm run check` PASS, `npm test` PASS (258/258), and headless live E2E PASS including the three screenshot-overlay exclusion/restore cases.
+
+## Final A-Z re-audit and report completion (2026-12-21)
+
+### Phase 4 — Docs
+
+- Updated `CHANGELOG.md`, `CONTRIBUTING.md`, `docs/README.md`, capability/usage/security/capture/release guides, `docs/tools.md`, the generated tool schema, both project Hermes skills, and the workflow comments to reflect the current runtime, visual overlay/screenshot behavior, 106 tools, and 0.2.12 version mirrors.
+- README gate timed out without approval of a concrete draft. No README edit was made during this docs phase. The README still says `All 88 tool names` and `Capabilities and limits (0.2.11)`; both conflict with the verified 106-tool / 0.2.12 tree. A prior overlay sentence in the README is part of the pre-existing branch snapshot and was not changed in this phase. Full README correction and claim-by-claim approval remain open.
+- Local Markdown/file links and anchors: 69 checked across 18 tracked Markdown files; 0 broken.
+
+### Phase 5 — Git
+
+- `.gitignore` already excludes `.finalizzze/`; generated `dist/` and `node_modules/` remain ignored and untouched. No untracked paths, tracked-but-ignored paths, tracked env/key files, or whitespace errors remain. No history rewrite, tag, or release was performed.
+- The version-preparation and release-helper commits use the working branch / PR guidance; they do not instruct maintainers to push `main` or tag before approval.
+
+### Phase 6 — Report / A-Z
+
+- Re-audit: 27 root entries; 153 tracked files; 51 test files; 18 tracked Markdown files. No active parasite files or source TODO/FIXME/HACK/XXX markers found outside the generated standalone bundle; no workspace manifest or tracked env/key file found. The only outstanding documentation finding is the README mismatch above.
+- `npm run verify` on the current tree: PASS; 259/259 unit tests, 148/148 hard capability checks, 106/106 tool coverage (1 explicit OS-GUI exception), docs/schema/bundle checks pass, and the live headless E2E passes. The two capability warnings remain documented: Chrome Web Store auto-update is not automated; `browser_downloads_show` opens an OS GUI and is excluded from automation.
+- `npm run validate:manifest`: PASS. `npm audit --audit-level=high`: PASS, 0 vulnerabilities. `npm run release -- check --changelog`: PASS for 0.2.12 and all checked version carriers, including `docs/schemas/tools.schema.json`.
+- Core check comparison: `same` against the recorded baseline. Core verdict: READY. Final report verdict is intentionally lowered to UNVERIFIED because the README gate is unanswered and stale README claims remain; hosted GitHub CI is also pending a PR run.
+- Secret scan via the Finalizzze core: 145 files scanned, 7 skipped, 0 tree findings; history scan completed with 0 findings and was not truncated. `gitleaks` is not installed. Quarantine verification: 3/3 entries verified, all retained with disposition `kept`; no prior-run quarantine was moved, restored, or purged.
+- Report disposition: keep `FINALIZZZE-REPORT.md` at the repository root (the unanswered disposition gate uses the documented keep default).
+
+## Functional fixes in this run
+
+| Commit | Finding / change | Evidence |
+|---|---|---|
+| `18c7d91` | Release version checks omitted generated / distributed mirrors. | Release-check and stale-mirror regression tests; full version checker. |
+| `1572729` | User and maintainer guides did not consistently reflect current capabilities and runtime behavior. | 69 local doc links/anchors resolve; docs/tool coverage checks pass. |
+| `e221d35` | Release helper suggested pushing `main` / tagging instead of preparing a branch for review. | Regression test asserts branch push guidance and no tag suggestion. |
+| `fcae4ab` | Prepared the 0.2.12 version and changelog release section. | `npm run release -- check --changelog` PASS. |
+| `6e0e269` | Generated JSON tool schema was a missed version mirror. | Schema drift test and `npm run check:versions` PASS. |
+
+## Remaining
+
+### To fix
+
+- None in code or local verification. Do not claim the documentation phase complete while the README mismatch remains.
+
+### To decide / verify
+
+- README: approve a concrete correction for the stale 88-tool and 0.2.11 claims (the README skill gate requires approval). Until then, keep it unchanged.
+- Hosted CI: a branch push alone does not trigger this repository's `main`-push / PR-target workflow; open a PR to `main` and verify checks for the exact pushed SHA. Do not merge.
+
+## Pre-push checklist (before report commit)
+
+- Working branch: `finalizzze/2026-12-21`; base: `d91a6816b4c10c56f17fff7829bd9b70601cfd7e` (`main`).
+- Local verification and core baseline comparison are green; secret tree/history scans are clean; quarantine is verified.
+- One known documentation gate remains; no tag, release, or merge is authorized. User explicitly authorized pushing the working branch.
