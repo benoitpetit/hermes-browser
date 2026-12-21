@@ -389,7 +389,7 @@ Verdict: UNVERIFIED (local checks are green; the README approval gate remains un
 
 ### To decide / verify
 
-- Hosted CI: PR #1 failed on the old SHA at the controlled-page screenshot because its output path was hard-coded to this workstation's scratch directory. The harness now writes under its own temp directory and refreshes the scroll ref after settling; `npm run verify` passes locally on the current working tree. Push the updated branch, require CI green on that exact SHA, then merge and create the release as explicitly requested.
+- Hosted CI: first updated-sha run #50803505205 failed only at the normal viewport screenshot assertion: 155 yellow pixels remained because Chromium captured before the overlay's hidden state was painted. `captureScreenshot` now waits for two animation frames (with a 100 ms fallback) after hiding the overlay; the targeted test and full local `npm run verify` pass. Push this fix and require CI green on its exact SHA before merge/release.
 
 ## Pre-push checklist (before report commit)
 

@@ -58,6 +58,7 @@ test('browser screenshot hides only the Hermes overlay and restores it in finall
   assert.match(source, /visualCaptureRestoreExpression/);
   assert.match(capture, /setOverlayCaptureHidden\(tabId, true\)/);
   assert.match(capture, /setOverlayCaptureHidden\(tabId, false\)/);
-  assert.ok(capture.indexOf('setOverlayCaptureHidden(tabId, true)') < capture.indexOf("'Page.captureScreenshot'"));
+  assert.ok(capture.indexOf('setOverlayCaptureHidden(tabId, true)') < capture.indexOf('waitForOverlayPaint(tabId)'));
+  assert.ok(capture.indexOf('waitForOverlayPaint(tabId)') < capture.indexOf("'Page.captureScreenshot'"));
   assert.match(capture, /finally\s*\{[\s\S]*setOverlayCaptureHidden\(tabId, false\)/);
 });

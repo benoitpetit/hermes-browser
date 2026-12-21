@@ -682,6 +682,21 @@ async function setOverlayCaptureHidden(tabId, hidden) {
   return evaluateInContext(tabId, expression, visualContext.contextId);
 }
 
+async function waitForOverlayPaint(tabId) {
+  const visualContext = visualContexts.get(tabId);
+  if (!attachedTabs.has(tabId) || !visualContext) return false;
+  return evaluateInContext(tabId, `new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve(true);
+    };
+    requestAnimationFrame(() => requestAnimationFrame(finish));
+    setTimeout(finish, 100);
+  })`, visualContext.contextId);
+}
+
 async function activateControlOverlay(tabId) {
   if (!attachedTabs.has(tabId)) return false;
   try {
@@ -1213,6 +1228,7 @@ async function captureScreenshot(tabId, params = {}) {
     }
     if (format !== 'png') options.quality = quality;
     overlayHidden = await setOverlayCaptureHidden(tabId, true).catch(() => false);
+    if (overlayHidden) await waitForOverlayPaint(tabId);
     const result = await chrome.debugger.sendCommand({ tabId }, 'Page.captureScreenshot', options);
     if (result.data.length > 8_000_000) throw new Error('Screenshot exceeds the 8 MB transfer limit. Use a smaller viewport or omit full_page.');
     return { mimeType: format === 'jpeg' ? 'image/jpeg' : format === 'webp' ? 'image/webp' : 'image/png', data: result.data };
