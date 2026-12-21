@@ -144,19 +144,20 @@ All notable changes to this project are documented here.
 - Tool count 86 -> 106; README, docs/tools.md, docs/README.md, CONTRIBUTING.md, the skill, capability checks and the canonical registry updated together.
 - CHANGELOG version ordering corrected (0.2.7-0.2.10 in order).
 
-### Deferred (0.2.12)
+### Deferred (no target release assigned)
 
-- Per-site host permissions, real cross-browser support (Edge/Brave/Firefox), extension i18n/accessibility, and remote/multi-browser bridge (the four items explicitly deferred in the plan). Headed/Edge CI coverage remains informational; headless Chromium is the blocking gate.
+- Per-site host permissions, real cross-browser support (Edge/Brave/Firefox), extension i18n/accessibility, and remote/multi-browser bridge. Headed/Edge CI coverage remains informational; headless Chromium is the blocking gate.
 
 ## [Unreleased]
 
 ### Added
 
-- Visual overlay while the agent controls a tab: an animated `#E9C503` viewport frame, a target highlight, and a moving cursor/ripple for click, fill/type, drag, hover, select/check, and scroll actions.
+- Visual overlay while the agent controls a tab: an animated `#E9C503` viewport frame and particles, with a persistent idle cursor and smooth, one-shot click/focus effects. `browser_screenshot` hides the overlay for capture and restores it afterwards.
 - Live visual overlay integration test (`scripts/fixtures/visual.html`) covering viewport, full-page, and element screenshots before/after click, fill, drag, hover, and scroll_to.
 
 ### Fixed
 
+- `browser_screenshot` temporarily hides the Hermes in-page overlay before CDP capture and restores its previous visibility in `finally`, including on capture failure, so returned screenshots are not contaminated by the visual layer.
 - `browser_screenshot` element (`ref`) captures now clip to the element's document position (including scrolled sections and off-viewport regions) instead of the document origin; viewport `max_width` captures include the current scroll offset.
 - Visual overlay setup no longer redeclares globals when re-evaluated in the persistent isolated world, so the frame, target, and cursor update on every action instead of staying stale after the first one.
 - `browser_scroll_to` highlights the target at its post-scroll position.

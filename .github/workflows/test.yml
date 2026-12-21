@@ -85,9 +85,9 @@ jobs:
       - name: Validate extension manifest
         run: npm run validate:manifest
 
-      # Headed mode is informational: ubuntu runners have no display and no Edge,
-      # so headless Chromium is the blocking live gate (cross-browser is deferred
-      # to the 0.2.12 plan item). Xvfb lets the headed suite run when available.
+      # Headed mode is informational: Ubuntu runners have no display and no Edge,
+      # so headless Chromium is the blocking live gate; cross-browser support has
+      # no target release assigned. Xvfb lets the headed suite run when available.
       - name: Install Xvfb (headed live, informational)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb
       - name: Run live E2E (headed, informational)

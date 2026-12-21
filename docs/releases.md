@@ -1,14 +1,19 @@
 # Releases and versioned installs
 
-Hermes Browser uses semantic versioning (`MAJOR.MINOR.PATCH`). GitHub Releases are the distribution point for versioned extension, skills, standalone server, checksums, and a machine-readable manifest. The repository versions in `package.json`, `plugin.json`, and `extension/manifest.json` must stay identical.
+Hermes Browser uses semantic versioning (`MAJOR.MINOR.PATCH`). GitHub Releases are the distribution point for versioned extension, skills, standalone server, checksums, and a machine-readable manifest. `package.json` is the release source of truth; every version carrier listed below must match it.
 
 ## Version sources
+
+`package.json` is the release source of truth. `npm run check:versions` verifies every version carrier, including the generated standalone bundle and the main Hermes skill; keep them in sync.
 
 | Source | Purpose |
 |---|---|
 | `package.json` | npm/package version and release source of truth. |
 | `plugin.json` | Hermes plugin metadata version. |
 | `extension/manifest.json` | Chrome extension version. |
+| `server/server.mjs` | MCP server version advertised during initialization. |
+| `server/standalone.cjs` | Generated runtime bundle; rebuild it after changing the server source. |
+| `skills/hermes-browser/SKILL.md` | Main Hermes skill version example/current recovery guidance. |
 | `CHANGELOG.md` | User-facing release notes; each release needs a `## [X.Y.Z]` section. |
 | Git tag `vX.Y.Z` | Immutable release tag; the release workflow builds and publishes assets. |
 
@@ -19,23 +24,29 @@ npm run check:versions
 npm run release -- check --changelog --clean --tag
 ```
 
-`npm run release -- patch`, `minor`, or `major` bumps all three versions and promotes the current `[Unreleased]` changelog notes into the new version section. It does not commit, tag, or push. Use `--dry-run` first:
+`npm run release -- patch`, `minor`, or `major` updates package/plugin/extension metadata, `server/server.mjs`, and the main Hermes skill, rebuilds `server/standalone.cjs`, and promotes the current non-empty `[Unreleased]` changelog notes into the new version section. It does not commit, tag, or push. Use `--dry-run` first:
 
 ```bash
 npm run release -- patch --dry-run
 npm run release -- patch
 ```
 
-Then review the diff, commit, push, and tag:
+After reviewing the diff, commit the versioned change on its working branch and push that branch. Open a PR when the Checks workflow is PR-gated; merge only through the normal review process. Do not tag or publish until the merged default-branch commit is green and the release has explicit authorization.
 
 ```bash
-git commit -am "release: vX.Y.Z"
-git push origin main
+git add <reviewed-paths>
+git commit -m "release: vX.Y.Z"
+git push -u origin <branch>
+```
+
+Only after merge and release authorization:
+
+```bash
 git tag -a vX.Y.Z -m "vX.Y.Z"
 git push origin vX.Y.Z
 ```
 
-The `Release` workflow runs verification, builds the assets, checks checksums, and creates the GitHub release. Do not tag a commit that is not green on `main`; the release workflow runs unit/static checks, while the `Checks` workflow runs the live E2E on pushes to `main`.
+The `Release` workflow runs verification, builds the assets, checks checksums, and creates the GitHub release. Do not tag a commit that is not green on `main`; the release workflow runs unit/static checks, while the `Checks` workflow runs live E2E on pushes to `main` and pull requests targeting `main`.
 
 ## Release assets
 
@@ -148,15 +159,15 @@ For the first GitHub release there may be no previous release; roll back to the 
 
 ## Release process (maintainers)
 
-1. Ensure `main` is green: `npm test`, `npm run check`, `npm run validate:manifest`; run the live E2E before tagging when the change affects runtime behavior.
+1. Ensure the intended release commit is green: `npm test`, `npm run check`, `npm run validate:manifest`, and live E2E for runtime changes.
 2. Add user-facing notes under `CHANGELOG.md` → `[Unreleased]`.
-3. Bump and promote the changelog: `npm run release -- patch` (or `minor`/`major`; use `--dry-run` first).
-4. Review the diff, commit (`release: vX.Y.Z`), push `main`, then create and push the annotated tag `vX.Y.Z`.
-5. The Release workflow verifies the tag/version/changelog, runs tests/static checks, builds the extension/skills/standalone assets, verifies checksums, and creates the GitHub release with generated notes.
+3. Run `npm run release -- patch` (or `minor`/`major`; use `--dry-run` first) and review all synchronized version carriers, generated standalone bundle, changelog, and docs.
+4. Commit the release metadata, push the branch, and open a PR if the checks workflow is PR-gated. Merge only through the repository's normal review process; do not tag until the merged default-branch commit has green blocking CI.
+5. Create and push annotated tag `vX.Y.Z` only after the explicit release authorization for this project. The Release workflow verifies the tag/version/changelog, runs static/unit checks, builds the extension/skills/standalone assets, verifies checksums, and creates the GitHub release with generated notes.
 6. Inspect the release, download `release.json`/`checksums.sha256`, and smoke-test the installer against the published release (or a local `--release-dir`).
 7. If the workflow fails before publishing, fix and use a new patch release. If a release was published, do not rewrite/replace assets; cut a new patch. Moving a tag after publication is not a release process.
 
-The workflow runs unit/static checks; live E2E runs in `Checks` on `main`. Keep the tagged commit green on `main`.
+The workflow runs unit/static checks; live E2E runs in `Checks` on pushes to `main` and pull requests targeting `main`. Keep the tagged commit green on `main`.
 
 ## Troubleshooting
 
