@@ -124,10 +124,9 @@ if (dryRun) {
   run('npm', ['run', 'build']);
   run(process.execPath, ['scripts/check-version.mjs', '--changelog']);
   console.log(`Bumped ${version} -> ${next}.`);
-  console.log('Next:');
-  console.log(`  git commit -am "release: v${next}"`);
-  console.log(`  git push origin main`);
-  console.log(`  git tag -a v${next} -m "v${next}"`);
-  console.log(`  git push origin v${next}`);
-  console.log('The release workflow builds the versioned assets and creates the GitHub release.');
+  console.log('Next: review the diff, commit the versioned files, and push the working branch:');
+  console.log(`  git add <reviewed-paths> && git commit -m "release: v${next}"`);
+  console.log('  git push -u origin <branch>');
+  console.log('Open a PR if Checks is PR-gated; wait for blocking CI on the merged default-branch commit.');
+  console.log('Do not tag or publish until the release is explicitly authorized and the default-branch CI is green.');
 }
