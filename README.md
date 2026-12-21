@@ -14,7 +14,7 @@ The plugin exposes 106 MCP tools. Chrome 116+ and Node.js 20+ are required.
 - Tabs: list, select/attach, activate, open, focus, close, pin/unpin, duplicate, move, close-many, group/ungroup (including colored groups), and save/list/restore/delete named tab groups.
 - Pages: snapshot text, controls, accessibility trees, and frames; navigate/back/forward/reload/stop; click/hover/drag/fill/select/check/type/press/scroll/wait; bounded page JavaScript; screenshots; JavaScript dialogs; file uploads.
 
-Screenshots are returned as image content for Hermes vision. When Chrome is attached, prefer these MCP tools for navigation and screenshots over a separate Puppeteer/Playwright script.
+Screenshots are returned as image content for Hermes vision. When Chrome is attached, prefer these MCP tools for navigation and screenshots over a separate Puppeteer/Playwright script. Element screenshots clip to the element's own region (including scrolled sections), and while the agent acts on a tab the extension shows a `#E9C503` control frame with a target highlight and a visual cursor/ripple for mouse and typing actions.
 
 ![Browser control: tabs, navigation, interactions, accessibility and screenshots](assets/readme/browser-control.webp)
 

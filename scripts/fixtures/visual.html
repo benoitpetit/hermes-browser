@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Hermes visual fixture</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #ffffff; color: #0f172a; }
+  header { padding: 28px 32px; background: #0f172a; color: #ffffff; }
+  header h1 { margin: 0 0 6px; font-size: 28px; }
+  header p { margin: 0; color: #cbd5e1; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px; }
+  section { border: 1px solid #cbd5e1; border-radius: 14px; background: #f8fafc; padding: 22px; margin: 20px 0; }
+  section:focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
+  h2 { margin: 0 0 10px; font-size: 22px; }
+  p { margin: 0 0 14px; line-height: 1.5; }
+  button { font: inherit; padding: 10px 14px; border-radius: 8px; border: 1px solid #cbd5e1; background: #ffffff; cursor: pointer; }
+  #visual-btn { background: #2563eb; border-color: #2563eb; color: #ffffff; font-weight: 600; }
+  #visual-count { font-weight: 700; }
+  #visual-input { width: 280px; padding: 9px 10px; border: 1px solid #94a3b8; border-radius: 8px; font: inherit; }
+  #visual-drag { position: absolute; width: 150px; height: 60px; background: #2563eb; color: #ffffff; display: flex; align-items: center; justify-content: center; border-radius: 10px; cursor: grab; }
+  .drag-board { display: flex; align-items: center; gap: 16px; }
+  .drag-stage { position: relative; width: 150px; height: 60px; flex: 0 0 150px; }
+  #visual-drop { width: 260px; height: 110px; border: 3px dashed #64748b; border-radius: 12px; display: flex; align-items: center; justify-content: center; background: #ffffff; }
+  #visual-hover-target { display: inline-block; padding: 10px 14px; border: 1px solid #94a3b8; border-radius: 8px; background: #ffffff; cursor: pointer; }
+  #visual-hover-menu { display: none; position: absolute; background: #ffffff; border: 1px solid #94a3b8; border-radius: 8px; padding: 6px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16); }
+  #visual-hover-menu button { background: #ffffff; border: 0; padding: 8px 12px; width: 100%; text-align: left; }
+  #visual-count, #visual-drag-result, #visual-hover-result { margin-top: 12px; font-weight: 600; }
+  #visual-tall { height: 2200px; background: linear-gradient(180deg, #e2e8f0, #f8fafc); border: 1px solid #cbd5e1; border-radius: 14px; margin: 20px 0; display: flex; align-items: center; justify-content: center; color: #475569; font-size: 20px; }
+  .row { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin: 12px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Hermes visual fixture</h1>
+  <p>Page sections, a tall area, and controls for screenshot/overlay verification.</p>
+</header>
+<main>
+  <section id="visual-section-a" tabindex="0" role="region" aria-label="Visual section A">
+    <h2>Section A</h2>
+    <p>This section contains the controls used by the live visual test.</p>
+    <div class="row">
+      <button id="visual-btn">Click me</button>
+      <span id="visual-count">0</span>
+    </div>
+    <div class="row">
+      <label for="visual-input">Name</label>
+      <input id="visual-input" placeholder="Type something">
+    </div>
+    <div class="drag-board">
+      <div class="drag-stage"><div id="visual-drag" tabindex="0" role="button" aria-label="Drag handle">Drag handle</div></div>
+      <div id="visual-drop" tabindex="0" role="region" aria-label="Drop zone">Drop zone</div>
+    </div>
+    <div id="visual-drag-result">idle</div>
+    <div class="row">
+      <div id="visual-hover-target" tabindex="0">Hover me</div>
+      <div id="visual-hover-menu"><button id="visual-menu-item">Menu item</button></div>
+    </div>
+    <div id="visual-hover-result">idle</div>
+  </section>
+  <div id="visual-tall">tall content</div>
+  <section id="visual-section-b" tabindex="0" role="region" aria-label="Visual section B">
+    <h2>Section B</h2>
+    <p>This lower section is used for the scroll-to and section screenshot checks.</p>
+    <p>It stays visible after scrolling so the section ref can be captured.</p>
+  </section>
+</main>
+<script>
+  let count = 0;
+  document.getElementById('visual-btn').addEventListener('click', () => {
+    count += 1;
+    document.getElementById('visual-count').textContent = String(count);
+  });
+  const drag = document.getElementById('visual-drag');
+  const drop = document.getElementById('visual-drop');
+  const dragResult = document.getElementById('visual-drag-result');
+  let dragOffset = null;
+  drag.addEventListener('mousedown', (event) => {
+    const rect = drag.getBoundingClientRect();
+    dragOffset = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    document.body.addEventListener('mousemove', onDragMove);
+    document.body.addEventListener('mouseup', onDragEnd);
+  });
+  function onDragMove(event) {
+    if (!dragOffset) return;
+    const stage = drag.parentElement;
+    const stageRect = stage.getBoundingClientRect();
+    drag.style.position = 'absolute';
+    drag.style.left = `${event.clientX - dragOffset.x - stageRect.left}px`;
+    drag.style.top = `${event.clientY - dragOffset.y - stageRect.top}px`;
+  }
+  function onDragEnd(event) {
+    dragOffset = null;
+    document.body.removeEventListener('mousemove', onDragMove);
+    document.body.removeEventListener('mouseup', onDragEnd);
+    const dragRect = drag.getBoundingClientRect();
+    const dropRect = drop.getBoundingClientRect();
+    const inside = event.clientX >= dropRect.left && event.clientX <= dropRect.right && event.clientY >= dropRect.top && event.clientY <= dropRect.bottom;
+    dragResult.textContent = inside ? 'dropped' : 'miss';
+  }
+  const hoverTarget = document.getElementById('visual-hover-target');
+  const hoverMenu = document.getElementById('visual-hover-menu');
+  const hoverResult = document.getElementById('visual-hover-result');
+  hoverTarget.addEventListener('mouseenter', () => { hoverMenu.style.display = 'block'; });
+  document.getElementById('visual-menu-item').addEventListener('click', () => { hoverResult.textContent = 'menu-item'; hoverMenu.style.display = 'none'; });
+</script>
+</body>
+</html>

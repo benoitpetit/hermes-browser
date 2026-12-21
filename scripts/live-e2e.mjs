@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket, { WebSocketServer } from 'ws';
+import { PNG } from 'pngjs';
 import { launchChrome, resolveChromePath } from './chrome-launch.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -205,6 +206,8 @@ writeFileSync(path.join(siteDir, 'frame-cross.html'), `<!doctype html>
 
 writeFileSync(path.join(siteDir, 'app.js'), "window.appMarker = 'external-bundle';\n//# sourceMappingURL=/app.js.map\n");
 writeFileSync(path.join(siteDir, 'app.js.map'), '{"version":3,"sources":["app.js"],"sourcesContent":["window.appMarker = \'external-bundle\';\\n"],"names":[]}\n');
+
+writeFileSync(path.join(siteDir, 'visual.html'), readFileSync(path.join(root, 'scripts/fixtures/visual.html'), 'utf8'));
 
 writeFileSync(path.join(siteDir, 'comprehensive.html'), `<!doctype html>
 <html lang="fr">
@@ -1220,7 +1223,9 @@ async function main() {
   await callTool('browser_wait', { condition: 'delay', delay_ms: 100 });
   const runtimeRefs = await refreshRefs();
   await callTool('browser_scroll_to', { ref: runtimeRefs.ref('download-link') });
-  await callTool('browser_click', { ref: runtimeRefs.ref('download-link') });
+  const dlRef = runtimeRefs.ref('download-link');
+  await callToolRaw('browser_click', { ref: dlRef });
+  await sleep(1200);
   await callTool('browser_wait', { condition: 'delay', delay_ms: 800 });
   const downloads = await callTool('browser_downloads', { limit: 20 });
   const downloadEntry = downloads?.find((entry) => String(entry.filename ?? '').endsWith('download.txt') || String(entry.url ?? '').endsWith('/download.txt'));
@@ -1590,6 +1595,7 @@ async function main() {
   const axeClean = await callTool('browser_accessibility_audit', { tab_id: workflowTabId, format: 'summary' });
   assert.equal(axeClean.summary.violations, 0);
   await callTool('browser_navigate', { url: `http://127.0.0.1:${sitePort}/comprehensive.html` });
+  await callTool('browser_evaluate', { tab_id: workflowTabId, script: 'window.__hermesVisualOverlay?.cleanup() ?? false' });
   const visualBaseline = path.join(siteDir, 'visual-baseline.png');
   const visualAnnotation = path.join(siteDir, 'visual-annotation.png');
   const visualNew = await callTool('browser_visual_diff', { tab_id: workflowTabId, baseline_path: visualBaseline, full_page: false });
@@ -1935,6 +1941,201 @@ async function main() {
   const capturedWidth = png.readUInt32BE(16);
   assert.ok(capturedWidth > 0 && capturedWidth <= 400, `browser_screenshot max_width did not scale the viewport (width ${capturedWidth}).`);
   console.log('PASS browser_screenshot viewport with max_width returned a scaled image');
+
+  const screenshotStats = async (args, outputPath = null) => {
+    const raw = await callToolRaw('browser_screenshot', args);
+    const image = raw?.content?.find((item) => item?.type === 'image');
+    assert.ok(image?.data, `browser_screenshot did not return image content for ${JSON.stringify(args)}.`);
+    assert.equal(image.mimeType, 'image/png');
+    const png = PNG.sync.read(Buffer.from(image.data, 'base64'));
+    if (outputPath) writeFileSync(outputPath, PNG.sync.write(png));
+    let colorPixels = 0;
+    let yellowPixels = 0;
+    let nonBackgroundPixels = 0;
+    for (let index = 0; index < png.data.length; index += 4) {
+      const red = png.data[index];
+      const green = png.data[index + 1];
+      const blue = png.data[index + 2];
+      if (Math.abs(red - 233) <= 24 && Math.abs(green - 197) <= 24 && Math.abs(blue - 3) <= 24) colorPixels += 1;
+      if (red > 220 && green > 180 && blue < 140) yellowPixels += 1;
+      if (!(red === 255 && green === 255 && blue === 255)) nonBackgroundPixels += 1;
+    }
+    return { width: png.width, height: png.height, colorPixels, yellowPixels, nonBackgroundPixels };
+  };
+
+  const visualTab = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/visual.html`, focus: false });
+  const visualTabId = visualTab.id ?? visualTab.tab_id;
+  assert.ok(visualTabId, 'browser_tabs_open did not return a visual fixture tab.');
+  await callTool('browser_select_tab', { tab_id: visualTabId });
+  let visualElements = (await callTool('browser_snapshot', {})).elements ?? [];
+  const visualLabels = {
+    'visual-section-a': 'Visual section A', 'visual-section-b': 'Visual section B',
+    'visual-btn': 'Click me', 'visual-input': 'Name', 'visual-drag': 'Drag handle',
+    'visual-drop': 'Drop zone', 'visual-hover-target': 'Hover me', 'visual-menu-item': 'Menu item',
+  };
+  const visualRef = (id) => {
+    const label = visualLabels[id] ?? id;
+    const element = visualElements.find((item) => item.attributes?.id === id || item.id === id || item.label === label || item.label === id);
+    assert.ok(element, `No visual fixture control ref for #${id}. Snapshot: ${JSON.stringify(visualElements).slice(0, 4000)}`);
+    return element.ref;
+  };
+  const rectOf = async (id) => evalJson(`(() => {
+    const rect = document.getElementById(${JSON.stringify(id)})?.getBoundingClientRect();
+    return rect ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height, right: rect.right } : null;
+  })()`);
+  const overlayState = async () => evalJson(`(() => {
+    const host = document.getElementById('hermes-visual-overlay');
+    const shadow = host?.shadowRoot;
+    const frame = shadow?.querySelector('.hv-frame');
+    const frameRect = frame?.getBoundingClientRect();
+    const cursor = shadow?.querySelector('.hv-cursor');
+    const target = shadow?.querySelector('.hv-target');
+    const ring = cursor?.querySelector('.hv-ring');
+    return {
+      version: host?.getAttribute('data-hv-version') ?? null,
+      hostVisibility: host ? getComputedStyle(host).visibility : '',
+      pointerEvents: host ? getComputedStyle(host).pointerEvents : '',
+      frameActive: Boolean(frame?.classList.contains('hv-active')),
+      frame: frameRect ? { x: frameRect.x, y: frameRect.y, width: frameRect.width, height: frameRect.height } : null,
+      borderWidth: frame ? getComputedStyle(frame).borderTopWidth : '',
+      particles: shadow?.querySelectorAll('.hv-particle').length ?? 0,
+      particleIterations: shadow?.querySelector('.hv-particle') ? getComputedStyle(shadow.querySelector('.hv-particle')).animationIterationCount : '',
+      cursorActive: Boolean(cursor?.classList.contains('hv-active')),
+      cursorPoint: cursor ? { x: cursor.style.getPropertyValue('--hv-cx'), y: cursor.style.getPropertyValue('--hv-cy') } : null,
+      cursorTransition: cursor ? getComputedStyle(cursor).transition : '',
+      click: Boolean(cursor?.classList.contains('hv-click')),
+      ringAnimation: ring ? getComputedStyle(ring).animationName : '',
+      targetActive: Boolean(target?.classList.contains('hv-active')),
+      targetFocus: Boolean(target?.classList.contains('hv-focus')),
+      target: target ? { x: target.style.left, y: target.style.top, width: target.style.width, height: target.style.height } : null,
+      forbidden: ['.hv-typing', '.hv-scroll', '.hv-state', '.hv-capture', '.hv-selection', '.hv-line']
+        .some((selector) => Boolean(shadow?.querySelector(selector))),
+    };
+  })()`);
+
+  const viewport = await evalValue('({ width: innerWidth, height: innerHeight })');
+  const initialOverlay = await overlayState();
+  assert.equal(initialOverlay.version, '13', `The controlled page did not load overlay v13: ${JSON.stringify(initialOverlay)}.`);
+  assert.equal(initialOverlay.pointerEvents, 'none');
+  assert.ok(initialOverlay.frameActive && initialOverlay.frame, 'The viewport frame is missing while the tab is controlled.');
+  assert.equal(initialOverlay.borderWidth, '2px');
+  assert.ok(initialOverlay.frame.x <= 3.5 && initialOverlay.frame.y <= 3.5, 'The frame is not inset around the viewport.');
+  assert.ok(initialOverlay.particles >= 48, `The persistent particle layer is missing: ${initialOverlay.particles}.`);
+  assert.equal(initialOverlay.particleIterations, '1', 'Ambient particles must settle without looping.');
+  assert.equal(initialOverlay.cursorActive, true, 'The mouse cursor should remain visible while the controlled tab is idle.');
+  assert.equal(initialOverlay.forbidden, false, 'Only the frame/particles and action cursor/target should remain.');
+
+  const visualViewport = await screenshotStats({ full_page: false }, '/home/ben/.hermes/cache/scratch/hermes-visual-controlled.png');
+  const viewportRestored = await overlayState();
+  const visualFullPage = await screenshotStats({ full_page: true });
+  const fullPageRestored = await overlayState();
+  assert.ok(Math.abs(visualViewport.width - viewport.width) <= 20, 'Controlled viewport screenshot dimensions are wrong.');
+  assert.ok(Math.abs(visualViewport.height - viewport.height) <= 20, 'Controlled viewport screenshot dimensions are wrong.');
+  assert.ok(visualViewport.yellowPixels < 100, `The viewport screenshot contains the visual overlay (${visualViewport.yellowPixels} yellow pixels).`);
+  assert.ok(visualFullPage.height > viewport.height + 200, 'The full-page fixture screenshot is not taller than the viewport.');
+  assert.ok(visualFullPage.nonBackgroundPixels > 1000, 'The full-page fixture screenshot is blank.');
+  assert.ok(visualFullPage.yellowPixels < 100, `The full-page screenshot contains the visual overlay (${visualFullPage.yellowPixels} yellow pixels).`);
+  for (const [label, restored] of [['viewport', viewportRestored], ['full-page', fullPageRestored]]) {
+    assert.equal(restored.hostVisibility, 'visible', `The overlay was not restored after the ${label} screenshot.`);
+    assert.equal(restored.frameActive, true, `The viewport frame did not persist after the ${label} screenshot.`);
+    assert.equal(restored.cursorActive, true, `The idle cursor did not persist after the ${label} screenshot.`);
+  }
+  console.log('PASS idle cursor stays visible; viewport/full-page screenshots omit and then restore the overlay');
+
+  const clickStarted = Date.now();
+  await callTool('browser_click', { ref: visualRef('visual-btn') });
+  const clickElapsed = Date.now() - clickStarted;
+  assert.equal(await evalValue("document.getElementById('visual-count').textContent"), '1', 'The click did not reach the page.');
+  const clickState = await overlayState();
+  const buttonRect = await rectOf('visual-btn');
+  assert.ok(clickState.frameActive && clickState.targetActive && clickState.cursorActive, 'The click cursor/target did not appear.');
+  assert.equal(clickState.click, true, 'The cursor did not show a one-shot click response.');
+  assert.equal(clickState.ringAnimation, 'hv-ring-click', 'The click ring did not start.');
+  assert.match(clickState.cursorTransition, /(?:0\.125s|125ms)/, `The cursor is not eased smoothly: ${clickState.cursorTransition}.`);
+  assert.ok(clickState.target && buttonRect, 'Click target geometry is missing.');
+  assert.ok(Math.abs(Number.parseFloat(clickState.target.x) - buttonRect.x) <= 2
+    && Math.abs(Number.parseFloat(clickState.target.y) - buttonRect.y) <= 2
+    && Math.abs(Number.parseFloat(clickState.target.width) - buttonRect.width) <= 2
+    && Math.abs(Number.parseFloat(clickState.target.height) - buttonRect.height) <= 2,
+  'The click target frame is not aligned with the actual button.');
+  assert.ok(clickElapsed < 2500, `The click action took ${clickElapsed}ms; the overlay must not add an animation wait.`);
+  await sleep(340);
+  const afterClick = await overlayState();
+  assert.equal(afterClick.targetActive || afterClick.click, false, 'Click transient layers did not clean up.');
+  assert.equal(afterClick.cursorActive, true, 'The mouse cursor disappeared after click cleanup.');
+  assert.equal(afterClick.frameActive, true, 'Click cleanup removed the persistent viewport frame.');
+  console.log(`PASS click cursor eases to the button, plays once, cleans up, and adds no deliberate delay (${clickElapsed}ms)`);
+
+  await callTool('browser_fill', { ref: visualRef('visual-input'), text: 'overlay text' });
+  assert.equal(await evalValue("document.getElementById('visual-input').value"), 'overlay text', 'The fill value did not persist.');
+  const focusState = await overlayState();
+  const inputRect = await rectOf('visual-input');
+  assert.ok(focusState.frameActive && focusState.targetActive && focusState.targetFocus, 'The input focus highlight is missing.');
+  assert.ok(focusState.cursorActive && focusState.target && inputRect, 'The focused input cursor/target is missing.');
+  assert.ok(Math.abs(Number.parseFloat(focusState.target.x) - inputRect.x) <= 2
+    && Math.abs(Number.parseFloat(focusState.target.y) - inputRect.y) <= 2
+    && Math.abs(Number.parseFloat(focusState.target.width) - inputRect.width) <= 2
+    && Math.abs(Number.parseFloat(focusState.target.height) - inputRect.height) <= 2,
+  'The focus frame is not aligned with the input.');
+  assert.ok(Number.parseFloat(focusState.cursorPoint.x) >= inputRect.right - 20, 'The mouse cursor did not move near the input end.');
+  assert.equal(focusState.forbidden, false, 'Typing/state indicators should not be rendered.');
+  await sleep(470);
+  const afterFocus = await overlayState();
+  assert.equal(afterFocus.targetActive || afterFocus.targetFocus, false, 'The input focus highlight did not clean up.');
+  assert.equal(afterFocus.cursorActive, true, 'The mouse cursor disappeared after focus cleanup.');
+  assert.equal(afterFocus.frameActive, true, 'Focus cleanup removed the persistent frame.');
+  console.log('PASS fill focuses the input and moves the cursor near its end without typing/status decorations');
+
+  await callTool('browser_scroll_to', { ref: visualRef('visual-drag') });
+  await callTool('browser_drag', { from_ref: visualRef('visual-drag'), to_ref: visualRef('visual-drop') });
+  assert.equal(await evalValue("document.getElementById('visual-drag-result').textContent"), 'dropped', 'The drag did not reach the drop target.');
+  assert.equal((await overlayState()).frameActive, true, 'The frame disappeared during drag.');
+  await callTool('browser_hover', { ref: visualRef('visual-hover-target') });
+  assert.equal(await evalValue("getComputedStyle(document.getElementById('visual-hover-menu')).display !== 'none'"), true);
+  visualElements = (await callTool('browser_snapshot', {})).elements ?? [];
+  await callTool('browser_click', { ref: visualRef('visual-menu-item') });
+  assert.equal(await evalValue("document.getElementById('visual-hover-result').textContent"), 'menu-item');
+  console.log('PASS drag and hover/menu actions still reach their real page targets');
+
+  visualElements = (await callTool('browser_snapshot', {})).elements ?? [];
+  const scrollBefore = await evalValue('window.scrollY');
+  await callTool('browser_scroll', { direction: 'down', amount: 450 });
+  const scrollDown = await evalValue('window.scrollY');
+  const frameAfterDown = await overlayState();
+  assert.ok(scrollDown > scrollBefore, `Page did not scroll down (${scrollBefore} -> ${scrollDown}).`);
+  assert.equal(frameAfterDown.frameActive, true);
+  assert.ok(frameAfterDown.frame.x <= 3.5 && frameAfterDown.frame.y <= 3.5, 'Frame moved with document scroll instead of staying in the viewport.');
+  await callTool('browser_scroll', { direction: 'up', amount: 450 });
+  const scrollUp = await evalValue('window.scrollY');
+  assert.ok(scrollUp < scrollDown, `Page did not scroll back up (${scrollDown} -> ${scrollUp}).`);
+
+  await callTool('browser_scroll_to', { ref: visualRef('visual-section-b') });
+  const sectionState = await evalValue(`(() => {
+    const rect = document.getElementById('visual-section-b').getBoundingClientRect();
+    return { scrollY: window.scrollY, top: rect.top, bottom: rect.bottom, height: rect.height };
+  })()`);
+  const visualScrollTarget = await overlayState();
+  assert.ok(sectionState.scrollY > 0 && sectionState.top < viewport.height && sectionState.bottom > 0,
+    'scroll_to did not bring the target section into the viewport.');
+  assert.ok(visualScrollTarget.targetActive && visualScrollTarget.target, 'scroll_to did not place the visual target.');
+  assert.ok(Math.abs(Number.parseFloat(visualScrollTarget.target.y) - sectionState.top) <= 2, 'The scroll_to target frame is stale after the page scroll.');
+  assert.equal(visualScrollTarget.frameActive, true, 'The viewport frame was lost while scrolling.');
+  const sectionShot = await screenshotStats({ ref: visualRef('visual-section-b'), full_page: false });
+  const sectionRestored = await overlayState();
+  assert.ok(Math.abs(sectionShot.height - sectionState.height) <= 2, 'The section screenshot dimensions do not match the target.');
+  assert.ok(sectionShot.nonBackgroundPixels > 1000, 'The section screenshot is blank.');
+  assert.ok(sectionShot.yellowPixels < 100, `The section screenshot contains the visual overlay (${sectionShot.yellowPixels} yellow pixels).`);
+  assert.equal(sectionRestored.hostVisibility, 'visible', 'The overlay was not restored after the section screenshot.');
+  assert.equal(sectionRestored.frameActive, true, 'The viewport frame did not persist after the section screenshot.');
+  assert.equal(sectionRestored.cursorActive, true, 'The idle cursor did not persist after the section screenshot.');
+  assert.equal(sectionRestored.targetActive, true, 'The scroll target highlight did not persist after the section screenshot.');
+  console.log('PASS scroll and scroll_to preserve the fixed frame and place the current target; section screenshot omits and restores overlay');
+
+  await callTool('browser_evaluate', { script: 'window.__hermesVisualOverlay?.cleanup() ?? false' });
+  assert.equal(await evalValue("Boolean(document.getElementById('hermes-visual-overlay'))"), false, 'Overlay cleanup left its host in the page.');
+  await callTool('browser_tabs_close', { tab_id: visualTabId });
+  await callTool('browser_select_tab', { tab_id: comprehensiveTabId });
+  console.log('PASS visual cleanup removes the controlled-tab overlay; fixture tab closed');
 
   await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/comprehensive.html` });
   const tabsForGroup = await callTool('browser_tabs', {});

@@ -142,6 +142,7 @@ export function buildChromeArgs({ profile, extension, debugPort, headless, url }
     '--no-first-run',
     '--no-default-browser-check',
     '--disable-dev-shm-usage',
+    '--hide-scrollbars',
     ...(headless ? ['--headless=new'] : []),
     url,
   ];

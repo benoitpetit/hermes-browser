@@ -150,3 +150,15 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Visual overlay while the agent controls a tab: an animated `#E9C503` viewport frame, a target highlight, and a moving cursor/ripple for click, fill/type, drag, hover, select/check, and scroll actions.
+- Live visual overlay integration test (`scripts/fixtures/visual.html`) covering viewport, full-page, and element screenshots before/after click, fill, drag, hover, and scroll_to.
+
+### Fixed
+
+- `browser_screenshot` element (`ref`) captures now clip to the element's document position (including scrolled sections and off-viewport regions) instead of the document origin; viewport `max_width` captures include the current scroll offset.
+- Visual overlay setup no longer redeclares globals when re-evaluated in the persistent isolated world, so the frame, target, and cursor update on every action instead of staying stale after the first one.
+- `browser_scroll_to` highlights the target at its post-scroll position.
+- Mouse input (click, fill/type, select/check, drag and matching batch steps) now sends the CDP `buttons` bitmask on mouse events; headed Chrome ignored clicks whose `mousePressed` had no button state while hover and headless tests still passed.
+
