@@ -330,3 +330,18 @@ Verification after the decisions: `npm test` PASS 247/247, `npm run check` PASS,
 - Third CI cycle: the runner's Chromium also restricts `Emulation.setTimezoneOverride` (`Timezone override is only available to trusted clients`). The same tolerant handling now covers timezone and geolocation (warning recorded, values reported as applied only when they really are), `browser_clear_emulation` ignores the same restriction, and `scripts/live-e2e.mjs` checks the real page timezone/geolocation only when the Chrome build allows the override (and asserts the tool does not claim an unapplied override).
 - Subsequent CI cycles on the runner's Chromium uncovered additional robustness races, all fixed on `main`: the live `callTool` timeout now names the tool (`70d3d8c`); `browser_batch`/fill retries once when the value is not retained (`faf218c`); `captureScreenshot` activates a background tab for the capture, waits for its viewport size to settle, and restores the previously active tab (`ecb3d2f`, `b98c6df`); the Chrome probe step retries up to 3 times on runner flakes (`c18457f`).
 - Result: the `Checks` workflow on `main` is green (`b98c6df` and the report commit that follows), the Release workflow re-cut and published `v0.2.11` from the final commit, and the assets/checksums were re-verified.
+
+## finalizzze run 2026-12-21 (full, standard)
+
+Run: 2026-12-21 - branch `finalizzze/2026-12-21` - mode: full - profile: standard - stack: JS/TS (Node 20+ ESM, Chrome MV3 extension, MCP server)
+
+Verdict: PENDING
+
+## Initial state (2026-12-21)
+
+- User scope: complete Finalizzze pass, comprehensive docs update, prepare version 0.2.12, repair issues, verify CI, commit all changes and push. No tag or release requested.
+- Git: base `d91a6816b4c10c56f17fff7829bd9b70601cfd7e` (`main`, tracking `origin/main`); working branch `finalizzze/2026-12-21`; WIP snapshot `7302acb` (`wip: snapshot current 0.2.11 work`), 18 paths, 1,928 insertions / 94 deletions; report ledger excluded from WIP and kept tracked separately.
+- Stack/version at snapshot: package `0.2.11`; Chrome MV3 extension, Node 20+ ESM; no workspace manifest observed yet (verify in audit).
+- Snapshot scope: all 18 dirty paths explicitly covered by the user's "commit all" instruction; no `.finalizzze/` evidence files included.
+- Pre-snapshot secrets: `core/cli.js secret-scan --json --history` -> 145 scanned, 7 skipped, tree findings 0, history findings 0 (2026-12-21).
+- Baseline and complete A-Z inventory: pending Phase 1.
