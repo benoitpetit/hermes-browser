@@ -75,14 +75,11 @@ const cmd = process.argv[2] ?? 'check';
 const dryRun = process.argv.includes('--dry-run');
 
 if (cmd === 'check') {
-  const { pkg, plugin, manifest, version } = assertVersions();
-  if (process.argv.includes('--changelog')) {
-    const changelog = read('CHANGELOG.md');
-    const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (!new RegExp(`^## \\[${escaped}\\]`, 'm').test(changelog)) {
-      throw new Error(`CHANGELOG.md has no "## [${version}]" section`);
-    }
-  }
+  const { version } = assertVersions();
+  run(process.execPath, [
+    'scripts/check-version.mjs',
+    ...(process.argv.includes('--changelog') ? ['--changelog'] : []),
+  ]);
   if (process.argv.includes('--clean')) {
     const status = git('status', '--porcelain');
     if (status) throw new Error(`working tree is not clean:\n${status}`);
