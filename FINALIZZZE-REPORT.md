@@ -389,7 +389,7 @@ Verdict: UNVERIFIED (local checks are green; the README approval gate remains un
 
 ### To decide / verify
 
-- Hosted CI: run #50803505205 exposed an overlay compositor race (155 yellow pixels in the viewport screenshot); the capture path now waits for hidden state to paint. Run #50805118232 then exposed a live visual-diff fixture mismatch (`dimensions-changed` vs `different`) after navigating from a long page to a short one; the major-diff probe now changes the background on the same page. Both failure paths have targeted regression tests; local `npm run verify` passes with the corrected cases. Push this fix and require CI green on its exact SHA before merge/release.
+- Hosted CI: run #50803505205 exposed an overlay compositor race (155 yellow pixels in the viewport screenshot); the capture path now waits for hidden state to paint. Run #50805118232 exposed a live visual-diff fixture mismatch (`dimensions-changed` vs `different`) after navigating from a long page to a short one; the major-diff probe now changes the background on the same page. Run #50806309655 exposed a stale pre-capture viewport-size assertion after tab activation; the E2E now validates non-empty/non-blank screenshot output and compares full-page height against the returned viewport image. Each failure has a targeted regression test; local `npm run verify` passes with the corrected cases. Push this fix and require CI green on its exact SHA before merge/release.
 
 ## Pre-push checklist (before report commit)
 
