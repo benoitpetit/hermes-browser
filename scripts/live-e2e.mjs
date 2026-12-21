@@ -1612,7 +1612,7 @@ async function main() {
   assert.ok(visualMinor.changed_pixels > 0);
   assert.equal((await stat(visualAnnotation)).mode & 0o777, 0o600);
   await callTool('browser_evaluate', { tab_id: workflowTabId, script: "document.querySelector('h1') && (document.querySelector('h1').style.color = '')" });
-  await callTool('browser_navigate', { url: `http://127.0.0.1:${sitePort}/axe-clean.html` });
+  await callTool('browser_evaluate', { tab_id: workflowTabId, script: "document.body.style.backgroundColor = 'rgb(12, 24, 96)'" });
   const visualMajor = await callTool('browser_visual_diff', { tab_id: workflowTabId, baseline_path: visualBaseline, full_page: false, tolerance: 0.01 });
   assert.equal(visualMajor.status, 'different');
   assert.equal(visualMajor.severity, 'major');

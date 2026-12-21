@@ -62,3 +62,8 @@ test('browser screenshot hides only the Hermes overlay and restores it in finall
   assert.ok(capture.indexOf('waitForOverlayPaint(tabId)') < capture.indexOf("'Page.captureScreenshot'"));
   assert.match(capture, /finally\s*\{[\s\S]*setOverlayCaptureHidden\(tabId, false\)/);
 });
+
+test('live visual-diff severity probes keep viewport dimensions stable', async () => {
+  const source = await readFile(new URL('../scripts/live-e2e.mjs', import.meta.url), 'utf8');
+  assert.match(source, /browser_evaluate'.*backgroundColor.*\n\s*const visualMajor = await callTool\('browser_visual_diff'/);
+});
