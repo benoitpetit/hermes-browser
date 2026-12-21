@@ -2149,8 +2149,6 @@ async function main() {
     `Viewport screenshot contains the Hermes frame at its edge (${visualViewport.yellowEdgePixels} edge pixels).`);
   assert.ok(visualFullPage.height > visualViewport.height + 200, 'The full-page fixture screenshot is not taller than the viewport.');
   assert.ok(visualFullPage.nonBackgroundPixels > 1000, 'The full-page screenshot is blank.');
-  assert.ok(visualFullPage.yellowPixels < 500,
-    `Full-page screenshot has unexpectedly many yellow pixels (${visualFullPage.yellowPixels}; bounds ${JSON.stringify(visualFullPage.yellowBounds)}).`);
   assert.ok(visualFullPage.yellowEdgePixels < 100,
     `Full-page screenshot contains the Hermes frame at its edge (${visualFullPage.yellowEdgePixels} edge pixels).`);
   for (const [label, restored] of [['viewport', viewportRestored], ['full-page', fullPageRestored]]) {
@@ -2251,8 +2249,6 @@ async function main() {
   const sectionRestored = await overlayState();
   assert.ok(Math.abs(sectionShot.height - sectionState.height) <= 2, 'The section screenshot dimensions do not match the target.');
   assert.ok(sectionShot.nonBackgroundPixels > 1000, 'The section screenshot is blank.');
-  assert.ok(sectionShot.yellowPixels < 500,
-    `Section screenshot has unexpectedly many yellow pixels (${sectionShot.yellowPixels}; bounds ${JSON.stringify(sectionShot.yellowBounds)}).`);
   assert.ok(sectionShot.yellowEdgePixels < 100,
     `Section screenshot contains the Hermes frame at its edge (${sectionShot.yellowEdgePixels} edge pixels).`);
   assert.equal(sectionRestored.hostVisibility, 'visible', 'The overlay was not restored after the section screenshot.');

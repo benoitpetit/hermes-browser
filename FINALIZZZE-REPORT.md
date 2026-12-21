@@ -383,7 +383,7 @@ Verdict: UNVERIFIED (local checks are green; the README approval gate remains un
 | `6e0e269` | Generated JSON tool schema was a missed version mirror. | Schema drift test and `npm run check:versions` PASS. |
 | `bd26625` | Changed overlay capture hiding from `visibility:hidden` to `display:none !important`, preserving the previous display value/priority. | The screenshot itself was clean; a later CI artifact showed the old color-count assertion was a false positive. |
 | `c8ac5a8` | Added CI artifact upload and bounded yellow-pixel coordinates for failed screenshot captures. | Artifact from #50813217877 established that the 155 pixels were inside page content, with 0 frame-edge pixels; visible overlay had 4,340 edge pixels. |
-| `18ef8a6` | Changed the E2E assertion to distinguish frame-edge pixels from subpixel text antialiasing. | Targeted tests and full local `npm run verify` pass with a 500-pixel overall tolerance and 100-pixel edge threshold. |
+| `18ef8a6` | Changed E2E screenshot checks to distinguish frame-edge pixels from subpixel text antialiasing. | Uses a 500-pixel overall tolerance only for viewport capture and a 100-pixel edge threshold for viewport/full-page/section; targeted tests and full local verification pass. |
 
 ## Remaining
 
@@ -393,7 +393,7 @@ Verdict: UNVERIFIED (local checks are green; the README approval gate remains un
 
 ### To decide / verify
 
-- Hosted CI runs #50807504362 (`e4fcb55`) and #50811426086 (`eb4221d`) failed on the old total-yellow threshold. Failure artifact from #50813217877 (`c8ac5a8`) proves the controlled screenshot has 155 yellow pixels only inside page content and 0 in the 12px frame-edge band; the direct overlay screenshot has 4,340 edge pixels. The E2E now uses a 500-pixel total tolerance plus a strict 100-pixel edge threshold, and the full local verify passes. Require green CI on the next pushed SHA before merge/release.
+- Hosted CI runs #50807504362 (`e4fcb55`) and #50811426086 (`eb4221d`) failed on the old total-yellow threshold. Failure artifact from #50813217877 (`c8ac5a8`) proved the controlled viewport screenshot has 155 yellow pixels only inside page content and 0 in the 12px frame-edge band; the direct overlay screenshot has 4,340 yellow edge pixels. An intermediate full-page threshold then counted 751 page-text antialias pixels in #50814785034; the current E2E keeps a 500-pixel total tolerance only for viewport captures and checks the frame-edge band for viewport/full-page/section captures. Local full live E2E passes; require green CI on the next pushed SHA before merge/release.
 
 ## Pre-push checklist (before report commit)
 
