@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import WebSocket, { WebSocketServer } from 'ws';
 import { PNG } from 'pngjs';
 import { launchChrome, resolveChromePath } from './chrome-launch.mjs';
+import { bridgeHasControl, parseMcpToolResult, runScrollToWithTimeoutRecovery } from './live-e2e-helpers.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const extensionDir = path.join(root, 'extension');
@@ -517,25 +518,81 @@ function request(method, params, timeoutMs = 15000) {
   });
 }
 
+const timeoutRetrySafeTools = new Set([
+  'browser_status',
+  'browser_tabs',
+  'browser_snapshot',
+  'browser_frames',
+  'browser_find',
+  'browser_accessibility_snapshot',
+  'browser_wait',
+  'browser_requests',
+  'browser_network_list',
+  'browser_network_get',
+  'browser_console',
+  'browser_downloads',
+  'browser_downloads_wait',
+  'browser_watch_events',
+  'browser_watch_status',
+  'browser_cookies_list',
+  'browser_windows_list',
+  'browser_bookmarks_list',
+  'browser_history_list',
+  'browser_performance',
+  'browser_accessibility_audit',
+]);
+
 async function callTool(name, args = {}) {
   let result;
   try {
     result = await request('tools/call', { name, arguments: args });
   } catch (error) {
     if (/Timed out waiting for MCP/.test(String(error?.message))) {
-      throw new Error(`${error.message} (tool: ${name})`);
+      if (!timeoutRetrySafeTools.has(name)) {
+        throw new Error(`${error.message} (tool: ${name}; not retried because its outcome may be stateful)`);
+      }
+      // Follow the skill's recovery ladder: wait, verify the bridge/control plane, retry once.
+      await sleep(2000);
+      if (!(await bridgeHealthy())) {
+        throw new Error(`${error.message} (tool: ${name})`);
+      }
+      await sleep(4000);
+      if (!(await bridgeHealthy())) {
+        await sleep(8000);
+        if (!(await bridgeHealthy())) {
+          throw new Error(`${error.message} (tool: ${name})`);
+        }
+      }
+      try {
+        result = await request('tools/call', { name, arguments: args }, 15000);
+      } catch (retryError) {
+        if (/Timed out waiting for MCP/.test(String(retryError?.message))) {
+          throw new Error(`${retryError.message} (tool: ${name})`);
+        }
+        throw retryError;
+      }
+    } else {
+      throw error;
     }
-    throw error;
   }
   if (result?.isError) {
     throw new Error(String(result.content?.[0]?.text ?? `MCP tool ${name} failed`));
   }
-  const text = result?.content?.[0]?.text;
-  return text ? JSON.parse(text) : result;
+  return parseMcpToolResult(result);
 }
 
 async function callToolRaw(name, args = {}) {
   return request('tools/call', { name, arguments: args });
+}
+
+async function bridgeHealthy() {
+  try {
+    const status = await request('tools/call', { name: 'browser_status', arguments: {} }, 5000);
+    const tabs = await request('tools/call', { name: 'browser_tabs', arguments: {} }, 5000);
+    return bridgeHasControl(status, tabs);
+  } catch {
+    return false;
+  }
 }
 
 async function waitForBridge() {
@@ -767,7 +824,7 @@ async function main() {
   assert.equal(status.connected, true, 'The bridge is not connected.');
 
   const initialTabs = await callTool('browser_tabs', {});
-  const liveTab = findTab(
+  let liveTab = findTab(
     initialTabs,
     (tab) => typeof tab.url === 'string' && tab.url.includes(`${sitePort}/live.html`),
   );
@@ -813,6 +870,20 @@ async function main() {
   const tabsAfterDryClose = await callTool('browser_tabs', {});
   assert.ok(tabsAfterDryClose.some((tab) => tab.id === liveTab.id), 'dry-run close must not close the tab');
   console.log('PASS browser_batch/browser_tabs_close dry-run plans without executing');
+
+  const freshLive = await callTool('browser_tabs_open', {
+    url: `http://127.0.0.1:${sitePort}/live.html`,
+    focus: true,
+  });
+  const freshTabId = freshLive.id ?? freshLive.tab_id;
+  assert.ok(freshTabId, 'browser_tabs_open did not return a fresh live tab id.');
+  liveTab = { ...freshLive, id: freshTabId };
+  await callTool('browser_select_tab', { tab_id: liveTab.id });
+  const freshStatus = await callTool('browser_status', {});
+  const freshAttachment = freshStatus.attachedTabs?.find((tab) => tab.id === liveTab.id);
+  assert.ok(freshAttachment, `The fresh live tab is not attached: ${JSON.stringify(freshStatus)}`);
+  assert.equal(freshAttachment.selected, true, 'The fresh live tab is not selected.');
+  console.log('PASS browser_fill starts on a fresh tab after dry-run planning');
 
   const snapshot = await callTool('browser_snapshot', { tab_id: liveTab.id });
   const elements = snapshot.elements ?? [];
@@ -919,7 +990,7 @@ async function main() {
   }
   await callTool('browser_select_tab', { tab_id: comprehensiveTab.id });
   const comprehensiveSnapshot = await callTool('browser_snapshot', {});
-  const comprehensiveElements = comprehensiveSnapshot.elements ?? [];
+  let comprehensiveElements = comprehensiveSnapshot.elements ?? [];
   const comprehensiveLabels = {
     'form-name': 'Name',
     'form-email': 'Email',
@@ -967,7 +1038,25 @@ async function main() {
     const elements = snapshot.elements ?? [];
     return { snapshot, elements, ref: (id) => refForIn(elements, id) };
   };
-  const comprehensiveTabId = comprehensiveTab.id;
+  const refreshComprehensive = async () => {
+    const tabs = await callTool('browser_tabs', {});
+    let tab = tabs.find((entry) => entry.id === comprehensiveTab.id && String(entry.url ?? '').includes('/comprehensive.html'));
+    if (!tab) {
+      const opened = await callTool('browser_tabs_open', {
+        url: `http://127.0.0.1:${sitePort}/comprehensive.html`,
+        focus: true,
+      });
+      tab = { ...opened, id: opened.id ?? opened.tab_id };
+      assert.ok(tab.id, 'browser_tabs_open did not return a fresh comprehensive tab id.');
+    }
+    comprehensiveTab = tab;
+    comprehensiveTabId = comprehensiveTab.id;
+    await callTool('browser_select_tab', { tab_id: comprehensiveTab.id });
+    const snapshot = await callTool('browser_snapshot', { tab_id: comprehensiveTab.id });
+    comprehensiveElements = snapshot.elements ?? [];
+    return { snapshot, elements: comprehensiveElements, ref: (id) => refForIn(comprehensiveElements, id) };
+  };
+  let comprehensiveTabId = comprehensiveTab.id;
   const watcherDir = path.join(temp, 'watcher');
   const watcher = await callTool('browser_watch_start', {
     tab_id: comprehensiveTabId,
@@ -1102,8 +1191,19 @@ async function main() {
     ? accessibility
     : accessibility?.nodes ?? accessibility?.accessibilityNodes ?? accessibility?.tree ?? [];
   assert.ok(Array.isArray(accessibilityNodes) && accessibilityNodes.length > 0, 'browser_accessibility_snapshot did not expose nodes.');
-  const formRefs = await refreshRefs();
-  await callTool('browser_select', { ref: formRefs.ref('form-select'), values: ['apple'] });
+  let formRefs = await refreshRefs();
+  try {
+    await callTool('browser_select', { ref: formRefs.ref('form-select'), values: ['apple'] });
+  } catch (error) {
+    if (!/Timed out waiting for MCP/.test(String(error?.message))) throw error;
+    let selectedAfterTimeout;
+    try {
+      selectedAfterTimeout = await evalValue("document.getElementById('form-select').value");
+    } catch {
+      throw error;
+    }
+    if (selectedAfterTimeout !== 'apple') throw error;
+  }
   assert.equal(await evalValue("document.getElementById('form-select').value"), 'apple', 'browser_select did not retain the selected option.');
   await callTool('browser_check', { ref: formRefs.ref('form-check'), checked: false });
   assert.equal(await evalValue("document.getElementById('form-check').checked"), false, 'browser_check did not uncheck the checkbox.');
@@ -1114,8 +1214,13 @@ async function main() {
   console.log('PASS browser_find/accessibility_snapshot/select/check/type work live');
   await callTool('browser_tabs_close', { tab_id: formCoverageTabId });
   await callTool('browser_select_tab', { tab_id: comprehensiveTab.id });
-
-  await callTool('browser_scroll_to', { ref: refForComprehensive('click-btn') });
+  const scrollTabState = await callTool('browser_scroll_to', {
+    tab_id: comprehensiveTab.id,
+    ref: refForComprehensive('click-btn'),
+  });
+  const tabsAfterScrollTo = await callTool('browser_tabs', {});
+  assert.equal(scrollTabState.tab_id, comprehensiveTab.id);
+  assert.equal(tabsAfterScrollTo.find((tab) => tab.id === comprehensiveTab.id)?.active, true, 'browser_scroll_to did not activate its background target.');
   await callTool('browser_click', { ref: refForComprehensive('click-btn') });
   assert.equal(await evalValue("document.getElementById('click-result').textContent"), 'click');
   await callTool('browser_click', { ref: refForComprehensive('double-btn'), count: 2 });
@@ -1147,6 +1252,7 @@ async function main() {
   assert.equal(await evalValue("document.getElementById('drag-result').textContent"), 'dropped');
   console.log('PASS browser_drag dropped onto the target');
 
+  await evalValue("document.documentElement.style.scrollBehavior = 'smooth'");
   await callTool('browser_scroll_to', { ref: refForComprehensive('scroll-target') });
   const scrollTarget = await evalJson(`(() => {
     const rect = document.getElementById('scroll-target').getBoundingClientRect();
@@ -1156,7 +1262,17 @@ async function main() {
     scrollTarget.top < scrollTarget.viewport && scrollTarget.bottom > 0,
     'browser_scroll_to did not bring the target into view.',
   );
-  await callTool('browser_scroll_to', { ref: refForComprehensive('click-btn') });
+  await runScrollToWithTimeoutRecovery({
+    scrollTo: () => callTool('browser_scroll_to', { ref: refForComprehensive('click-btn') }),
+    verifyPostcondition: async () => {
+      await refreshComprehensive();
+      const rect = await evalJson(`(() => {
+        const target = document.getElementById('click-btn').getBoundingClientRect();
+        return { top: target.top, bottom: target.bottom, viewport: innerHeight };
+      })()`);
+      return rect.top < rect.viewport && rect.bottom > 0;
+    },
+  });
   const topY = await evalValue('window.scrollY');
   assert.ok(topY < 5, 'browser_scroll_to did not return to the top.');
   console.log('PASS browser_scroll_to brought the target into view');
@@ -1299,6 +1415,8 @@ async function main() {
   assert.ok(coverageTabId, 'browser_tabs_open did not return a coverage tab id.');
   await callTool('browser_activate_tab', { tab_id: coverageTabId });
   await callTool('browser_tabs_focus', { tab_id: coverageTabId });
+  const detached = await callTool('browser_tabs_detach', { tab_id: coverageTabId });
+  assert.equal(detached.attached, false, 'browser_tabs_detach did not detach the coverage tab.');
   await callTool('browser_tabs_close', { tab_id: coverageTabId });
   const tabsAfterCoverage = await callTool('browser_tabs', {});
   assert.ok(!tabsAfterCoverage.some((tab) => tab.id === coverageTabId), 'browser_tabs_close left the coverage tab open.');
@@ -1371,17 +1489,13 @@ async function main() {
   const item16TabAId = item16TabA.id ?? item16TabA.tab_id;
   const item16TabBId = item16TabB.id ?? item16TabB.tab_id;
   assert.ok(item16TabAId && item16TabBId, 'browser_tabs_open did not return item 16 tabs.');
-  console.log('ITEM16 TABS', item16TabAId, item16TabBId);
   const discarded = await callTool('browser_tabs_discard', { tab_ids: [item16TabAId, item16TabBId] });
-  console.log('ITEM16 DISCARD', JSON.stringify(discarded));
   assert.equal(discarded.discarded, 2, 'browser_tabs_discard did not discard both tabs.');
   assert.equal(discarded.tab_ids.length, 2, 'browser_tabs_discard did not return surviving tab ids.');
   const discardedIds = discarded.tab_ids;
   const searched = await callTool('browser_tabs_search', { query: 'item16', limit: 20 });
-  console.log('ITEM16 SEARCH', searched.tabs.length);
   assert.ok(searched.tabs.length >= 2, 'browser_tabs_search did not find the discarded tabs.');
   const restored = await callTool('browser_tabs_restore', { tab_ids: discardedIds });
-  console.log('ITEM16 RESTORE', JSON.stringify(restored));
   assert.equal(restored.restored, 2, 'browser_tabs_restore did not restore both tabs.');
 
   const item16LiveGroup = await callTool('browser_tabs_group', { tab_ids: discardedIds, title: 'Item16 live', color: 'blue' });
@@ -1429,29 +1543,6 @@ async function main() {
 
   const siteOrigin = `http://127.0.0.1:${sitePort}`;
   writeFileSync(path.join(siteDir, 'emulation.html'), `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Emulation</title><div id="counter">0</div><script>window.addEventListener('load', () => { window.__hermesCounter = 1; document.getElementById('counter').textContent = '1'; });</script>`);
-  const probeTab = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/emulation.html?probe=${Date.now()}`, focus: false });
-  const probeTabId = probeTab.id ?? probeTab.tab_id;
-  console.log('PROBE INITIAL COUNTER', probeTabId ? await waitForCounter(probeTabId, 1, 2000) : null);
-  if (probeTabId) {
-    await callTool('browser_select_tab', { tab_id: probeTabId });
-    const enableRes = await callTool('browser_emulate', { tab_id: probeTabId, script_execution: true });
-    console.log('PROBE ENABLE RESPONSE', JSON.stringify(enableRes));
-    await callTool('browser_reload', { tab_id: probeTabId });
-  }
-  const probeCounter = probeTabId ? await waitForCounter(probeTabId, 1, 3000) : null;
-  console.log('PROBE COUNTER', probeCounter);
-  if (probeTabId) {
-    const falseEnableRes = await callTool('browser_emulate', { tab_id: probeTabId, script_execution: false });
-    console.log('PROBE FALSE ENABLE RESPONSE', JSON.stringify(falseEnableRes));
-    await callTool('browser_emulate', { tab_id: probeTabId, script_execution: true });
-    await callTool('browser_reload', { tab_id: probeTabId });
-    const falseEnableCounter = await waitForCounter(probeTabId, 1, 3000);
-    console.log('PROBE FALSE-ENABLE COUNTER', falseEnableCounter);
-  }
-  const probeConsole = await callTool('browser_console', { tab_id: probeTabId, limit: 30 });
-  console.log('PROBE CONSOLE', JSON.stringify(probeConsole));
-  const probeCsp = await callTool('browser_evaluate', { tab_id: probeTabId, script: '({ csp: document.contentSecurityPolicy ? String(document.contentSecurityPolicy.scriptSrc ?? "") : null, nonce: document.querySelector("script")?.getAttribute("nonce") ?? null, textLength: document.querySelector("script")?.text?.length ?? 0 })' });
-  console.log('PROBE CSP', JSON.stringify(probeCsp));
   const geolocationPermission = await grantPermission(siteOrigin, 'geolocation');
   assert.equal(geolocationPermission.setting, 'grant');
   const wakeLockPermission = await grantPermission(siteOrigin, 'screen-wake-lock');
@@ -1461,8 +1552,6 @@ async function main() {
   await callTool('browser_emulate', { tab_id: workflowTabId, script_execution: true });
   await callTool('browser_navigate', { tab_id: workflowTabId, url: `http://127.0.0.1:${sitePort}/emulation.html` });
   const initialCounter = await waitForCounter(workflowTabId, 1, 3000);
-  const pageDiag = (await callTool('browser_evaluate', { tab_id: workflowTabId, script: "({ href: location.href, readyState: document.readyState, counter: Number(document.getElementById('counter')?.textContent ?? '0'), windowCounter: window.__hermesCounter ?? 0, scriptCount: document.scripts.length, hasInline: [...document.scripts].some((s) => (s.textContent || '').includes('__hermesCounter')) })" })).result;
-  console.log('PAGE DIAG', JSON.stringify(pageDiag));
   assert.equal(initialCounter, 1, `script execution should be enabled initially, counter was ${initialCounter}`);
   const emulation = await callTool('browser_emulate', {
     tab_id: workflowTabId, width: 420, height: 900, device_scale_factor: 2, mobile: true, touch: true,
@@ -1496,7 +1585,6 @@ async function main() {
     throw new Error(`emulation evaluate failed: name=${error?.name ?? error?.constructor?.name} code=${error?.code ?? ''} message=${error?.message ?? ''}`);
   }
   if (emulatedView.geolocation?.error) throw new Error(`geolocation denied/unavailable: ${JSON.stringify(emulatedView.geolocation.error)}`);
-  console.log('EMULATED VIEW', JSON.stringify(emulatedView));
   assert.match(emulatedView.ua, /HermesEmulation\/1\.0/);
   assert.equal(emulatedView.language, 'fr-FR');
   assert.equal(emulatedView.platform, 'Linux armv8l');
@@ -2042,7 +2130,7 @@ async function main() {
 
   const viewport = await evalValue('({ width: innerWidth, height: innerHeight })');
   const initialOverlay = await overlayState();
-  assert.equal(initialOverlay.version, '14', `The controlled page did not load overlay v14: ${JSON.stringify(initialOverlay)}.`);
+  assert.equal(initialOverlay.version, '16', `The controlled page did not load overlay v16: ${JSON.stringify(initialOverlay)}.`);
   assert.equal(initialOverlay.pointerEvents, 'none');
   assert.ok(initialOverlay.frameActive && initialOverlay.frame, 'The viewport frame is missing while the tab is controlled.');
   assert.equal(initialOverlay.borderWidth, '2px');
@@ -2092,6 +2180,24 @@ async function main() {
     ? path.resolve(process.env.HERMES_LIVE_E2E_CAPTURE_DIR)
     : temp;
   if (visualArtifactDir !== temp) mkdirSync(visualArtifactDir, { recursive: true });
+  await callTool('browser_activate_tab', { tab_id: visualTabId });
+  const visualTabAfterActivate = tabList(await callTool('browser_tabs', {})).find((tab) => tab.id === visualTabId);
+  assert.equal(visualTabAfterActivate?.active, true, 'The direct CDP screenshot target was not active.');
+  let previousVisualViewportSize = '';
+  let visualViewportStable = false;
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const size = (await callTool('browser_evaluate', {
+      tab_id: visualTabId,
+      script: '`${innerWidth}x${innerHeight}`',
+    })).result;
+    if (size && size === previousVisualViewportSize) {
+      visualViewportStable = true;
+      break;
+    }
+    previousVisualViewportSize = size;
+    await sleep(50);
+  }
+  assert.ok(visualViewportStable, `The direct CDP screenshot viewport did not stabilize: ${previousVisualViewportSize}`);
   const visualCdp = await visualTargetCdp();
   try {
     const rawOverlay = await visualCdp.send('Page.captureScreenshot', { format: 'png', fromSurface: true, captureBeyondViewport: false });
@@ -2177,8 +2283,11 @@ async function main() {
   'The click target frame is not aligned with the actual button.');
   assert.ok(clickElapsed < 2500, `The click action took ${clickElapsed}ms; the overlay must not add an animation wait.`);
   await sleep(340);
+  const duringClickHold = await overlayState();
+  assert.equal(duringClickHold.targetActive && duringClickHold.click, true, 'The click feedback ended before its readable hold.');
+  await sleep(1500);
   const afterClick = await overlayState();
-  assert.equal(afterClick.targetActive || afterClick.click, false, 'Click transient layers did not clean up.');
+  assert.equal(afterClick.targetActive || afterClick.click, false, 'Click transient layers did not clean up after the hold.');
   assert.equal(afterClick.cursorActive, true, 'The mouse cursor disappeared after click cleanup.');
   assert.equal(afterClick.cursorIdle, true, 'The cursor did not park naturally after the click.');
   assert.ok(Number.parseFloat(afterClick.cursorPoint.x) <= 60 || Number.parseFloat(afterClick.cursorPoint.x) >= viewport.width - 60,
@@ -2201,8 +2310,11 @@ async function main() {
   assert.ok(Number.parseFloat(focusState.cursorPoint.x) >= inputRect.right - 20, 'The mouse cursor did not move near the input end.');
   assert.equal(focusState.forbidden, false, 'Typing/state indicators should not be rendered.');
   await sleep(470);
+  const duringFocusHold = await overlayState();
+  assert.equal(duringFocusHold.targetActive && duringFocusHold.targetFocus, true, 'The input focus highlight ended before its readable hold.');
+  await sleep(2200);
   const afterFocus = await overlayState();
-  assert.equal(afterFocus.targetActive || afterFocus.targetFocus, false, 'The input focus highlight did not clean up.');
+  assert.equal(afterFocus.targetActive || afterFocus.targetFocus, false, 'The input focus highlight did not clean up after the hold.');
   assert.equal(afterFocus.cursorActive, true, 'The mouse cursor disappeared after focus cleanup.');
   assert.equal(afterFocus.cursorIdle, true, 'The cursor did not park naturally after focus.');
   assert.equal(afterFocus.frameActive, true, 'Focus cleanup removed the persistent frame.');

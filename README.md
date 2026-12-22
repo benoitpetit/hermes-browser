@@ -4,7 +4,7 @@
 
 Hermes Browser is a local Chrome extension and MCP server that gives Hermes Agent and other MCP clients direct control of an open Chrome browser. The agent can find and select a tab, attach it for control, read page context, interact with controls, and use network, console, accessibility, screenshot, evidence, and automation capabilities.
 
-The plugin exposes 106 MCP tools. Chrome 116+ and Node.js 20+ are required.
+The plugin exposes 107 MCP tools. Chrome 116+ and Node.js 20+ are required.
 
 > Local-first: the bridge listens on loopback and requires a pairing token. Chrome internal and privileged pages cannot be controlled by an extension.
 
@@ -14,7 +14,7 @@ The plugin exposes 106 MCP tools. Chrome 116+ and Node.js 20+ are required.
 - Tabs: list, select/attach, activate, open, focus, close, pin/unpin, duplicate, move, close-many, group/ungroup (including colored groups), and save/list/restore/delete named tab groups.
 - Pages: snapshot text, controls, accessibility trees, and frames; navigate/back/forward/reload/stop; click/hover/drag/fill/select/check/type/press/scroll/wait; bounded page JavaScript; screenshots; JavaScript dialogs; file uploads.
 
-Screenshots are returned as image content for Hermes vision. When Chrome is attached, prefer these MCP tools for navigation and screenshots over a separate Puppeteer/Playwright script. Element screenshots clip to the element's own region (including scrolled sections). While the agent controls a tab, the extension shows a `#E9C503` control frame with continuously moving edge particles, target highlights, and a visible cursor that eases to each action and parks at the viewport edge when idle. MCP screenshots hide and restore this overlay so it does not contaminate page captures; direct OS desktop screenshots may still include it.
+Screenshots are returned as image content for Hermes vision. When Chrome is attached, prefer these MCP tools for navigation and screenshots over a separate Puppeteer/Playwright script. Element screenshots clip to the element's own region (including scrolled sections). While the agent controls a tab, the extension shows a `#E9C503` control frame with continuously moving edge particles, target highlights, and a visible cursor that eases to each action and parks at the viewport edge when idle. MCP screenshots hide and restore this overlay so it does not contaminate page captures; direct OS desktop screenshots may still include it. Pass `include_overlay: true` to `browser_screenshot` when you need the overlay visible in the capture (dev/verification); it is off by default.
 
 ![Browser control: tabs, navigation, interactions, accessibility and screenshots](assets/readme/browser-control.webp)
 
@@ -25,7 +25,7 @@ Screenshots are returned as image content for Hermes vision. When Chrome is atta
 ![Inspection and workflows: network and console, bounded polling, one-shot workflows and evidence capture](assets/readme/inspection-workflows.webp)
 
 ### Automation
-- Bounded watchers (polling or CDP event-stream), one-shot workflows, batch actions, action recording/replay, and in-memory scheduled jobs.
+- Bounded watchers (polling or CDP event-stream), one-shot workflows, batch actions, and persisted action recording/replay and scheduled jobs.
 
 ### Browser-level and system
 - Permissions, device emulation, network conditions, cookies, Fetch interception, runtime tracing, and storage inspection/clearing.
@@ -107,11 +107,11 @@ Ask the agent to check `browser_status`/`browser_tabs`, select and attach the ma
 
 The plugin controls an existing Chrome instance and can launch an isolated headless Chrome through `browser_launch` or the launcher CLI (`node scripts/launch-chrome.mjs --headless ...`, no `--no-sandbox`). Use bounded watchers, one-shot workflows, recording/replay, or scheduled jobs for automation; use `browser_capture_case` and the REA scripts for evidence.
 
-See [Usage](docs/usage.md) for workflows and [MCP tools](docs/tools.md) for the full reference. Limits: capture is point-in-time; watchers/recordings/jobs are bounded and mostly in-memory; Web Store auto-install/update is not automated; privileged pages cannot be controlled; `file://` needs Chrome's grant.
+See [Usage](docs/usage.md) for workflows and [MCP tools](docs/tools.md) for the full reference. Limits: capture is point-in-time; watchers, recordings, and jobs are bounded and persisted by default in encrypted local server state; Web Store auto-install/update is not automated; privileged pages cannot be controlled; `file://` needs Chrome's grant.
 
 ## MCP tools
 
-106 tools across setup/pairing, tabs, page reading/actions, network/console/evidence, automation, audit, browser-level controls, windows/bookmarks/history/PDF/downloads, saved tab groups, and launch/extension/REA.
+107 tools across setup/pairing, tabs, page reading/actions, network/console/evidence, automation, audit, browser-level controls, windows/bookmarks/history/PDF/downloads, saved tab groups, and launch/extension/REA.
 
 Full reference: [MCP tools](docs/tools.md).
 
@@ -120,10 +120,10 @@ Full reference: [MCP tools](docs/tools.md).
 | `browser_status` | Reports bridge connectivity and tabs currently attached to the extension; use `browser_tabs` to list all open tabs. |
 
 <details>
-<summary>All 106 tool names (descriptions and parameters in docs/tools.md)</summary>
+<summary>All 107 tool names (descriptions and parameters in docs/tools.md)</summary>
 
 - **Setup and pairing:** `browser_status`, `browser_setup`, `browser_rotate_token`, `browser_pair`
-- **Tabs:** `browser_tabs`, `browser_select_tab`, `browser_activate_tab`, `browser_tabs_open`, `browser_tabs_focus`, `browser_tabs_close`, `browser_tabs_pin`, `browser_tabs_unpin`, `browser_tabs_duplicate`, `browser_tabs_move`, `browser_tabs_close_many`, `browser_tabs_group`, `browser_tabs_ungroup`, `browser_tabs_discard`, `browser_tabs_restore`, `browser_tabs_search`, `browser_sessions`
+- **Tabs:** `browser_tabs`, `browser_select_tab`, `browser_tabs_detach`, `browser_activate_tab`, `browser_tabs_open`, `browser_tabs_focus`, `browser_tabs_close`, `browser_tabs_pin`, `browser_tabs_unpin`, `browser_tabs_duplicate`, `browser_tabs_move`, `browser_tabs_close_many`, `browser_tabs_group`, `browser_tabs_ungroup`, `browser_tabs_discard`, `browser_tabs_restore`, `browser_tabs_search`, `browser_sessions`
 - **Reading the page:** `browser_snapshot`, `browser_frames`, `browser_find`, `browser_evaluate`, `browser_accessibility_snapshot`, `browser_accessibility_audit`
 - **Page actions:** `browser_navigate`, `browser_back`, `browser_forward`, `browser_reload`, `browser_stop`, `browser_click`, `browser_hover`, `browser_drag`, `browser_fill`, `browser_fill_form`, `browser_upload`, `browser_select`, `browser_check`, `browser_type`, `browser_press`, `browser_scroll`, `browser_scroll_to`, `browser_wait`, `browser_screenshot`, `browser_visual_diff`, `browser_dialog`
 - **Network, console, and evidence:** `browser_requests`, `browser_network_list`, `browser_network_get`, `browser_clear_requests`, `browser_console`, `browser_capture_case`
@@ -173,8 +173,8 @@ Start with `browser_setup`/`browser_status` in Hermes or `node /path/to/hermes-b
 | Install and verify | [Installation](docs/installation.md) |
 | Setup, pairing, token recovery | [Setup and pairing](docs/setup-and-pairing.md) |
 | Everyday usage and limits | [Usage](docs/usage.md) |
-| Tool reference (106 tools) | [MCP tools](docs/tools.md) |
-| Capabilities and limits (0.2.12) | [Capabilities](docs/capabilities.md) |
+| Tool reference (107 tools) | [MCP tools](docs/tools.md) |
+| Capabilities and limits (0.2.14) | [Capabilities](docs/capabilities.md) |
 | Evidence bundles and REA | [Capture and REA](docs/capture-and-rea.md) |
 | Security model and data handling | [Security and privacy](docs/security-and-privacy.md) |
 | Troubleshooting | [Troubleshooting](docs/troubleshooting.md) |

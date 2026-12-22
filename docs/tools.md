@@ -1,6 +1,6 @@
 # MCP tools
 
-Hermes Browser exposes **106 MCP tools**. This file is the complete tool reference; [Usage](usage.md) explains behavior, limits, and recommended workflows, and the main [README](../README.md) is the product overview.
+Hermes Browser exposes **107 MCP tools**. This file is the complete tool reference; [Usage](usage.md) explains behavior, limits, and recommended workflows, and the main [README](../README.md) is the product overview.
 
 The machine-readable JSON Schema (draft 2020-12) for all tools is [schemas/tools.schema.json](schemas/tools.schema.json), contract `hermes-browser-tools/1`. Regenerate it with `npm run export:schemas`; `npm run check:schemas` (part of `npm test`) fails on drift. The tool contract is additive: within a contract version fields are added, never renamed or removed; a breaking change opens a new contract version with a documented deprecation period of at least one minor release.
 
@@ -23,6 +23,7 @@ Destructive or state-changing tools say so in their descriptions. Confirm with t
 |---|---|
 | `browser_tabs` | List open controllable tabs and the selected default. |
 | `browser_select_tab` | Select and attach a tab without changing the visible tab. |
+| `browser_tabs_detach` | Detach a tab from Hermes control and remove its overlay/animations. |
 | `browser_activate_tab` | Bring a tab to the foreground. |
 | `browser_tabs_open` | Open and select a new tab after its URL is ready. |
 | `browser_tabs_focus` | Focus a tab and its Chrome window. |
@@ -69,9 +70,9 @@ Destructive or state-changing tools say so in their descriptions. Confirm with t
 | `browser_type` | Compatibility alias for `browser_fill`. |
 | `browser_press` | Send a key or keyboard chord. |
 | `browser_scroll` | Scroll by a bounded number of pixels. |
-| `browser_scroll_to` | Scroll a referenced control into view. |
+| `browser_scroll_to` | Scroll a referenced control into the viewport and refresh its post-scroll metrics; errors if it remains off-screen. Nested scroll containers may move instead of the document. |
 | `browser_wait` | Wait for load, text, element, URL, or delay. |
-| `browser_screenshot` | Capture viewport, full-page, or element screenshots; returns image content. Element (`ref`) captures clip to the element's document region (including scrolled sections); viewport `max_width` captures keep the current scroll offset. Prefer viewport for visual checks; full-page can be slow/large. |
+| `browser_screenshot` | Capture viewport, full-page, or element screenshots; returns image content. Element (`ref`) captures clip to the element's document region (including scrolled sections); viewport `max_width` captures keep the current scroll offset. Prefer viewport for visual checks; full-page can be slow/large. By default the Hermes overlay is hidden for the capture; set `include_overlay: true` to keep it visible (dev/verification mode). |
 | `browser_visual_diff` | Compare a 0600 baseline PNG with the current page (viewport/full-page/element via ref) or another PNG; tolerance and changed-pixel ratio, severity, optional annotated diff, 0600 outputs and temp capture cleanup. |
 | `browser_dialog` | Inspect, accept, or dismiss JavaScript dialogs. |
 
@@ -96,8 +97,8 @@ Destructive or state-changing tools say so in their descriptions. Confirm with t
 | `browser_watch_events` | Read recent watcher events, including DOM changes, network metadata, console entries, and screenshot paths. |
 | `browser_watch_status` | Read watcher state, counters, elapsed time, and errors. |
 | `browser_workflow` | Run a bounded workflow across one or more tabs: per-step retries, optional continue-on-error, delay, per-step `timeout_ms`, and opt-in concurrency (1-8, default 1). Steps on the same tab serialize; parallel steps may interfere with page state; results stay in step order. `dry_run` returns the planned steps without executing the browser or echoing step params. A step timeout or MCP cancellation stops the workflow; an in-flight browser call is not forcibly interrupted at CDP level, and its tab lock stays held until it settles. |
-| `browser_record` | Record replayable action-tool calls on one tab and replay them through `browser_workflow`; recordings are in-memory and may contain filled text. `replay dry_run: true` returns the plan without executing the recorded steps. |
-| `browser_schedule` | Schedule bounded in-memory one-shot or recurring workflow jobs on one tab; cancel/delete to stop them. |
+| `browser_record` | Record replayable action-tool calls on one tab and replay them through `browser_workflow`; recordings are persisted in the encrypted server state store by default and restored as stopped after restart. They may contain filled text, so treat them as sensitive. `replay dry_run: true` returns the plan without executing the recorded steps. |
+| `browser_schedule` | Schedule bounded one-shot or recurring workflow jobs on one tab; jobs are persisted by default (use `persist: false` for an in-memory job), and cancel/delete to stop them. An interrupted running job or missed one-shot is marked failed after restart. |
 
 ## Browser-level controls
 
@@ -172,4 +173,4 @@ Destructive tools accept `dry_run: true`: `browser_tabs_close`, `browser_tabs_cl
 
 ## Tool count
 
-106 tools: 4 setup/pairing, 17 tabs, 6 reading, 21 page actions, 7 network/console/evidence, 8 automation, 13 browser-level controls, 25 windows/bookmarks/history/PDF/downloads, 1 saved tab groups, 3 launch/extension/REA, 1 audit.
+107 tools: 4 setup/pairing, 17 tabs, 6 reading, 21 page actions, 6 network/console/evidence, 8 automation, 13 browser-level controls, 27 windows/bookmarks/history/PDF/downloads, 1 saved tab groups, 4 launch/extension/REA and audit.

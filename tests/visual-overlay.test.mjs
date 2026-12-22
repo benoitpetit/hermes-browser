@@ -64,6 +64,12 @@ function createOverlayContext() {
       const layer = makeNode('layer');
       const target = makeNode('target');
       const cursor = makeNode('cursor');
+      const bubble = makeNode('bubble');
+      const bracket = makeNode('bracket');
+      const track = makeNode('track');
+      const caret = makeNode('caret');
+      const shutter = makeNode('shutter');
+      const knob = makeNode('knob');
       const shadow = {
         innerHTML: '',
         querySelector(selector) {
@@ -71,6 +77,12 @@ function createOverlayContext() {
           if (selector === '.hv-particles') return layer;
           if (selector === '.hv-target') return target;
           if (selector === '.hv-cursor') return cursor;
+          if (selector === '.hv-bubble') return bubble;
+          if (selector === '.hv-bracket') return bracket;
+          if (selector === '.hv-track') return track;
+          if (selector === '.hv-caret') return caret;
+          if (selector === '.hv-shutter') return shutter;
+          if (selector === '.hv-knob') return knob;
           return null;
         },
       };
@@ -84,6 +96,7 @@ function createOverlayContext() {
     }
     return node;
   };
+  let rafTime = 0;
   const context = {
     document: {
       getElementById(id) { return state.host?.id === id ? state.host : null; },
@@ -93,6 +106,9 @@ function createOverlayContext() {
     window: {
       innerWidth: 1024,
       innerHeight: 768,
+      performance: { now: () => rafTime },
+      requestAnimationFrame(callback) { rafTime += 16; callback(rafTime); return rafTime; },
+      cancelAnimationFrame() {},
       setTimeout(callback, delay) {
         const id = state.nextTimerId++;
         state.timers.set(id, { callback, delay });
@@ -106,16 +122,17 @@ function createOverlayContext() {
   return { context, state };
 }
 
-test('overlay source contains only the viewport frame, particles, and action cursor/target', () => {
+test('overlay source defines the frame, particles, cursor/target and action feedback', () => {
   assert.equal(OVERLAY_COLOR.toLowerCase(), '#e9c503');
   const source = visualSetupExpression();
-  assert.match(source, /const OVERLAY_VERSION = '14';/);
-  for (const selector of ['hv-frame', 'hv-particles', 'hv-cursor', 'hv-target', 'hv-ring']) {
+  assert.match(source, /const OVERLAY_VERSION = '16';/);
+  assert.doesNotMatch(source, /hv-check/, 'the generic action bracket must not imply a successful checked state');
+  for (const selector of ['hv-frame', 'hv-particles', 'hv-cursor', 'hv-target', 'hv-ring', 'hv-bubble', 'hv-bracket', 'hv-track', 'hv-caret', 'hv-shutter']) {
     assert.ok(source.includes(selector), `missing ${selector}`);
   }
   assert.match(source, /inset: 3px/);
   assert.doesNotMatch(source, /(?<!data-)hv-(?:typing|scroll|state|capture|selection|line)/);
-  assert.equal((source.match(/\binfinite\b/g) ?? []).length, 1, 'only ambient particles may loop');
+  assert.equal((source.match(/\binfinite\b/g) ?? []).length, 2, 'ambient particles and typing caret may loop');
   assert.match(source, /hv-particle-drift/);
   assert.match(source, /\.hv-frame\.hv-active ~ \.hv-particles \.hv-particle/);
   assert.match(source, /prefers-reduced-motion: reduce/);
@@ -143,6 +160,20 @@ test('setup and show are idempotent and cleanup removes the controlled overlay',
   assert.equal(vm.runInContext(visualCleanupExpression(), context), false);
 });
 
+test('setup replaces an overlay host from the previous version', () => {
+  const { context, state } = createOverlayContext();
+  assert.equal(vm.runInContext(visualSetupExpression(), context), true);
+  assert.equal(vm.runInContext(visualShowExpression(), context), true);
+  const staleHost = state.host;
+  staleHost.setAttribute('data-hv-version', '15');
+
+  assert.equal(vm.runInContext(visualSetupExpression(), context), true);
+  assert.equal(vm.runInContext(visualShowExpression(), context), true);
+  assert.notEqual(state.host, staleHost);
+  assert.equal(staleHost.isConnected, false);
+  assert.equal(state.host.getAttribute('data-hv-version'), '16');
+});
+
 test('mouse actions smoothly track the target and keep focus visible until action cleanup', () => {
   const { context, state } = createOverlayContext();
   vm.runInContext(visualSetupExpression(), context);
@@ -162,7 +193,7 @@ test('mouse actions smoothly track the target and keep focus visible until actio
 
   assert.equal(vm.runInContext(visualEndExpression({ action: 'click' }), context), true);
   assert.equal(cursor.classList.contains('hv-click'), true);
-  assert.equal([...state.timers.values()][0].delay, 270);
+  assert.equal([...state.timers.values()][0].delay, 1800);
 
   const inputRect = { x: 100, y: 60, width: 140, height: 32 };
   assert.equal(vm.runInContext(visualShowExpression({ action: 'type', rect: inputRect }), context), true);
@@ -172,7 +203,7 @@ test('mouse actions smoothly track the target and keep focus visible until actio
   assert.equal(cursor.style.getPropertyValue('--hv-cx'), '222px');
   assert.equal(cursor.style.getPropertyValue('--hv-cy'), '76px');
   assert.equal(vm.runInContext(visualEndExpression({ action: 'type' }), context), true);
-  assert.equal([...state.timers.values()][0].delay, 420);
+  assert.equal([...state.timers.values()][0].delay, 2600);
 
   assert.equal(vm.runInContext(visualCleanupExpression(), context), true);
   assert.equal(state.timers.size, 0);
@@ -196,9 +227,11 @@ test('mouse cursor stays visible while idle and after transient action cleanup',
   assert.equal(vm.runInContext(visualShowExpression({ action: 'click', rect: { x: 10, y: 20, width: 80, height: 30 } }), context), true);
   assert.equal(cursor.classList.contains('hv-idle'), false);
   assert.equal(vm.runInContext(visualEndExpression({ action: 'click' }), context), true);
-  const [timerId, timer] = [...state.timers.entries()][0];
-  timer.callback();
-  state.timers.delete(timerId);
+  const timers = [...state.timers.entries()];
+  for (const [timerId, timer] of timers) {
+    timer.callback();
+    state.timers.delete(timerId);
+  }
   assert.equal(cursor.classList.contains('hv-active'), true);
   assert.equal(cursor.classList.contains('hv-click'), false);
   assert.equal(cursor.classList.contains('hv-idle'), true);
@@ -215,6 +248,58 @@ test('manual extension disconnect removes the overlay before releasing the debug
   assert.ok(debuggerDetachIndex > clearIndex, 'overlay cleanup must complete before CDP is detached');
   assert.match(source, /if \(attachedTabs\.has\(tab\.id\)\) await detachTab\(tab\.id\)/,
     'the extension action must route its manual disconnect through detachTab');
+});
+
+test('show drives labels, brackets, caret and scroll track per action', () => {
+  const { context } = createOverlayContext();
+  vm.runInContext(visualSetupExpression(), context);
+  const shadow = () => context.document.getElementById('hermes-visual-overlay').shadowRoot;
+  const q = (selector) => shadow().querySelector(selector);
+  const show = (params) => vm.runInContext(visualShowExpression(params), context);
+  const end = (params) => vm.runInContext(visualEndExpression(params), context);
+
+  show({ action: 'scroll', direction: 'down', amount: 800 });
+  assert.equal(q('.hv-cursor').classList.contains('hv-label'), true);
+  assert.equal(q('.hv-bubble').textContent, 'Défilement ↓ 800');
+  assert.equal(q('.hv-track').classList.contains('hv-active'), true);
+  assert.equal(q('.hv-knob').style.top, '0px');
+  show({ action: 'scroll', direction: 'up', amount: 800 });
+  assert.equal(q('.hv-knob').style.top, '86px');
+
+  show({ action: 'check', desired: false, rect: { x: 40, y: 50, width: 20, height: 20 } });
+  assert.equal(q('.hv-bracket').classList.contains('hv-active'), true);
+  assert.equal(q('.hv-bracket').style.left, '34px');
+  assert.equal(q('.hv-bubble').textContent, 'Décocher');
+  assert.equal(q('.hv-caret').classList.contains('hv-active'), false);
+
+  show({ action: 'press', key: 's', rect: { x: 40, y: 50, width: 20, height: 20 } });
+  assert.equal(q('.hv-bubble').textContent, 'Touche clavier masquée');
+  show({ action: 'press', key: 'Control+V', rect: { x: 40, y: 50, width: 20, height: 20 } });
+  assert.equal(q('.hv-bubble').textContent, 'Touche clavier masquée');
+  show({ action: 'press', key: 'Enter', rect: { x: 40, y: 50, width: 20, height: 20 } });
+  assert.equal(q('.hv-bubble').textContent, 'Touche : Entrée');
+
+  show({ action: 'type', textLength: 5, rect: { x: 20, y: 30, width: 200, height: 32 } });
+  assert.equal(q('.hv-caret').classList.contains('hv-active'), true);
+  assert.equal(q('.hv-bubble').textContent, 'Saisie (5 car.)');
+  assert.equal(q('.hv-caret').style.height, '16px');
+
+  show({
+    action: 'drag',
+    from: { x: 0, y: 0, width: 20, height: 20 },
+    to: { x: 300, y: 200, width: 40, height: 40 },
+    rect: { x: 0, y: 0, width: 20, height: 20 },
+  });
+  assert.equal(q('.hv-bracket').classList.contains('hv-active'), true);
+  assert.equal(q('.hv-bracket').style.width, '352px');
+  assert.equal(q('.hv-bracket').style.height, '252px');
+  assert.equal(q('.hv-bubble').textContent, 'Glisser');
+
+  show({ action: 'scroll_to', rect: { x: 100, y: 400, width: 50, height: 60 } });
+  assert.equal(q('.hv-bracket').classList.contains('hv-active'), true);
+  assert.equal(q('.hv-bubble').textContent, 'Défilement vers l’élément');
+
+  assert.equal(end({ action: 'scroll' }), true);
 });
 
 test('overlay stays hidden only during screenshot capture and restores after nested captures', () => {

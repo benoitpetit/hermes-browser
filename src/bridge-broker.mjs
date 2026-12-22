@@ -30,11 +30,15 @@ export class BridgeBroker extends EventEmitter {
 
   connect(socket) {
     if (this.#socket && this.#socket !== socket) {
-      if (this.#socket.readyState !== 3) {
-        socket.close(1013, 'A browser extension is already connected.');
-        return false;
+      const previous = this.#socket;
+      if (previous.readyState !== 3) {
+        this.#dropSocket(previous, 'Superseded by a newer extension connection.');
+        try {
+          previous.close(1000, 'Superseded by a newer extension connection.');
+        } catch {
+          // The socket may already be closed; the broker state is what matters.
+        }
       }
-      this.#dropSocket(this.#socket, 'The browser extension disconnected.');
     }
     this.#socket = socket;
     this.#lastSeenAt = Date.now();
@@ -42,6 +46,7 @@ export class BridgeBroker extends EventEmitter {
     this.#disconnectedAt = null;
     this.#counters.connections += 1;
     socket.on('message', (raw) => {
+      if (this.#socket !== socket) return;
       this.#lastSeenAt = Date.now();
       this.#armHeartbeat(socket);
       this.#onMessage(raw);

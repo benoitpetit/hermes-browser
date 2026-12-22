@@ -17,10 +17,10 @@ Before a live check, ensure no orphaned `standalone.cjs` is holding 8766 or 8776
 
 A Hermes plugin installation does not provide npm scripts such as `npm run setup`. Use the MCP tools:
 
-1. `mcp_hermes_browser_browser_setup` — read-only. Checks the bridge, extension registration, token configuration, and returns next steps plus the token path/recovery guidance. It never returns the token.
-2. If a token is missing or the extension is not connected, call `mcp_hermes_browser_browser_pair` — it creates/returns the local token so the user can paste it into **Extension options → Details → Extension options → Save pairing**. It returns a secret; treat it as a one-time pairing secret. If the approval layer prompts, approve it; do not disable approvals globally.
-3. If the token is invalid/malformed or the token store is not private, call `mcp_hermes_browser_browser_rotate_token` — destructive; it rotates the token without returning it. Tell the user to restart Hermes/MCP, then call `mcp_hermes_browser_browser_pair` and re-pair.
-4. Verify with `mcp_hermes_browser_browser_setup`/`mcp_hermes_browser_browser_status` and `mcp_hermes_browser_browser_tabs`.
+1. `mcp__hermes_browser__browser_setup` — read-only. Checks the bridge, extension registration, token configuration, and returns next steps plus the token path/recovery guidance. It never returns the token.
+2. If a token is missing or the extension is not connected, call `mcp__hermes_browser__browser_pair` — it creates/returns the local token so the user can paste it into **Extension options → Details → Extension options → Save pairing**. It returns a secret; treat it as a one-time pairing secret. If the approval layer prompts, approve it; do not disable approvals globally.
+3. If the token is invalid/malformed or the token store is not private, call `mcp__hermes_browser__browser_rotate_token` — destructive; it rotates the token without returning it. Tell the user to restart Hermes/MCP, then call `mcp__hermes_browser__browser_pair` and re-pair.
+4. Verify with `mcp__hermes_browser__browser_setup`/`mcp__hermes_browser__browser_status` and `mcp__hermes_browser__browser_tabs`.
 
 The setup skill is available as `hermes-browser-setup`. When the `hermes-browser-setup` bin is available, it runs an interactive wizard: detect Chrome/Chromium (offering installation only after confirmation), ask before installing the bundled extension, check/load the extension, create or reuse the token, copy the extension folder/token to the clipboard, open Extension options, and wait for the connection. Use `--no-install`/`--no-open` to restrict it; it requires a TTY. If the bin is not exposed after a plugin install, run `node ~/.hermes/plugins/hermes-browser/scripts/setup-launch.mjs`, use the MCP tools, or use the direct script. The agent should still not print a token unless the user needs it for the paste, and must not put it in logs/shared messages/commits.
 
@@ -49,22 +49,22 @@ Flags: `--show-token` (explicit secret display), `--rotate-token` (replace/inval
 
 Default token file: `~/.hermes/hermes-browser/bridge-token` (`0600` in a `0700` directory). Overrides: `HERMES_BROWSER_TOKEN`, `HERMES_BROWSER_TOKEN_FILE`, `HERMES_BROWSER_PORT`, `HERMES_BROWSER_EXTENSION_ID`.
 
-- Missing token: setup/`mcp_hermes_browser_browser_pair` creates a private token; pair the extension.
-- Invalid/malformed token: rotate, restart Hermes/MCP, then `mcp_hermes_browser_browser_pair`/re-pair.
+- Missing token: setup/`mcp__hermes_browser__browser_pair` creates a private token; pair the extension.
+- Invalid/malformed token: rotate, restart Hermes/MCP, then `mcp__hermes_browser__browser_pair`/re-pair.
 - Non-private token file/directory: rotation replaces the file with `0600` and normalizes the directory to `0700` when possible. If the path is a symlink/directory or permissions cannot change, fix it and rotate again.
 - `HERMES_BROWSER_TOKEN` set: rotation refuses because the environment overrides the file. Unset it or use a token file; restart the MCP server.
 - Token leaked: rotate immediately, restart, re-pair, and review other exposed secrets.
 - After rotation/env changes, restart the MCP server/Hermes: the bridge loads the token at startup. The old pairing stops working with the new token; paste the new token and save.
 
-The setup script cannot restart the server for you. `mcp_hermes_browser_browser_rotate_token` also does not return the token; call `mcp_hermes_browser_browser_pair` afterward.
+The setup script cannot restart the server for you. `mcp__hermes_browser__browser_rotate_token` also does not return the token; call `mcp__hermes_browser__browser_pair` afterward.
 
 ## Verify and re-pair
 
 1. Ensure Hermes/MCP is running and the bridge listens on `127.0.0.1:8766`.
 2. Ensure the extension is enabled and has site access; the pinned ID is `fljmlgmegdhccacggimenpjgpghifmoh`.
-3. Get the current token with `mcp_hermes_browser_browser_pair` (Hermes) or `setup --show-token` (CLI).
+3. Get the current token with `mcp__hermes_browser__browser_pair` (Hermes) or `setup --show-token` (CLI).
 4. Open the extension options and paste the 64-character token; select **Save pairing**.
-5. Confirm reconnection with `mcp_hermes_browser_browser_setup`/`mcp_hermes_browser_browser_status`/`mcp_hermes_browser_browser_tabs`.
+5. Confirm reconnection with `mcp__hermes_browser__browser_setup`/`mcp__hermes_browser__browser_status`/`mcp__hermes_browser__browser_tabs`.
 
 If the extension is loaded from a different path and Chrome assigned a different ID, the allowlist will not match. Reload the correct `extension/` folder or set `HERMES_BROWSER_EXTENSION_ID` consistently.
 

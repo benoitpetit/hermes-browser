@@ -59,13 +59,13 @@ test('native Hermes Desktop setup names the active gateway and MCP discovery req
   assert.match(docs, /Native Hermes application/);
   assert.match(docs, /profile used by the active gateway/);
   assert.match(docs, /start a new Hermes session/);
-  assert.match(docs, /mcp_hermes_browser_/);
+  assert.match(docs, /mcp__hermes_browser__/);
 });
 
 test('bundled browser skill teaches the agent to select and attach its target tab', async () => {
   const skill = await readFile(path.join(root, 'skills/hermes-browser/SKILL.md'), 'utf8');
-  assert.match(skill, /mcp_hermes_browser_browser_tabs/);
-  assert.match(skill, /mcp_hermes_browser_browser_select_tab/);
-  assert.match(skill, /mcp_hermes_browser_browser_activate_tab/);
+  assert.match(skill, /mcp__hermes_browser__browser_tabs/);
+  assert.match(skill, /mcp__hermes_browser__browser_select_tab/);
+  assert.match(skill, /mcp__hermes_browser__browser_activate_tab/);
   assert.match(skill, /attach(?:es)? it for control/i);
 });

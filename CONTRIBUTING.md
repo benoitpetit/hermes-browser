@@ -73,7 +73,7 @@ The npm command surface is in `package.json`; `npm run` lists it. The source scr
 
 ## Documentation
 - `README.md` is the user-facing entry point: what it is, requirements, install/quickstart, usage, configuration, troubleshooting, development, and links to detailed guides. Keep it concise; put depth in `docs/`.
-- `docs/` holds user guides and the tool reference; `docs/tools.md` is the complete 106-tool reference, grouped by area.
+- `docs/` holds user guides and the tool reference; `docs/tools.md` is the complete 107-tool reference, grouped by area.
 - `docs/releases.md` documents tags/assets, the release installer, pinned plugin/skills/extension installs, rollback, troubleshooting, and the maintainer release process.
 - Maintainer/agent skills live in `skills/`; keep them operational and avoid duplicating README prose.
 - Update `docs/tools.md` and capability checks when tools change; update `CHANGELOG.md` for user-visible changes.
@@ -83,4 +83,5 @@ The npm command surface is in `package.json`; `npm run` lists it. The source scr
 - The self-hosted plugin triggers a caution from Hermes' security scan; its install/update commands use `--force` after review. Do not use `--force` for unknown plugins.
 - Automated runs do not install or update extensions from the Chrome Web Store; unpacked/local extension install and reload remain consent-gated.
 - `browser_downloads_show` opens an OS GUI and is intentionally not exercised by the automated live E2E.
+- Hermes' plugin guard reports two reviewed false positives: `read_secrets_file` for the single-line vendored axe-core bundle and `setuid_setgid` for the CI Chrome sandbox helper. The checkup allowlist is exact; any other or moved finding remains a failure.
 - The Checks workflow relies on a setuid `chrome-sandbox` helper for Chromium. It installs Google Chrome's helper beside the resolved Chromium binary and forces `--disable-namespace-sandbox` because the runner blocks unprivileged user namespaces. If the runner image changes the Chromium path or no helper is available, the workflow fails early with a clear message; revisit the helper setup then.

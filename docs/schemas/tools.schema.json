@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "contract": "hermes-browser-tools/1",
-  "version": "0.2.12",
-  "tool_count": 106,
+  "version": "0.2.14",
+  "tool_count": 107,
   "policy": {
     "additive": "Within a contract version, tool names, annotations and result shapes evolve additively; existing fields are not renamed or removed.",
     "deprecation": "A renamed or removed tool requires a new contract version (hermes-browser-tools/2) and a documented deprecation period of at least one minor release.",
@@ -88,6 +88,31 @@
     {
       "name": "browser_select_tab",
       "description": "Selects any open controllable Chrome tab as the default target and attaches it for browser automation. This does not change the visible tab.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tab_id": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "ID returned by browser_tabs."
+          }
+        },
+        "required": [
+          "tab_id"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_tabs_detach",
+      "description": "Detaches a tab from Hermes control and removes its overlay/animations. Use it on tabs the agent attached by mistake, especially tabs in the user's window, before working on an agent-only tab.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -1513,7 +1538,7 @@
     },
     {
       "name": "browser_screenshot",
-      "description": "Captures a viewport, full-page, or element screenshot and returns image content. Prefer full_page false for visual checks; full_page can be slow or large on big pages. Use max_width to limit width.",
+      "description": "Captures a viewport, full-page, or element screenshot and returns image content. Prefer full_page false for visual checks; full_page can be slow or large on big pages. Use max_width to limit width. Set include_overlay true to keep the Hermes visual overlay visible in the capture (dev/verification mode; off by default).",
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false,
@@ -1556,6 +1581,9 @@
             "type": "integer",
             "minimum": 100,
             "maximum": 4000
+          },
+          "include_overlay": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -4674,7 +4702,7 @@
     },
     {
       "name": "browser_record",
-      "description": "Records replayable action-tool calls performed through this server on one tab, then replays them via the bounded workflow runner. Recordings live in server memory and include filled text; treat them as sensitive. Not a scheduler or a DOM event recorder. replay accepts dry_run to return the planned steps without executing them.",
+      "description": "Records replayable action-tool calls performed through this server on one tab, then replays them via the bounded workflow runner. Recordings are persisted in the encrypted server state store by default and restored as stopped after a restart; they include filled text, so treat them as sensitive. Not a scheduler or a DOM event recorder. replay accepts dry_run to return the planned steps without executing them.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,

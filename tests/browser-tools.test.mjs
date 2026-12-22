@@ -26,6 +26,47 @@ test('Hermes exposes the full browser-control tool registry', () => {
   assert.deepEqual([...tools.keys()], expectedTools);
 });
 
+test('browser_record documents encrypted persisted state and sensitive contents', async (t) => {
+  const stateDir = await mkdtemp(path.join(tmpdir(), 'hermes-browser-recorder-description-'));
+  t.after(() => rm(stateDir, { recursive: true, force: true }));
+  const tools = createBrowserTools(fakeBroker(), { stateDir, audit: false });
+  const description = tools.get('browser_record').description;
+  assert.match(description, /persisted.*encrypted.*server state/i);
+  assert.match(description, /restored as stopped/i);
+  assert.match(description, /filled text.*sensitive/i);
+  assert.doesNotMatch(description, /live in server memory/i);
+});
+
+test('browser_tabs_detach asks the bridge to detach a tab', async () => {
+  const broker = fakeBroker();
+  const tools = createBrowserTools(broker);
+  const result = await tools.get('browser_tabs_detach').handler({ tab_id: 42 });
+  assert.deepEqual(result, { method: 'browser.detach', params: { tab_id: 42 } });
+  assert.equal(tools.get('browser_tabs_detach').annotations.readOnlyHint, false);
+});
+
+test('browser_screenshot keeps include_overlay optional and defaults it to false', async () => {
+  const broker = fakeBroker();
+  const tool = createBrowserTools(broker).get('browser_screenshot');
+  const schema = z.object(tool.inputSchema);
+  const exportedSchema = JSON.parse(await readFile(new URL('../docs/schemas/tools.schema.json', import.meta.url), 'utf8'));
+  const exportedScreenshotSchema = exportedSchema.tools.find(({ name }) => name === 'browser_screenshot')?.inputSchema;
+
+  assert.equal(schema.safeParse({}).success, true);
+  assert.equal(exportedScreenshotSchema.required?.includes('include_overlay') ?? false, false);
+  await tool.handler({});
+  assert.deepEqual(broker.calls, [{
+    method: 'browser.screenshot',
+    params: { tab_id: undefined, ref: undefined, full_page: false, format: 'png', quality: 85, max_width: undefined, include_overlay: false },
+  }]);
+});
+
+test('background implements the detach bridge method', async () => {
+  const source = await readFile(new URL('../extension/background.js', import.meta.url), 'utf8');
+  assert.match(source, /case 'browser\.detach'/);
+  assert.match(source, /await detachTab\(tabId\)/);
+});
+
 test('read-only tools are marked for Hermes approval and actions are writes', () => {
   const tools = createBrowserTools(fakeBroker());
   for (const name of ['browser_status', 'browser_tabs', 'browser_snapshot', 'browser_frames', 'browser_find', 'browser_accessibility_snapshot', 'browser_screenshot', 'browser_requests', 'browser_network_list', 'browser_console', 'browser_downloads', 'browser_downloads_wait', 'browser_watch_events', 'browser_watch_status', 'browser_cookies_list', 'browser_windows_list', 'browser_bookmarks_list', 'browser_history_list', 'browser_performance', 'browser_accessibility_audit']) {

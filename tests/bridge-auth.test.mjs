@@ -264,7 +264,7 @@ test('pairing CLI validates HERMES_BROWSER_TOKEN without printing it by default'
   assert.equal(shown.stdout, `${token}\n`);
 });
 
-test('refuses a second browser socket without replacing the connected socket', () => {
+test('replaces the connected browser socket with a newer one', (t) => {
   const broker = new BridgeBroker();
   const firstSocket = new FakeSocket();
   const secondSocket = new FakeSocket();
@@ -272,9 +272,9 @@ test('refuses a second browser socket without replacing the connected socket', (
   broker.connect(firstSocket);
   const accepted = broker.connect(secondSocket);
 
-  assert.equal(accepted, false);
-  assert.deepEqual(firstSocket.closeCalls, []);
-  assert.deepEqual(secondSocket.closeCalls, [{ code: 1013, reason: 'A browser extension is already connected.' }]);
+  assert.equal(accepted, true);
+  assert.deepEqual(firstSocket.closeCalls, [{ code: 1000, reason: 'Superseded by a newer extension connection.' }]);
+  assert.deepEqual(secondSocket.closeCalls, []);
   assert.equal(broker.status().connected, true);
 });
 
@@ -296,14 +296,18 @@ test('server negotiates only hermes-browser-v1 for an authenticated extension', 
   assert.equal(socket.protocol, BRIDGE_WEBSOCKET_PROTOCOL);
 });
 
-test('server rejects a second authenticated socket without disconnecting the first', async (t) => {
+test('server replaces the connected extension socket with a newer one', async (t) => {
   const { url } = await startBridge(t);
   const firstSocket = authenticatedSocket(url);
   t.after(() => firstSocket.terminate());
   await waitForOpen(firstSocket);
 
+  const closed = new Promise((resolve) => firstSocket.once('close', resolve));
   const duplicate = authenticatedSocket(url);
+  t.after(() => duplicate.terminate());
+  await waitForOpen(duplicate);
 
-  assert.equal(await rejectedStatus(duplicate), 409);
-  assert.equal(firstSocket.readyState, WebSocket.OPEN);
+  await closed;
+  assert.equal(firstSocket.readyState, WebSocket.CLOSED);
+  assert.equal(duplicate.readyState, WebSocket.OPEN);
 });

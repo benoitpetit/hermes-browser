@@ -126,6 +126,35 @@ test('scheduler marks crashed and missed jobs and reschedules recurring jobs', a
   scheduler.cancel('sched_3');
 });
 
+test('scheduler persists the running state before executing a scheduled job', async (t) => {
+  const { dir, state, cleanup } = await fixture();
+  t.after(cleanup);
+  let releaseRun;
+  let markStarted;
+  const runGate = new Promise((resolve) => { releaseRun = resolve; });
+  const started = new Promise((resolve) => { markStarted = resolve; });
+  const scheduler = createScheduler({
+    jobsStore: state.jobs,
+    runWorkflow: async () => {
+      markStarted();
+      await runGate;
+      return { ok: true, completed: 1, total: 1 };
+    },
+  });
+  const job = scheduler.create({
+    tab_id: 1,
+    delayMs: 0,
+    steps: [{ action: 'browser_wait', params: {} }],
+  });
+
+  await started;
+  assert.equal(state.jobs.read().find((entry) => entry.id === job.job_id).status, 'running');
+  const restored = createScheduler({ jobsStore: state.jobs, runWorkflow: async () => ({ ok: true }) });
+  assert.equal(restored.status(job.job_id).status, 'failed');
+  assert.match(restored.status(job.job_id).last_error, /server_restart/);
+  releaseRun();
+});
+
 test('scheduler persists completions and restores completed history', async (t) => {
   const { state, makeScheduler, cleanup } = await fixture();
   t.after(cleanup);

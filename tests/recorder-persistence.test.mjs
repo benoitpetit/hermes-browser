@@ -44,7 +44,7 @@ test('recorder persists completed steps and restores them encrypted', async (t) 
   assert.equal(state.recordings.read().length, 1);
 });
 
-test('recorder marks an active recording stopped on restart and keeps IDs unique', async (t) => {
+test('recorder marks an active recording stopped on restart and keeps recorded steps', async (t) => {
   const { makeRecorder } = await fixture(t);
   const recorder = makeRecorder();
   const started = recorder.start({ tab_id: 2, name: 'active' });
@@ -54,8 +54,10 @@ test('recorder marks an active recording stopped on restart and keeps IDs unique
   const listed = restored.list();
   assert.equal(listed.length, 1);
   assert.equal(listed[0].status, 'stopped');
+  assert.equal(listed[0].steps_count, 1);
   assert.ok(listed[0].stopped_at >= started.started_at);
   assert.equal(restored.status({ tab_id: 2 }).active, false);
+  assert.equal(restored.status({ recording_id: started.recording_id }).steps[0].action, 'browser_press');
 
   const next = restored.start({ tab_id: 2, name: 'next' });
   assert.equal(next.recording_id, 'rec_2');

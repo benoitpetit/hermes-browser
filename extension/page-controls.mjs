@@ -40,11 +40,17 @@ export function collectPage(full, maxControls, targetIndex = null, maxChars = 0,
     const element = elements[targetIndex];
     if (!element) return null;
     const item = itemFor(element, targetIndex);
-    if (scrollTarget) element.scrollIntoView({ block: 'center', inline: 'center' });
+    if (scrollTarget) element.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' });
     const rect = element.getBoundingClientRect();
+    const viewportWidth = typeof window === 'undefined' ? 0 : Number(window.innerWidth);
+    const viewportHeight = typeof window === 'undefined' ? 0 : Number(window.innerHeight);
+    const inViewport = rect.width > 0 && rect.height > 0
+      && rect.x < viewportWidth && rect.x + rect.width > 0
+      && rect.y < viewportHeight && rect.y + rect.height > 0;
     return {
       ...item,
       rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+      inViewport,
       ...(includeValue ? { value: 'value' in element ? String(element.value) : (element.innerText ?? null) } : {}),
     };
   }

@@ -69,10 +69,6 @@ const bridge = new WebSocketServer({
       done(false, 403, 'Pairing rejected');
       return;
     }
-    if (broker.status().connected) {
-      done(false, 409, 'A browser extension is already connected.');
-      return;
-    }
     done(true);
   },
 });
@@ -88,7 +84,7 @@ void cleanupOldTempDirs()
   })
   .catch(() => {});
 
-const mcp = new McpServer({ name: 'hermes-browser', version: '0.2.12' });
+const mcp = new McpServer({ name: 'hermes-browser', version: '0.2.14' });
 const tools = createBrowserTools(broker, {
   extensionId,
   port,

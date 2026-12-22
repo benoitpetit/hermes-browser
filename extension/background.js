@@ -46,6 +46,8 @@ import {
   visualCaptureRestoreExpression,
   visualCleanupExpression,
   visualEndExpression,
+  visualFlashExpression,
+  visualReadyExpression,
   visualSetupExpression,
   visualShowExpression,
 } from './visual-overlay.mjs';
@@ -726,9 +728,24 @@ async function clearControlOverlay(tabId) {
 
 async function withPreparedAction(options) {
   const { tabId } = options;
+  const activated = await ensureInputFocus(tabId);
   return runVisualAction({
     ...options,
-    show: ({ action, rect, params }) => evaluateVisual(tabId, visualShowExpression({ action, rect, ...params })),
+    run: async (rect, params) => {
+      const result = await options.run(rect, params);
+      if (typeof result === 'boolean') return result || activated;
+      if (result && typeof result === 'object' && typeof result.activated === 'boolean') {
+        return { ...result, activated: result.activated || activated };
+      }
+      return result;
+    },
+    show: async ({ action, rect, params }) => {
+      const ok = await evaluateVisual(tabId, visualShowExpression({ action, rect, ...params }));
+      if (ok !== false && action !== 'drag') {
+        await evaluateVisual(tabId, visualReadyExpression()).catch(() => {});
+      }
+      return ok;
+    },
     end: ({ action }) => evaluateVisual(tabId, visualEndExpression({ action })),
   });
 }
@@ -820,6 +837,8 @@ async function scrollControlIntoView(tabId, target) {
     target.frameId,
   );
   if (!scrolled) throw new Error('The page changed after the snapshot. Call browser_snapshot and try again.');
+  if (scrolled.inViewport !== true) throw new Error('browser_scroll_to could not bring the target into the viewport.');
+  return scrolled;
 }
 
 async function ensureInputFocus(tabId) {
@@ -842,6 +861,43 @@ async function clickAt(tabId, rect, { button = 'left', count = 1, modifiers = []
   await chrome.debugger.sendCommand({ tabId }, 'Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button, buttons, clickCount: count, modifiers: modifierBits });
   await chrome.debugger.sendCommand({ tabId }, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button, buttons: 0, clickCount: count, modifiers: modifierBits });
   return activated;
+}
+
+async function steppedDrag(tabId, x1, y1, x2, y2) {
+  const target = { tabId };
+  const move = async (x, y) => chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', {
+    type: 'mouseMoved', x, y, button: 'left', buttons: mouseButtonBits('left'), clickCount: 1,
+  });
+  await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: x1, y: y1, buttons: 0 });
+  const steps = 12;
+  let lastX = x1, lastY = y1;
+  let failed = false;
+  let failure;
+  try {
+    await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: x1, y: y1, button: 'left', buttons: mouseButtonBits('left'), clickCount: 1 });
+    for (let index = 1; index <= steps; index += 1) {
+      const progress = index / steps;
+      const x = x1 + (x2 - x1) * progress;
+      const y = y1 + (y2 - y1) * progress;
+      await move(x, y);
+      lastX = x;
+      lastY = y;
+      await new Promise((resolve) => setTimeout(resolve, 32));
+    }
+  } catch (error) {
+    failed = true;
+    failure = error;
+  } finally {
+    try {
+      await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: lastX, y: lastY, button: 'left', buttons: 0, clickCount: 1 });
+    } catch (error) {
+      if (!failed) {
+        failed = true;
+        failure = error;
+      }
+    }
+  }
+  if (failed) throw failure;
 }
 
 async function pressKey(tabId, key, modifiers = []) {
@@ -937,7 +993,7 @@ async function setFileInputFiles(tabId, target, files) {
     const style = getComputedStyle(element);
     return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none' && style.opacity !== '0';
   };
-  const resolve = `(() => {
+  const resolve = `(async () => {
     const visible = (element) => {
       const rect = element.getBoundingClientRect();
       const style = getComputedStyle(element);
@@ -946,6 +1002,8 @@ async function setFileInputFiles(tabId, target, files) {
     const items = Array.from(document.querySelectorAll(${JSON.stringify(selector)})).filter(visible);
     const el = items[${target.index}];
     if (!el || el.tagName !== 'INPUT' || el.type.toLowerCase() !== 'file') throw new Error('File input expired. Call browser_snapshot to refresh references.');
+    el.scrollIntoView({ block: 'center', inline: 'nearest' });
+    await new Promise((resolveWait) => setTimeout(resolveWait, 150));
     return el;
   })()`;
   const response = await chrome.debugger.sendCommand({ tabId }, 'Runtime.evaluate', {
@@ -1227,13 +1285,32 @@ async function captureScreenshot(tabId, params = {}) {
       if (clip) options.clip = clip;
     }
     if (format !== 'png') options.quality = quality;
-    overlayHidden = await setOverlayCaptureHidden(tabId, true).catch(() => false);
-    if (overlayHidden) await waitForOverlayPaint(tabId);
+    // Dev/verification mode: keep the Hermes overlay visible in the capture
+    // instead of hiding and restoring it around Page.captureScreenshot.
+    const keepOverlay = params.include_overlay === true;
+    const overlayAttached = Boolean(visualContexts.get(tabId));
+    if (!keepOverlay && overlayAttached) {
+      await evaluateVisual(tabId, visualFlashExpression('start')).catch(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 180));
+    }
+    if (!keepOverlay && overlayAttached) {
+      overlayHidden = await setOverlayCaptureHidden(tabId, true).catch(() => false);
+      if (!overlayHidden) throw new Error('Could not hide the Hermes overlay before screenshot capture.');
+      const painted = await waitForOverlayPaint(tabId);
+      if (!painted) throw new Error('Could not confirm the Hermes overlay was hidden before screenshot capture.');
+    }
     const result = await chrome.debugger.sendCommand({ tabId }, 'Page.captureScreenshot', options);
     if (result.data.length > 8_000_000) throw new Error('Screenshot exceeds the 8 MB transfer limit. Use a smaller viewport or omit full_page.');
     return { mimeType: format === 'jpeg' ? 'image/jpeg' : format === 'webp' ? 'image/webp' : 'image/png', data: result.data };
   } finally {
-    if (overlayHidden) await setOverlayCaptureHidden(tabId, false).catch(() => false);
+    if (overlayHidden) {
+      await setOverlayCaptureHidden(tabId, false).catch(() => false);
+      if (visualContexts.get(tabId)) {
+        await evaluateVisual(tabId, visualFlashExpression('end')).catch(() => {});
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        await evaluateVisual(tabId, visualEndExpression({ action: 'screenshot' })).catch(() => {});
+      }
+    }
     if (restoreTabId && restoreTabId !== tabId) {
       await chrome.tabs.update(restoreTabId, { active: true }).catch(() => {});
     }
@@ -1735,6 +1812,14 @@ async function handleRequest(message) {
     return { tab_id: params.tab_id, selected: true };
   }
 
+  if (method === 'browser.detach') {
+    const tabId = params.tab_id;
+    if (!Number.isInteger(tabId) || tabId < 1) throw new Error('Provide tab_id from browser_tabs to detach.');
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab) throw new Error(`Chrome tab ${tabId} no longer exists.`);
+    if (!attachedTabs.has(tabId)) return { tab_id: tabId, attached: false };
+  }
+
   const tabId = await resolveTabId(params.tab_id);
   switch (method) {
     case 'browser.activate':
@@ -1746,6 +1831,11 @@ async function handleRequest(message) {
       await saveAttachedTabs();
       await broadcastAttachedTabs();
       return { tab_id: tabId, activated: true };
+    }
+    case 'browser.detach': {
+      if (!attachedTabs.has(tabId)) return { tab_id: tabId, attached: false };
+      await detachTab(tabId);
+      return { tab_id: tabId, attached: false };
     }
     case 'browser.pdf': {
       const result = await chrome.debugger.sendCommand({ tabId }, 'Page.printToPDF', {
@@ -1878,11 +1968,7 @@ async function handleRequest(message) {
           const y1 = start.y + start.height / 2;
           const x2 = end.x + end.width / 2;
           const y2 = end.y + end.height / 2;
-          const target = { tabId };
-          await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: x1, y: y1, buttons: 0 });
-          await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: x1, y: y1, button: 'left', buttons: mouseButtonBits('left'), clickCount: 1 });
-          await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: x2, y: y2, button: 'left', buttons: mouseButtonBits('left'), clickCount: 1 });
-          await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: x2, y: y2, button: 'left', buttons: 0, clickCount: 1 });
+          await steppedDrag(tabId, x1, y1, x2, y2);
           return activated;
         },
       });
@@ -1898,7 +1984,14 @@ async function handleRequest(message) {
       if (files.some((file) => file.length > 4000)) throw new Error('A file path exceeds the 4,000-character limit.');
       const target = await targetMetrics(tabId, String(params.ref ?? ''));
       if (target.meta.tag !== 'input' || target.meta.type.toLowerCase() !== 'file') throw new Error('The reference does not identify a file input.');
-      const uploaded = await setFileInputFiles(tabId, target, files);
+      const uploaded = await withPreparedAction({
+        tabId,
+        frameId: target.frameId,
+        rect: target.rect,
+        action: 'upload',
+        params: { files: files.length },
+        run: () => setFileInputFiles(tabId, target, files),
+      });
       return { tab_id: tabId, ref: params.ref, uploaded: uploaded.length, files: uploaded };
     }
     case 'browser.fill_form': {
@@ -1916,9 +2009,19 @@ async function handleRequest(message) {
       return { tab_id: tabId, ...(await setChecked(tabId, String(params.ref ?? ''), params.checked)) };
     case 'browser.press': {
       const chord = normalizeKeyChord(params.key, params.modifiers ?? []);
-      const activated = await ensureInputFocus(tabId);
-      await pressKey(tabId, chord.key, chord.modifiers);
-      return { tab_id: tabId, pressed: params.key, key: chord.key, modifiers: chord.modifiers, activated };
+      const result = await withPreparedAction({
+        tabId,
+        frameId: null,
+        rect: null,
+        action: 'press',
+        params: { key: params.key, modifiers: params.modifiers ?? [] },
+        run: async () => {
+          const activated = await ensureInputFocus(tabId);
+          await pressKey(tabId, chord.key, chord.modifiers);
+          return { pressed: params.key, key: chord.key, modifiers: chord.modifiers, activated };
+        },
+      });
+      return { tab_id: tabId, ...result };
     }
     case 'browser.scroll': {
       const amount = Math.min(10000, Math.max(100, Number(params.amount) || 800));
@@ -1937,18 +2040,20 @@ async function handleRequest(message) {
       return { tab_id: tabId, scrolled: params.direction, amount, activated };
     }
     case 'browser.scroll_to': {
-      const target = await targetMetrics(tabId, String(params.ref ?? ''));
+      const ref = String(params.ref ?? '');
+      const target = await targetMetrics(tabId, ref);
+      const activated = await ensureInputFocus(tabId);
       await scrollControlIntoView(tabId, target);
-      const refreshed = await targetMetrics(tabId, String(params.ref ?? '')).catch(() => target);
-      const activated = await withPreparedAction({
+      const refreshed = await targetMetrics(tabId, ref);
+      await withPreparedAction({
         tabId,
         frameId: refreshed.frameId,
         rect: refreshed.rect,
-        action: 'scroll',
-        params: {},
+        action: 'scroll_to',
+        params: { ref },
         run: async () => true,
       });
-      return { tab_id: tabId, scrolled_to: params.ref, activated };
+      return { tab_id: tabId, scrolled_to: ref, activated };
     }
     case 'browser.wait':
       return waitForCondition(tabId, params);
@@ -2020,10 +2125,10 @@ async function handleRequest(message) {
             result = { navigated: true, url: redactUrl(url) };
           } else if (step.action === 'click') { const target = await targetMetrics(tabId, step.ref); const activated = await withPreparedAction({ tabId, frameId: target.frameId, rect: target.rect, action: 'click', params: { button: step.button ?? 'left', count: step.count ?? 1 }, refresh: async () => ({ rect: (await targetMetrics(tabId, step.ref)).rect, params: { button: step.button ?? 'left', count: step.count ?? 1 } }), run: (currentRect) => clickAt(tabId, currentRect, { button: step.button ?? 'left', count: step.count ?? 1, modifiers: step.modifiers ?? [] }) }); result = { clicked: step.ref, activated }; }
           else if (step.action === 'fill') result = await fillControl(tabId, step.ref, step.text, Object.hasOwn(step, 'clear') ? step.clear : true);
-          else if (step.action === 'drag') { const from = await targetMetrics(tabId, step.from_ref); const to = await targetMetrics(tabId, step.to_ref); const activated = await withPreparedAction({ tabId, frameId: from.frameId, rect: from.rect, action: 'drag', params: { from: from.rect, to: to.rect, fromFrame: from.frameId, toFrame: to.frameId }, refresh: async () => { const currentFrom = await targetMetrics(tabId, step.from_ref); const currentTo = await targetMetrics(tabId, step.to_ref); return { rect: currentTo.rect, params: { from: currentFrom.rect, to: currentTo.rect, fromFrame: currentFrom.frameId, toFrame: currentTo.frameId } }; }, run: async (currentRect, currentParams) => { const activated = await ensureInputFocus(tabId); const start = currentParams.from ?? from.rect; const end = currentParams.to ?? to.rect; const x1 = start.x + start.width / 2, y1 = start.y + start.height / 2; const x2 = end.x + end.width / 2, y2 = end.y + end.height / 2; const target = { tabId }; await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: x1, y: y1, buttons: 0 }); await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: x1, y: y1, button: 'left', buttons: mouseButtonBits('left'), clickCount: 1 }); await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: x2, y: y2, button: 'left', buttons: mouseButtonBits('left'), clickCount: 1 }); await chrome.debugger.sendCommand(target, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: x2, y: y2, button: 'left', buttons: 0, clickCount: 1 }); return activated; } }); result = { dragged: true, from_ref: step.from_ref, to_ref: step.to_ref, activated }; }
-          else if (step.action === 'press') { const chord = normalizeKeyChord(step.key, step.modifiers ?? []); const activated = await ensureInputFocus(tabId); await pressKey(tabId, chord.key, chord.modifiers); result = { pressed: step.key, key: chord.key, modifiers: chord.modifiers, activated }; }
+          else if (step.action === 'drag') { const from = await targetMetrics(tabId, step.from_ref); const to = await targetMetrics(tabId, step.to_ref); const activated = await withPreparedAction({ tabId, frameId: from.frameId, rect: from.rect, action: 'drag', params: { from: from.rect, to: to.rect, fromFrame: from.frameId, toFrame: to.frameId }, refresh: async () => { const currentFrom = await targetMetrics(tabId, step.from_ref); const currentTo = await targetMetrics(tabId, step.to_ref); return { rect: currentTo.rect, params: { from: currentFrom.rect, to: currentTo.rect, fromFrame: currentFrom.frameId, toFrame: currentTo.frameId } }; }, run: async (currentRect, currentParams) => { const activated = await ensureInputFocus(tabId); const start = currentParams.from ?? from.rect; const end = currentParams.to ?? to.rect; const x1 = start.x + start.width / 2, y1 = start.y + start.height / 2; const x2 = end.x + end.width / 2, y2 = end.y + end.height / 2; await steppedDrag(tabId, x1, y1, x2, y2); return activated; } }); result = { dragged: true, from_ref: step.from_ref, to_ref: step.to_ref, activated }; }
+          else if (step.action === 'press') { const chord = normalizeKeyChord(step.key, step.modifiers ?? []); const pressResult = await withPreparedAction({ tabId, frameId: null, rect: null, action: 'press', params: { key: step.key, modifiers: step.modifiers ?? [] }, run: async () => { const activated = await ensureInputFocus(tabId); await pressKey(tabId, chord.key, chord.modifiers); return { pressed: step.key, key: chord.key, modifiers: chord.modifiers, activated }; } }); result = pressResult; }
           else if (step.action === 'scroll') { const amount = Math.min(10000, Math.max(100, Number(step.amount) || 800)); const activated = await withPreparedAction({ tabId, frameId: null, rect: null, action: 'scroll', params: { direction: step.direction, amount }, run: async () => { const activated = await ensureInputFocus(tabId); const viewport = await evaluate(tabId, '({width:innerWidth,height:innerHeight})'); await chrome.debugger.sendCommand({tabId}, 'Input.dispatchMouseEvent', {type:'mouseWheel',x:viewport.width/2,y:viewport.height/2,deltaX:0,deltaY:step.direction === 'up' ? -amount : amount}); return activated; } }); result = {scrolled:step.direction,amount,activated}; }
-          else if (step.action === 'scroll_to') { const target = await targetMetrics(tabId, step.ref); await scrollControlIntoView(tabId, target); const refreshed = await targetMetrics(tabId, step.ref).catch(() => target); await withPreparedAction({ tabId, frameId: refreshed.frameId, rect: refreshed.rect, action: 'scroll', params: {}, run: async () => true }); result = {scrolled_to:step.ref}; }
+          else if (step.action === 'scroll_to') { const target = await targetMetrics(tabId, step.ref); const activated = await ensureInputFocus(tabId); await scrollControlIntoView(tabId, target); const refreshed = await targetMetrics(tabId, step.ref); await withPreparedAction({ tabId, frameId: refreshed.frameId, rect: refreshed.rect, action: 'scroll_to', params: { ref: step.ref }, run: async () => true }); result = { scrolled_to: step.ref, activated }; }
           else if (step.action === 'hover') { const target = await targetMetrics(tabId, step.ref); const activated = await withPreparedAction({ tabId, frameId: target.frameId, rect: target.rect, action: 'hover', params: {}, refresh: async () => ({ rect: (await targetMetrics(tabId, step.ref)).rect }), run: async (currentRect) => { const activated = await ensureInputFocus(tabId); await chrome.debugger.sendCommand({tabId}, 'Input.dispatchMouseEvent', {type:'mouseMoved',x:currentRect.x+currentRect.width/2,y:currentRect.y+currentRect.height/2}); return activated; } }); result = {hovered:step.ref,activated}; }
           else if (step.action === 'select') result = await selectControl(tabId, step.ref, step.values);
           else if (step.action === 'check') result = await setChecked(tabId, step.ref, step.checked);

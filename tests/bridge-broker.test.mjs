@@ -30,6 +30,36 @@ test('broker correlates a command response and tracks attached tabs', async () =
   assert.deepEqual(broker.status().attachedTabs, [{ id: 8, title: 'Docs', url: 'https://example.test/', selected: true }]);
 });
 
+test('broker ignores messages queued by a superseded extension socket', () => {
+  const broker = new BridgeBroker({ heartbeatTimeoutMs: 1000 });
+  const previous = new FakeSocket();
+  const current = new FakeSocket();
+  broker.connect(previous);
+  broker.connect(current);
+
+  current.emit('message', JSON.stringify({ type: 'attached_tabs', tabs: [{ id: 9, title: 'Current', url: 'https://current.test' }] }));
+  const statusBeforeStaleMessage = broker.status();
+  const countersBeforeStaleMessage = broker.counters;
+
+  previous.emit('message', JSON.stringify({ type: 'attached_tabs', tabs: [{ id: 10, title: 'Stale', url: 'https://stale.test' }] }));
+
+  assert.deepEqual(broker.status().attachedTabs, statusBeforeStaleMessage.attachedTabs);
+  assert.deepEqual(broker.counters, countersBeforeStaleMessage);
+});
+
+test('broker ignores late close and error events from a superseded socket', () => {
+  const broker = new BridgeBroker({ heartbeatTimeoutMs: 1000 });
+  const previous = new FakeSocket();
+  const current = new FakeSocket();
+  broker.connect(previous);
+  broker.connect(current);
+
+  previous.emit('close');
+  previous.emit('error', new Error('late socket failure'));
+
+  assert.equal(broker.status().connected, true);
+});
+
 test('broker fails pending commands when the extension disconnects', async () => {
   const broker = new BridgeBroker({ defaultTimeoutMs: 200 });
   const socket = new FakeSocket();

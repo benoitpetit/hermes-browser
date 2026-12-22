@@ -44,8 +44,40 @@ test('scroll target indices skip hidden controls exactly like page snapshots', (
   try {
     const result = collectPage(false, 500, 0, 0, true);
     assert.equal(result?.label, 'first visible target');
-    assert.deepEqual(target.scrollCalls, [{ block: 'center', inline: 'center' }]);
+    assert.deepEqual(target.scrollCalls, [{ behavior: 'instant', block: 'center', inline: 'center' }]);
     assert.ok(hidden.every((element) => element.scrollCalls.length === 0));
+  } finally {
+    for (const [key, value] of originals) {
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
+    }
+  }
+});
+
+test('scroll target uses an instant scroll and reports its post-scroll viewport rect', () => {
+  const originals = new Map(['document', 'getComputedStyle', 'location', 'window'].map((key) => [key, globalThis[key]]));
+  let rect = { x: 12, y: 1200, width: 100, height: 40 };
+  const target = makeButton('offscreen target', { display: 'block', visibility: 'visible', opacity: '1' }, rect);
+  target.getBoundingClientRect = () => rect;
+  target.scrollIntoView = (options) => {
+    target.scrollCalls.push(options);
+    rect = { ...rect, y: 360 };
+  };
+  globalThis.document = {
+    title: 'Test page',
+    body: { innerText: '' },
+    querySelectorAll: () => [target],
+    getElementById: () => null,
+  };
+  globalThis.getComputedStyle = (element) => element.style;
+  globalThis.location = { href: 'https://example.test/' };
+  globalThis.window = { innerWidth: 1024, innerHeight: 768 };
+
+  try {
+    const result = collectPage(false, 500, 0, 0, true);
+    assert.deepEqual(target.scrollCalls, [{ behavior: 'instant', block: 'center', inline: 'center' }]);
+    assert.equal(result.inViewport, true);
+    assert.deepEqual(result.rect, { x: 12, y: 360, width: 100, height: 40 });
   } finally {
     for (const [key, value] of originals) {
       if (value === undefined) delete globalThis[key];

@@ -155,6 +155,7 @@ test('browser_record replay dry_run still plans and delete dry_run plans without
   const remove = await tools.get('browser_record').handler({ action: 'delete', recording_id: started.recording_id, dry_run: true });
   assert.equal(remove.dry_run, true);
   assert.equal(remove.target.recording_id, started.recording_id);
+  assert.match(remove.effects, /encrypted server state/i);
   assert.equal(broker.calls.length, before);
 });
 

@@ -147,10 +147,14 @@ export function createRecorder({ maxSteps = 50, recordings: recordingsStore = nu
       }
       if (!recording || recording.stoppedAt) return;
       if (recording.steps.length >= maxSteps) {
-        recording.overflow = true;
+        if (!recording.overflow) {
+          recording.overflow = true;
+          persist();
+        }
         return;
       }
       recording.steps.push({ action: String(action), params: { ...params } });
+      persist();
     },
 
     get(recordingId) {

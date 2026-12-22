@@ -259,6 +259,12 @@ export function createBrowserTools(broker, options = {}) {
       inputSchema: { tab_id: z.number().int().positive().describe('ID returned by browser_tabs.') },
       handler: async ({ tab_id }) => broker.request('browser.select', { tab_id }),
     }],
+    ['browser_tabs_detach', {
+      description: 'Detaches a tab from Hermes control and removes its overlay/animations. Use it on tabs the agent attached by mistake, especially tabs in the user\'s window, before working on an agent-only tab.',
+      annotations: { ...browserAction, idempotentHint: true, openWorldHint: false },
+      inputSchema: { tab_id: z.number().int().positive().describe('ID returned by browser_tabs.') },
+      handler: async ({ tab_id }) => broker.request('browser.detach', { tab_id }),
+    }],
     ['browser_activate_tab', {
       description: 'Brings the selected or specified tab to the foreground. Use when the user asks to show or activate the tab.',
       annotations: browserAction,
@@ -584,10 +590,10 @@ export function createBrowserTools(broker, options = {}) {
       handler: async (params = {}) => broker.request('browser.wait', checkWait(params)),
     }],
     ['browser_screenshot', {
-      description: 'Captures a viewport, full-page, or element screenshot and returns image content. Prefer full_page false for visual checks; full_page can be slow or large on big pages. Use max_width to limit width.',
+      description: 'Captures a viewport, full-page, or element screenshot and returns image content. Prefer full_page false for visual checks; full_page can be slow or large on big pages. Use max_width to limit width. Set include_overlay true to keep the Hermes visual overlay visible in the capture (dev/verification mode; off by default).',
       annotations: readOnly,
-      inputSchema: { ...base, ref: z.string().max(40).optional(), full_page: z.boolean().optional().default(false), format: z.enum(['png', 'jpeg', 'webp']).optional().default('png'), quality: z.number().int().min(1).max(100).optional().default(85), max_width: z.number().int().min(100).max(4000).optional() },
-      handler: async ({ tab_id, ref, full_page = false, format = 'png', quality = 85, max_width }) => broker.request('browser.screenshot', { tab_id, ref, full_page, format, quality, max_width }, full_page ? 30000 : 15000),
+      inputSchema: { ...base, ref: z.string().max(40).optional(), full_page: z.boolean().optional().default(false), format: z.enum(['png', 'jpeg', 'webp']).optional().default('png'), quality: z.number().int().min(1).max(100).optional().default(85), max_width: z.number().int().min(100).max(4000).optional(), include_overlay: z.boolean().optional() },
+      handler: async ({ tab_id, ref, full_page = false, format = 'png', quality = 85, max_width, include_overlay = false }) => broker.request('browser.screenshot', { tab_id, ref, full_page, format, quality, max_width, include_overlay }, full_page ? 30000 : 15000),
     }],
     ['browser_visual_diff', {
       description: 'Compares a saved baseline PNG with the current page (viewport/full-page/element via ref) or another PNG. Bounded color tolerance and changed-pixel ratio, optional annotated diff PNG, 0600 outputs and temp capture cleanup. Writes only for a new baseline/update_baseline or annotations. Read-only comparison; confirmation for baseline writes.',
@@ -1878,7 +1884,7 @@ export function createBrowserTools(broker, options = {}) {
   });
 
   tools.set('browser_record', {
-    description: 'Records replayable action-tool calls performed through this server on one tab, then replays them via the bounded workflow runner. Recordings live in server memory and include filled text; treat them as sensitive. Not a scheduler or a DOM event recorder. replay accepts dry_run to return the planned steps without executing them.',
+    description: 'Records replayable action-tool calls performed through this server on one tab, then replays them via the bounded workflow runner. Recordings are persisted in the encrypted server state store by default and restored as stopped after a restart; they include filled text, so treat them as sensitive. Not a scheduler or a DOM event recorder. replay accepts dry_run to return the planned steps without executing them.',
     annotations: browserAction,
     inputSchema: {
       ...base,
@@ -2129,7 +2135,7 @@ export function createBrowserTools(broker, options = {}) {
     'browser_clear_permissions': 'Resets permissions or sets one permission to prompt.',
     'browser_clear_requests': 'Clears the in-memory network metadata history for the tab.',
     'browser_launch': 'Stops the managed browser instance.',
-    'browser_record': 'Deletes the recording from memory.',
+    'browser_record': 'Deletes the recording from the encrypted server state store.',
     'browser_schedule': 'Cancels/deletes the job or purges all scheduled jobs.',
     'browser_storage': 'Clears storage or writes/deletes the KV entry for the origin/tab.',
   };

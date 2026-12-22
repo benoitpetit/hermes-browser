@@ -15,5 +15,5 @@ export function buildDefaultAgentPrompt({ url }) {
   if (typeof url !== 'string' || !/^https?:\/\//.test(url)) {
     throw new Error('The full checkup needs an HTTP fixture URL.');
   }
-  return `Use the mcp__hermes_browser__browser_tabs_open tool to open exactly ${url}, read the exact page title, and answer with only the exact title, without translation or rephrasing.`;
+  return `Use the mcp__hermes_browser__browser_tabs_open tool to open exactly ${url}, read the exact page title, then use mcp__hermes_browser__browser_tabs_close to close only the newly opened tab using its returned tab_id. Answer with only the exact title, without translation or rephrasing.`;
 }

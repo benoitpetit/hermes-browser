@@ -2,6 +2,30 @@
 
 All notable changes to this project are documented here.
 
+## [0.2.14]
+
+### Added
+
+- `browser_tabs_detach` to detach a tab and stop its overlay/animations (107 tools total).
+- `include_overlay` on `browser_screenshot` for development/verification captures; the overlay stays hidden by default and is restored in `finally`.
+- Smoother cursor motion (distance-aware Bézier path, 220-720 ms) and action feedback for clicks, selection, focus, input, scroll, drag, file, capture, and key presses.
+- Stepped drag (12 steps x 32 ms) for `browser.drag` and workflow/batch drag steps.
+
+### Changed
+
+- Cursor/overlay cleanup now cancels timers and animation frames; the idle cursor remains visible between actions.
+- Docs and skills corrected: `browser_record` and `browser_schedule` are persisted by default in encrypted server state, 107 tools, detach guidance, and `include_overlay`.
+- Version mirrors stay synchronized across the package, plugin, extension, server, schema, and skills.
+
+### Fixed
+
+- `browser_scroll_to` now verifies the post-scroll target and handles page and nested scrollers without blindly replaying timed-out actions.
+- Hardened live E2E recovery and bridge socket replacement against stale messages and duplicate side effects.
+- Screenshot capture now fails closed if the overlay cannot be hidden, and interrupted drags release at the last confirmed pointer position.
+- Added regression coverage for browser overlays, scroll recovery, bridge reconnects, and live E2E helpers.
+
+## [Unreleased]
+
 ## [0.2.0]
 
 ### Added

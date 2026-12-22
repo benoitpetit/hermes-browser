@@ -135,6 +135,7 @@ export function createScheduler({
     if (!job || job.status !== 'scheduled') return;
     job.status = 'running';
     job.runs += 1;
+    persistJob(job);
     try {
       const result = await runWorkflow(job);
       job.lastResult = {

@@ -21,7 +21,7 @@ Open a new Hermes session so the MCP server and tools are discovered. If MCP sup
 
 ### Native Hermes application (CLI and Desktop)
 
-Hermes Browser is a portable Agent Plugins v1 MCP plugin, not a Desktop UI plugin. `plugin.json` declares the `com.nousresearch.hermes` integration, while `mcp.json` launches the same bundled server for Hermes' native MCP client. Tools are exposed with the `mcp_hermes_browser_*` prefix.
+Hermes Browser is a portable Agent Plugins v1 MCP plugin, not a Desktop UI plugin. `plugin.json` declares the `com.nousresearch.hermes` integration, while `mcp.json` launches the same bundled server for Hermes' native MCP client. Tool names use the Hermes namespace `mcp__hermes_browser__` (for example `mcp__hermes_browser__browser_status`).
 
 Install and enable the plugin in the Hermes profile used by the active gateway. If the Desktop app connects to a remote gateway, install the plugin on that gateway host and in its active profile; installing it in the local CLI profile does not add tools to the remote agent. After installation or an update, start a new Hermes session to rediscover MCP tools.
 
