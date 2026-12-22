@@ -147,7 +147,17 @@ test('scheduler persists the running state before executing a scheduled job', as
     steps: [{ action: 'browser_wait', params: {} }],
   });
 
-  await started;
+  let startTimeout;
+  try {
+    await Promise.race([
+      started,
+      new Promise((_, reject) => {
+        startTimeout = setTimeout(() => reject(new Error('Scheduled job did not start within 5 seconds')), 5000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(startTimeout);
+  }
   assert.equal(state.jobs.read().find((entry) => entry.id === job.job_id).status, 'running');
   const restored = createScheduler({ jobsStore: state.jobs, runWorkflow: async () => ({ ok: true }) });
   assert.equal(restored.status(job.job_id).status, 'failed');
