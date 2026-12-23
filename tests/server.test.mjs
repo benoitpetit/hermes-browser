@@ -104,7 +104,7 @@ test('MCP plugin starts the local bridge, rejects other origins, and serves tool
   await waitForText(child.stderr, `127.0.0.1:${port}`, child);
   const health = await fetch(`http://127.0.0.1:${port}/healthz`);
   assert.equal(health.status, 200);
-  assert.equal(health.headers.get('access-control-allow-origin'), '*');
+  assert.equal(health.headers.get('access-control-allow-origin'), `chrome-extension://${extensionId}`);
   assert.deepEqual(await health.json(), {
     ok: true,
     service: 'hermes-browser',

@@ -3,19 +3,6 @@ export const OVERLAY_COLOR = '#E9C503';
 const SHARED_STYLE = `
   :host { all: initial; pointer-events: none; }
   *, *::before, *::after { box-sizing: border-box; pointer-events: none; }
-  .hv-frame {
-    position: fixed;
-    inset: 3px;
-    border: 2px solid rgba(233, 197, 3, 0.72);
-    border-radius: 4px;
-    box-shadow:
-      inset 0 0 18px 2px rgba(233, 197, 3, 0.28),
-      inset 0 0 56px 10px rgba(233, 197, 3, 0.12),
-      0 0 12px 1px rgba(233, 197, 3, 0.2);
-    opacity: 0;
-    transition: opacity 220ms cubic-bezier(0.16, 1, 0.3, 1);
-  }
-  .hv-frame.hv-active { opacity: 1; }
   .hv-particles {
     position: fixed;
     inset: 0;
@@ -23,7 +10,7 @@ const SHARED_STYLE = `
     opacity: 0;
     transition: opacity 220ms cubic-bezier(0.16, 1, 0.3, 1);
   }
-  .hv-frame.hv-active ~ .hv-particles { opacity: 1; }
+  :host(.hv-active) .hv-particles { opacity: 1; }
   .hv-particle {
     position: absolute;
     width: var(--hv-s, 3px);
@@ -35,7 +22,7 @@ const SHARED_STYLE = `
     animation: hv-particle-drift var(--hv-dur, 3.2s) ease-in-out var(--hv-delay, 0s) infinite alternate;
     animation-play-state: paused;
   }
-  .hv-frame.hv-active ~ .hv-particles .hv-particle {
+  :host(.hv-active) .hv-particles .hv-particle {
     opacity: var(--hv-rest-opacity, 0.24);
     animation-play-state: running;
   }
@@ -43,26 +30,6 @@ const SHARED_STYLE = `
   @keyframes hv-particle-drift {
     0%, 100% { opacity: var(--hv-rest-opacity, 0.24); transform: translate3d(0, 0, 0) scale(0.82); }
     50% { opacity: var(--hv-o, 0.6); transform: translate3d(var(--hv-dx, 0px), var(--hv-dy, 0px), 0) scale(1.05); }
-  }
-  .hv-target {
-    position: fixed;
-    left: 0;
-    top: 0;
-    width: 0;
-    height: 0;
-    border: 1px solid rgba(233, 197, 3, 0.6);
-    border-radius: 8px;
-    background: rgba(233, 197, 3, 0.035);
-    box-shadow: 0 0 0 2px rgba(233, 197, 3, 0.12), 0 0 22px rgba(233, 197, 3, 0.32);
-    opacity: 0;
-    transition: left 110ms ease-out, top 110ms ease-out, width 110ms ease-out, height 110ms ease-out,
-      opacity 100ms ease-out, box-shadow 120ms ease-out;
-  }
-  .hv-target.hv-active { opacity: 1; }
-  .hv-target.hv-focus {
-    border-color: rgba(233, 197, 3, 0.92);
-    background: rgba(233, 197, 3, 0.07);
-    box-shadow: 0 0 0 3px rgba(233, 197, 3, 0.24), 0 0 28px rgba(233, 197, 3, 0.48);
   }
   .hv-cursor {
     position: fixed;
@@ -144,19 +111,6 @@ const SHARED_STYLE = `
   }
   .hv-caret.hv-active { opacity: 1; animation: hv-caret-blink 620ms steps(2, end) infinite; }
   @keyframes hv-caret-blink { 0%, 45% { opacity: 1; } 50%, 100% { opacity: 0.12; } }
-  .hv-bracket {
-    position: fixed;
-    left: 0;
-    top: 0;
-    width: 0;
-    height: 0;
-    border: 1.5px dashed rgba(233, 197, 3, 0.9);
-    border-radius: 10px;
-    box-shadow: 0 0 18px rgba(233, 197, 3, 0.25);
-    opacity: 0;
-    transition: left 140ms ease-out, top 140ms ease-out, width 140ms ease-out, height 140ms ease-out, opacity 140ms ease-out;
-  }
-  .hv-bracket.hv-active { opacity: 1; }
   .hv-track {
     position: fixed;
     right: 22px;
@@ -190,20 +144,18 @@ const SHARED_STYLE = `
   .hv-shutter.hv-on { animation: hv-shutter-flash 220ms ease-out 1; }
   @keyframes hv-shutter-flash { 0% { opacity: 0; } 18% { opacity: 0.55; } 100% { opacity: 0; } }
   @media (prefers-reduced-motion: reduce) {
-    .hv-frame, .hv-particles { transition-duration: 100ms; }
+    .hv-particles { transition-duration: 100ms; }
     .hv-particle { animation: none !important; opacity: var(--hv-rest-opacity, 0.24); }
     .hv-cursor, .hv-cursor.hv-idle { transition-duration: 150ms, 100ms; }
     .hv-cursor.hv-entering svg { animation: none; }
-    .hv-bracket, .hv-track, .hv-caret { transition-duration: 100ms; }
+    .hv-track, .hv-caret { transition-duration: 100ms; }
     .hv-caret.hv-active { animation: none; opacity: 0.9; }
     .hv-shutter.hv-on { animation: none; opacity: 0.25; }
   }
 `;
 
 const SHARED_MARKUP = `
-  <div class="hv-frame"></div>
   <div class="hv-particles"></div>
-  <div class="hv-target"></div>
   <div class="hv-cursor">
     <svg viewBox="0 0 28 36" aria-hidden="true">
       <path d="M0 0 L0 25.6 L6.4 19.8 L10.9 30.2 L15.6 28.2 L11.0 17.8 L19.4 17.8 Z" fill="#E9C503" stroke="#141414" stroke-width="1.6" stroke-linejoin="round"/>
@@ -212,7 +164,6 @@ const SHARED_MARKUP = `
     <i class="hv-ring"></i>
     <span class="hv-bubble"></span>
   </div>
-  <div class="hv-bracket"></div>
   <div class="hv-track"><div class="hv-knob"></div></div>
   <div class="hv-caret"></div>
   <div class="hv-shutter"></div>
@@ -220,7 +171,7 @@ const SHARED_MARKUP = `
 
 export function visualOverlayFactory() {
   const HOST_ID = 'hermes-visual-overlay';
-  const OVERLAY_VERSION = '16';
+  const OVERLAY_VERSION = '17';
   let host = null;
   let lastPoint = null;
   let hideTimer = null;
@@ -357,50 +308,50 @@ export function visualOverlayFactory() {
     const amount = Math.round(Number(params.amount) || 0);
     switch (action) {
       case 'click':
-        return Number(params.count) > 1 ? 'Double clic' : 'Clic';
+        return Number(params.count) > 1 ? 'Double click' : 'Click';
       case 'hover':
-        return 'Survol';
+        return 'Hover';
       case 'drag':
-        return 'Glisser';
+        return 'Drag';
       case 'type':
       case 'fill': {
         const length = String(params.text ?? '').length || Number(params.textLength) || 0;
-        return length > 0 ? `Saisie (${length} car.)` : 'Effacer';
+        return length > 0 ? `Typing (${length} chars)` : 'Clear';
       }
       case 'select':
-        return 'Sélection';
+        return 'Select';
       case 'check':
-        return (params.checked ?? params.desired) === false ? 'Décocher' : 'Cocher';
+        return (params.checked ?? params.desired) === false ? 'Uncheck' : 'Check';
       case 'scroll':
-        return direction === 'up' ? `Défilement ↑ ${amount}` : `Défilement ↓ ${amount}`;
+        return direction === 'up' ? `Scroll ↑ ${amount}` : `Scroll ↓ ${amount}`;
       case 'scroll_to':
-        return 'Défilement vers l’élément';
+        return 'Scroll to element';
       case 'press': {
         const key = String(params.key ?? '').trim().toLowerCase();
         const keyLabels = {
-          enter: 'Entrée',
-          escape: 'Échap',
-          esc: 'Échap',
-          tab: 'Tabulation',
-          backspace: 'Retour arrière',
-          delete: 'Suppr',
-          arrowup: 'Flèche haut',
-          arrowdown: 'Flèche bas',
-          arrowleft: 'Flèche gauche',
-          arrowright: 'Flèche droite',
-          home: 'Début',
-          end: 'Fin',
-          pageup: 'Page précédente',
-          pagedown: 'Page suivante',
-          space: 'Espace',
+          enter: 'Enter',
+          escape: 'Escape',
+          esc: 'Escape',
+          tab: 'Tab',
+          backspace: 'Backspace',
+          delete: 'Delete',
+          arrowup: 'Up arrow',
+          arrowdown: 'Down arrow',
+          arrowleft: 'Left arrow',
+          arrowright: 'Right arrow',
+          home: 'Home',
+          end: 'End',
+          pageup: 'Page up',
+          pagedown: 'Page down',
+          space: 'Space',
         };
         const label = keyLabels[key] ?? (/^f(?:[1-9]|1[0-2])$/.test(key) ? key.toUpperCase() : null);
-        return label ? `Touche : ${label}` : 'Touche clavier masquée';
+        return label ? `Key: ${label}` : 'Hidden keyboard key';
       }
       case 'upload':
-        return 'Envoi de fichier';
+        return 'File upload';
       case 'screenshot':
-        return 'Capture d’écran';
+        return 'Screenshot';
       default:
         return action ? `${action[0].toUpperCase()}${action.slice(1)}` : '';
     }
@@ -450,19 +401,16 @@ export function visualOverlayFactory() {
 
   const show = (params = {}) => {
     try {
-      const frame = query('.hv-frame');
-      if (!frame) return false;
-      frame.classList.add('hv-active');
+      ensure();
+      host?.classList.add('hv-active');
       const action = String(params.action ?? '');
-      const target = query('.hv-target');
       const cursor = query('.hv-cursor');
       const bubble = query('.hv-bubble');
-      const bracket = query('.hv-bracket');
       const track = query('.hv-track');
       const caret = query('.hv-caret');
       const shutter = query('.hv-shutter');
-      if (!target || !cursor || !bubble) {
-        console.log('GUARD', { target: Boolean(target), cursor: Boolean(cursor), bubble: Boolean(bubble) });
+      if (!cursor || !bubble) {
+        console.log('GUARD', { cursor: Boolean(cursor), bubble: Boolean(bubble) });
         return false;
       }
 
@@ -473,8 +421,6 @@ export function visualOverlayFactory() {
       if (bubbleTimer !== null) window.clearTimeout(bubbleTimer);
       bubbleTimer = null;
       clearEntryAnimation(cursor);
-      target.classList.remove('hv-active', 'hv-focus');
-      bracket?.classList.remove('hv-active');
       track?.classList.remove('hv-active');
       caret?.classList.remove('hv-active');
       cursor.classList.remove('hv-click', 'hv-idle', 'hv-label');
@@ -502,19 +448,7 @@ export function visualOverlayFactory() {
       const rect = asRect(params.rect) ?? asRect(params.target);
       const isDrag = action === 'drag';
       const isTyping = action === 'type' || action === 'fill';
-      const isToggle = action === 'select' || action === 'check';
       const targetRect = isDrag ? (to ?? rect) : rect;
-
-      if (targetRect && !isDrag) {
-        target.style.left = `${targetRect.x}px`;
-        target.style.top = `${targetRect.y}px`;
-        target.style.width = `${targetRect.width}px`;
-        target.style.height = `${targetRect.height}px`;
-        target.classList.add('hv-active');
-        if (isTyping || isToggle) target.classList.add('hv-focus');
-      } else if (!isDrag) {
-        target.classList.remove('hv-active', 'hv-focus');
-      }
 
       let point;
       if (isDrag && from && targetRect) {
@@ -535,26 +469,6 @@ export function visualOverlayFactory() {
           x: Number.isFinite(params.x) ? params.x : window.innerWidth / 2,
           y: Number.isFinite(params.y) ? params.y : window.innerHeight / 2,
         };
-      }
-
-      if (bracket && (isToggle || isDrag || action === 'scroll_to')) {
-        const box = isDrag && from && to
-          ? {
-              x: Math.min(from.x, to.x) - 6,
-              y: Math.min(from.y, to.y) - 6,
-              width: Math.max(from.x + from.width, to.x + to.width) - Math.min(from.x, to.x) + 12,
-              height: Math.max(from.y + from.height, to.y + to.height) - Math.min(from.y, to.y) + 12,
-            }
-          : targetRect
-            ? { x: targetRect.x - 6, y: targetRect.y - 6, width: targetRect.width + 12, height: targetRect.height + 12 }
-            : null;
-        if (box) {
-          bracket.style.left = `${box.x}px`;
-          bracket.style.top = `${box.y}px`;
-          bracket.style.width = `${box.width}px`;
-          bracket.style.height = `${box.height}px`;
-          bracket.classList.add('hv-active');
-        }
       }
 
       if (caret && isTyping && rect) {
@@ -598,9 +512,8 @@ export function visualOverlayFactory() {
 
   const end = (params = {}) => {
     try {
-      const target = query('.hv-target');
       const cursor = query('.hv-cursor');
-      if (!target || !cursor) return false;
+      if (!cursor) return false;
       if (hideTimer !== null) window.clearTimeout(hideTimer);
       const action = String(params.action ?? '');
       if (action === 'click') {
@@ -616,7 +529,6 @@ export function visualOverlayFactory() {
         || action === 'check' || action === 'select' || action === 'drag';
       if (lingering) {
         transientTimer = window.setTimeout(() => {
-          query('.hv-bracket')?.classList.remove('hv-active');
           query('.hv-track')?.classList.remove('hv-active');
           query('.hv-caret')?.classList.remove('hv-active');
           query('.hv-cursor')?.classList.remove('hv-label');
@@ -624,12 +536,10 @@ export function visualOverlayFactory() {
         }, hold);
       } else {
         cursor.classList.remove('hv-label');
-        query('.hv-bracket')?.classList.remove('hv-active');
         query('.hv-track')?.classList.remove('hv-active');
         query('.hv-caret')?.classList.remove('hv-active');
       }
       hideTimer = window.setTimeout(() => {
-        target.classList.remove('hv-active', 'hv-focus');
         cursor.classList.remove('hv-click', 'hv-instant', 'hv-label');
         const parked = idlePoint(lastPoint);
         cursor.classList.add('hv-idle');

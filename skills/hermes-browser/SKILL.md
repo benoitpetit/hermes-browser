@@ -34,12 +34,28 @@ Use this when browser tools error, the bridge/extension is unavailable, or Herme
 ## Choose and attach a target tab
 
 1. Call `mcp__hermes_browser__browser_status`, then `mcp__hermes_browser__browser_tabs` to verify the bridge and list controllable Chrome tabs.
-2. Match the user's request to a tab by its title and URL. Call `mcp__hermes_browser__browser_select_tab` to select and attach it for control; the user does not need to click the toolbar icon for every tab.
-3. If several tabs are plausible, ask which one to use rather than guessing. When the request clearly implies a new task tab, use `mcp__hermes_browser__browser_tabs_open`.
+2. Match the user's request to a tab by its title and URL. Use `mcp__hermes_browser__browser_select_tab` to attach it for control only if that does not change the active tab; otherwise pass `tab_id` explicitly and keep it background. The control tab must not become the user's active tab by default.
+3. If several tabs are plausible, ask which one to use rather than guessing. When the request clearly implies a new task tab, use `mcp__hermes_browser__browser_tabs_open` with `focus:false` for a control tab.
 4. Use the selected tab by default. Pass `tab_id` explicitly only when working in another tab.
-5. Call `mcp__hermes_browser__browser_activate_tab` only when the user asks to show or bring a tab to the foreground. Logical selection does not have to change what the user sees; actions that dispatch input activate the tab when needed and report `activated: true`.
+5. Call `mcp__hermes_browser__browser_activate_tab` only when the user asks to show or bring a tab to the foreground. By default, action tools run in the background (`foreground:false`) and do not activate or switch; pass `foreground:true` only for explicit foreground control, which may activate and leave the control tab active. If an action reports `activated: true` or the active tab changes, restore the user's tab/window immediately and report; ask if the action cannot work without activation.
 6. Read a fresh `mcp__hermes_browser__browser_snapshot` before using its control references; the result exposes them under `elements` (each with `ref`), references can expire when the page changes and are scoped to the snapshot's frame.
 7. If a tab in the user's window is attached but the task belongs to an agent-only window/tab, call `mcp__hermes_browser__browser_tabs_detach` on it so its overlay and animations stop; never leave the user's tabs attached for a demo.
+
+## Background actions and foreground
+
+- All action tools default to `foreground:false` (background). They run CDP input/DOM actions on the control tab without activating it or changing the user's active tab/window; the extension restores the previous active tab/window if anything changed.
+- Omit `foreground` or set it to `false` for normal work. Use `true` only when the user explicitly asks for foreground control and accepts the switch; the action may activate and leave the control tab active.
+- For `browser_batch`, set `foreground` at the batch level (default false); batch steps inherit it.
+- After a background action, verify with `browser_tabs`/`browser_windows_list` that the previous active tab/window is still active/focused. If it changed unexpectedly, restore it and report; do not leave the control tab active.
+- Background clicks scroll the target into view before acting; buttons/inputs submit via CDP, links use DOM activation except downloads (which use CDP). Background clicks that navigate or submit can activate the control tab after the command returns; the extension restores the user's active tab after a short settle. If a link/submit still does not navigate/submit, the page may require a real user gesture or the target may be covered: use `foreground:true` explicitly or `browser_evaluate`, then report; do not loop.
+- Native dialogs (alert/confirm/prompt): a background click does not open them; use `foreground:true` on the opening click, then dialog accept/dismiss can run background. Visual overlay: the green e2e covers overlay/visual in foreground/active; background fill/check/scroll are covered, but background overlay visibility is not separately asserted—document that limitation.
+- If a background action fails with a focus/input error (not a background-only wait/timeout), stop and report; ask before retrying with `foreground:true`.
+
+## CORS and bridge trust
+
+- The bridge is loopback-only (`127.0.0.1`) WebSocket with a pairing token, fixed extension ID, and required protocol subprotocol. The only HTTP route is `/healthz`; its CORS is limited to `chrome-extension://<extensionId>`, not `*`.
+- CORS is not authorization. An `Origin` header alone does not grant access; the WebSocket, pairing token, and extension ID do. Do not replace the token/extension-ID check with CORS.
+- Normal websites are controlled through the extension/content script, not by a page calling the bridge. Do not expose the bridge to web origins or add a public HTTP action endpoint to work around CORS.
 
 ## Browser workflows
 

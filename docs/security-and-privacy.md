@@ -4,7 +4,7 @@ Hermes Browser gives an MCP client broad control of an existing Chrome profile. 
 
 ## Trust boundaries
 - **Browser extension:** the content script/service worker runs with the extension's host permissions and can relay page/network/console data to the bridge.
-- **Local bridge:** listens only on loopback (`127.0.0.1`, default 8766, configurable via `HERMES_BROWSER_PORT` and the matching extension port setting) and authenticates the fixed extension ID with a local pairing token. The extension CSP permits only loopback WebSocket/HTTP ports. An `Origin` header alone is not authentication; the WebSocket must offer the required protocol and token subprotocol.
+- **Local bridge:** listens only on loopback (`127.0.0.1`, default 8766, configurable via `HERMES_BROWSER_PORT` and the matching extension port setting) and authenticates the fixed extension ID with a local pairing token. The extension CSP permits only loopback WebSocket/HTTP ports. The only HTTP route is `/healthz`; its CORS is limited to `chrome-extension://<extensionId>`, not `*`. CORS is not authorization: an `Origin` header alone does not grant access; the WebSocket must offer the required protocol and token subprotocol. The bridge has no public HTTP action API, and normal web pages cannot call it; pages are controlled through the extension, not by a page-side fetch.
 - **MCP client/agent:** can call browser tools according to its own approval policy. The plugin does not auto-approve actions or override Hermes/MCP client permissions.
 - **Capture/evidence files:** local files that can contain secrets, tokens, personal data, and unredacted screenshots. Treat them as sensitive and share only after review.
 

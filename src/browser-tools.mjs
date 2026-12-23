@@ -32,7 +32,10 @@ import { configuredOutputRoots, resolveOutputPath } from './path-policy.mjs';
 import { assertStorageKvConfirmed } from '../extension/storage-kv.mjs';
 
 const tabId = z.number().int().positive().optional().describe('ID of an open Chrome tab. Omit only when a tab is selected.');
-const base = { tab_id: tabId };
+const base = {
+  tab_id: tabId,
+  foreground: z.boolean().optional().default(false).describe('Run in the background without activating the tab. Default false. Set true only to explicitly activate the control tab.'),
+};
 const ref = z.string().min(1).max(40).describe('Element reference from the latest browser_snapshot.');
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const browserAction = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true };
@@ -515,73 +518,73 @@ export function createBrowserTools(broker, options = {}) {
       description: 'Clicks a control by its reference from the current snapshot.',
       annotations: browserAction,
       inputSchema: { ...base, ref, button: z.enum(['left', 'right', 'middle']).optional().default('left'), count: z.number().int().min(1).max(2).optional().default(1), modifiers: z.array(z.enum(['Alt', 'Control', 'Meta', 'Shift'])).max(4).optional().default([]) },
-      handler: async ({ tab_id, ref, button = 'left', count = 1, modifiers = [] }) => broker.request('browser.click', { tab_id, ref, button, count, modifiers }),
+      handler: async ({ tab_id, ref, button = 'left', count = 1, modifiers = [], foreground = false }) => broker.request('browser.click', { tab_id, ref, button, count, modifiers, foreground }),
     }],
     ['browser_hover', {
       description: 'Moves the pointer over a control without clicking it.',
       annotations: browserAction,
       inputSchema: { ...base, ref },
-      handler: async ({ tab_id, ref }) => broker.request('browser.hover', { tab_id, ref }),
+      handler: async ({ tab_id, ref, foreground = false }) => broker.request('browser.hover', { tab_id, ref, foreground }),
     }],
     ['browser_drag', {
       description: 'Drags from one current-snapshot control reference to another.',
       annotations: browserAction,
       inputSchema: { ...base, from_ref: z.string().min(1).max(40), to_ref: z.string().min(1).max(40) },
-      handler: async ({ tab_id, from_ref, to_ref }) => broker.request('browser.drag', { tab_id, from_ref, to_ref }),
+      handler: async ({ tab_id, from_ref, to_ref, foreground = false }) => broker.request('browser.drag', { tab_id, from_ref, to_ref, foreground }),
     }],
     ['browser_fill', {
       description: 'Replaces text in a writable field. Password, one-time-code, and financial-data inputs require the user opt-in in extension options.',
       annotations: browserAction,
       inputSchema: { ...base, ref, text: z.string().max(20000), clear: z.boolean().optional().default(true) },
-      handler: async ({ tab_id, ref, text, clear = true }) => broker.request('browser.fill', { tab_id, ref, text, clear }),
+      handler: async ({ tab_id, ref, text, clear = true, foreground = false }) => broker.request('browser.fill', { tab_id, ref, text, clear, foreground }),
     }],
     ['browser_fill_form', {
       description: 'Fills several fields in order using text, select, or checked-state operations.',
       annotations: browserAction,
       inputSchema: { ...base, fields: z.array(formField).min(1).max(50) },
-      handler: async ({ tab_id, fields }) => broker.request('browser.fill_form', { tab_id, fields }),
+      handler: async ({ tab_id, fields, foreground = false }) => broker.request('browser.fill_form', { tab_id, fields, foreground }),
     }],
     ['browser_upload', {
       description: 'Sets the files of a file input using local absolute paths. The Chrome instance and MCP server must run on the same machine; paths are applied with CDP.',
       annotations: browserAction,
       inputSchema: { ...base, ref, files: z.array(z.string().min(1).max(4000)).min(1).max(20) },
-      handler: async ({ tab_id, ref, files }) => broker.request('browser.upload', { tab_id, ref, files }),
+      handler: async ({ tab_id, ref, files, foreground = false }) => broker.request('browser.upload', { tab_id, ref, files, foreground }),
     }],
     ['browser_select', {
       description: 'Selects one or more options in a dropdown using their option values.',
       annotations: browserAction,
       inputSchema: { ...base, ref, values: z.array(z.string().max(500)).min(1).max(100) },
-      handler: async ({ tab_id, ref, values }) => broker.request('browser.select', { tab_id, ref, values }),
+      handler: async ({ tab_id, ref, values, foreground = false }) => broker.request('browser.select', { tab_id, ref, values, foreground }),
     }],
     ['browser_check', {
       description: 'Sets a checkbox or radio control to the requested checked state.',
       annotations: browserAction,
       inputSchema: { ...base, ref, checked: z.boolean() },
-      handler: async ({ tab_id, ref, checked }) => broker.request('browser.check', { tab_id, ref, checked }),
+      handler: async ({ tab_id, ref, checked, foreground = false }) => broker.request('browser.check', { tab_id, ref, checked, foreground }),
     }],
     ['browser_type', {
       description: 'Types text into a writable field. Sensitive inputs require the extension-options opt-in. Kept as a compatibility alias for browser_fill.',
       annotations: browserAction,
       inputSchema: { ...base, ref, text: z.string().max(20000), clear: z.boolean().optional().default(true) },
-      handler: async ({ tab_id, ref, text, clear = true }) => broker.request('browser.type', { tab_id, ref, text, clear }),
+      handler: async ({ tab_id, ref, text, clear = true, foreground = false }) => broker.request('browser.type', { tab_id, ref, text, clear, foreground }),
     }],
     ['browser_press', {
       description: 'Sends a keyboard key or chord to the selected page, for example Enter, Escape, Tab, or Control+A.',
       annotations: browserAction,
       inputSchema: { ...base, key: z.string().min(1).max(32), modifiers: z.array(z.enum(['Alt', 'Control', 'Meta', 'Shift'])).max(4).optional().default([]) },
-      handler: async ({ tab_id, key, modifiers = [] }) => broker.request('browser.press', { tab_id, key, modifiers }),
+      handler: async ({ tab_id, key, modifiers = [], foreground = false }) => broker.request('browser.press', { tab_id, key, modifiers, foreground }),
     }],
     ['browser_scroll', {
       description: 'Scrolls the selected page by a bounded number of CSS pixels.',
       annotations: browserAction,
       inputSchema: { ...base, direction: z.enum(['up', 'down']), amount: z.number().int().min(100).max(10000).optional().default(800) },
-      handler: async ({ tab_id, direction, amount = 800 }) => broker.request('browser.scroll', { tab_id, direction, amount }),
+      handler: async ({ tab_id, direction, amount = 800, foreground = false }) => broker.request('browser.scroll', { tab_id, direction, amount, foreground }),
     }],
     ['browser_scroll_to', {
       description: 'Scrolls a referenced control into view.',
       annotations: browserAction,
       inputSchema: { ...base, ref },
-      handler: async ({ tab_id, ref }) => broker.request('browser.scroll_to', { tab_id, ref }),
+      handler: async ({ tab_id, ref, foreground = false }) => broker.request('browser.scroll_to', { tab_id, ref, foreground }),
     }],
     ['browser_wait', {
       description: 'Waits for a load, text, element, URL, or bounded delay. Returns met:false on timeout rather than treating timeout as an action success.',
@@ -814,7 +817,7 @@ export function createBrowserTools(broker, options = {}) {
       description: 'Executes up to 20 ordered page actions against one tab. Stops on the first failure and returns completed steps; each step is limited to a supported browser operation. dry_run returns the planned step actions/refs (without text/values/keys) and does not touch the browser.',
       annotations: destructiveAction,
       inputSchema: { ...base, steps: z.array(batchStep).min(1).max(20), dry_run: z.boolean().optional().default(false) },
-      handler: async ({ tab_id, steps, dry_run = false }) => {
+      handler: async ({ tab_id, steps, dry_run = false, foreground = false }) => {
         if (dry_run) {
           return {
             ok: true,
@@ -832,7 +835,7 @@ export function createBrowserTools(broker, options = {}) {
             note: 'No browser action was executed; step params such as text, values, and keys are not echoed.',
           };
         }
-        return broker.request('browser.batch', { tab_id, steps })
+        return broker.request('browser.batch', { tab_id, steps, foreground })
       },
     }],
     ['browser_watch_start', {

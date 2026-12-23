@@ -415,8 +415,17 @@ test('network and batch tools forward bounded structured actions', async () => {
   await tools.get('browser_batch').handler({ tab_id: 7, steps: [{ action: 'click', ref: 'e1', modifiers: ['Control'] }, { action: 'press', key: 'Control+Enter' }, { action: 'drag', from_ref: 'e2', to_ref: 'e3' }] });
   assert.deepEqual(broker.calls, [
     { method: 'browser.network.get', params: { tab_id: 7, request_id: 'req-1', include_body: true, include_request_body: false, max_body_chars: 1200 } },
-    { method: 'browser.batch', params: { tab_id: 7, steps: [{ action: 'click', ref: 'e1', modifiers: ['Control'] }, { action: 'press', key: 'Control+Enter' }, { action: 'drag', from_ref: 'e2', to_ref: 'e3' }] } },
+    { method: 'browser.batch', params: { tab_id: 7, steps: [{ action: 'click', ref: 'e1', modifiers: ['Control'] }, { action: 'press', key: 'Control+Enter' }, { action: 'drag', from_ref: 'e2', to_ref: 'e3' }], foreground: false } },
   ]);
+});
+
+test('browser batch defaults to background and forwards explicit foreground', async () => {
+  const broker = fakeBroker();
+  const tools = createBrowserTools(broker);
+  await tools.get('browser_batch').handler({ tab_id: 7, steps: [{ action: 'click', ref: 'e1' }] });
+  assert.equal(broker.calls[0].params.foreground, false);
+  await tools.get('browser_batch').handler({ tab_id: 7, steps: [{ action: 'click', ref: 'e1' }], foreground: true });
+  assert.equal(broker.calls[1].params.foreground, true);
 });
 
 test('form action schemas require explicit values before changing page state', () => {

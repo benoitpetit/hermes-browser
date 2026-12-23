@@ -338,7 +338,19 @@ export async function captureCase({ broker, tabId, outputDir, options = {} }) {
           const network = script.src
             ? networkRows.find((row) => row.url === script.src || redactUrl(row.url) === redactUrl(script.src))
             : null;
-          const body = script.src && includeBodies ? network?.response_body : null;
+          let body = script.src && includeBodies ? network?.response_body : null;
+          if (script.src && includeBodies && typeof body !== 'string') {
+            try {
+              const fetched = await broker.request('browser.evaluate', {
+                tab_id: targetTabId,
+                script: `fetch(${JSON.stringify(script.src)}, { cache: 'no-store' }).then((response) => response.ok ? response.text() : Promise.reject(new Error('HTTP ' + response.status))).catch((error) => Promise.reject(new Error(String(error))))`,
+              });
+              const fetchedBody = typeof fetched?.result === 'string' ? fetched.result : '';
+              if (fetchedBody) body = fetchedBody;
+            } catch {
+              // Keep the missing-body note; the capture still records the script entry.
+            }
+          }
           const text = script.src ? '' : await evaluateScriptText(broker, targetTabId, index, script.textLength);
           const sourceText = typeof body === 'string' ? body : text;
           const entry = {

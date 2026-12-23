@@ -36,7 +36,7 @@ const httpServer = createServer((request, response) => {
     response.writeHead(200, {
       'content-type': 'application/json',
       'cache-control': 'no-store',
-      'access-control-allow-origin': '*',
+      'access-control-allow-origin': `chrome-extension://${extensionId}`,
     });
     const status = broker.status();
     response.end(JSON.stringify({
