@@ -99,6 +99,9 @@ Latest release: [GitHub Releases](https://github.com/benoitpetit/hermes-browser/
 | `HERMES_BROWSER_REMOTE_DEBUG_URL` | `http://127.0.0.1:9222` | Browser-level CDP endpoint for permissions, emulation, cookies, tracing, and related tools. |
 | `HERMES_BROWSER_SESSION_ID` | `hermes-browser` | Session identifier recorded in audit log entries. |
 | `REA_CLI` | `npx -y rea-agents@6.7.0` | Overrides the REA CLI command for `browser_rea run` and the capture-REA scripts. |
+| `HERMES_BROWSER_AUDIT_DIR` | `~/.hermes/hermes-browser/audit` | Overrides the append-only audit log directory. |
+
+`HERMES_BROWSER_BACKUP_DIR` and `HERMES_BROWSER_PLUGIN_ROOT` are internal install/check overrides, not part of the normal configuration surface.
 
 The extension Options page stores the pairing token, **Local bridge port** (default 8766), and the sensitive-field opt-in in Chrome extension storage for that profile. Never commit or share the token.
 
