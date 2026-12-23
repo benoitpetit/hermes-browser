@@ -70982,7 +70982,7 @@ async function start() {
 `);
   }).catch(() => {
   });
-  const mcp = new McpServer({ name: "hermes-browser", version: "0.2.14" });
+  const mcp = new McpServer({ name: "hermes-browser", version: "0.2.15" });
   const tools = createBrowserTools(broker, {
     extensionId,
     port,

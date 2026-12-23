@@ -174,7 +174,7 @@ Start with `browser_setup`/`browser_status` in Hermes or `node /path/to/hermes-b
 | Setup, pairing, token recovery | [Setup and pairing](docs/setup-and-pairing.md) |
 | Everyday usage and limits | [Usage](docs/usage.md) |
 | Tool reference (107 tools) | [MCP tools](docs/tools.md) |
-| Capabilities and limits (0.2.14) | [Capabilities](docs/capabilities.md) |
+| Capabilities and limits (0.2.15) | [Capabilities](docs/capabilities.md) |
 | Evidence bundles and REA | [Capture and REA](docs/capture-and-rea.md) |
 | Security model and data handling | [Security and privacy](docs/security-and-privacy.md) |
 | Troubleshooting | [Troubleshooting](docs/troubleshooting.md) |

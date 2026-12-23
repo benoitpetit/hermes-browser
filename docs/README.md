@@ -12,7 +12,7 @@ The plugin exposes 107 MCP tools. Start with the main [README](../README.md) for
 ## Reference
 - [Releases and versioned installs](releases.md) — tags, release assets, installer, pinned plugin/skills/extension, rollback, and maintainer release steps.
 - [MCP tools](tools.md) — the complete 107-tool reference, grouped by area.
-- [Capabilities and limits](capabilities.md) — what is shipped in 0.2.14, known limits, and deferred items.
+- [Capabilities and limits](capabilities.md) — what is shipped in 0.2.15, known limits, and deferred items.
 - [Capture and REA](capture-and-rea.md) — evidence bundles, REA index/run/report, real-site captures, and safety.
 - [Security and privacy](security-and-privacy.md) — permissions, token storage, redaction, untrusted content, and approval boundaries.
 - [Troubleshooting](troubleshooting.md) — bridge/port issues, extension detection, token recovery, missing tools, headless, and updates.

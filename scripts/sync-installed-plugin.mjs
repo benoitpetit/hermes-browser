@@ -33,7 +33,7 @@ const verifyOnly = hasFlag('verify-only');
 
 const repoPkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 const expectedVersion = repoPkg.version;
-const excluded = new Set(['.git', 'node_modules', 'dist', '.finalizzze', 'FINALIZZZE-REPORT.md', 'fixtures', 'tmp']);
+const excluded = new Set(['.git', 'node_modules', 'dist', '.finalizzze', 'fixtures', 'tmp']);
 
 const sha256 = async (file) => {
   const data = await readFile(file);

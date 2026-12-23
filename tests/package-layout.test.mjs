@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -68,4 +69,25 @@ test('bundled browser skill teaches the agent to select and attach its target ta
   assert.match(skill, /mcp__hermes_browser__browser_select_tab/);
   assert.match(skill, /mcp__hermes_browser__browser_activate_tab/);
   assert.match(skill, /attach(?:es)? it for control/i);
+});
+
+test('bundled browser skill ships a quick path and every referenced file', async () => {
+  const skill = await readFile(path.join(root, 'skills/hermes-browser/SKILL.md'), 'utf8');
+  assert.match(skill, /## Quick start/);
+  assert.match(skill, /Do not use `browser_activate_tab` for background control, and do not use `browser_select_tab` to switch the user's active tab/);
+  assert.match(skill, /never loop, and never fall back to Puppeteer/);
+  assert.match(skill, /## Cleanup sequence/);
+  assert.match(skill, /Workspace tab group by default/);
+  assert.match(skill, /there is no `browser_title` tool/);
+  const refs = [...skill.matchAll(/`(references\/[^`]+|templates\/[^`]+)`/g)].map((match) => match[1]);
+  assert.ok(refs.length > 0, 'skill should reference at least one bundled file');
+  for (const ref of new Set(refs)) {
+    assert.ok(existsSync(path.join(root, 'skills/hermes-browser', ref)), `missing skill asset: ${ref}`);
+  }
+});
+
+test('demo fixture defines the log target used by its script', async () => {
+  const fixture = await readFile(path.join(root, 'skills/hermes-browser/templates/demo-fixture.html'), 'utf8');
+  assert.match(fixture, /id="log"/);
+  assert.match(fixture, /\$\('log'\)/);
 });

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -10,14 +10,19 @@ const pkg = readJson('package.json');
 const plugin = readJson('plugin.json');
 const manifest = readJson('extension/manifest.json');
 const toolSchema = readJson('docs/schemas/tools.schema.json');
+const lockPath = path.join(root, 'package-lock.json');
+const lock = existsSync(lockPath) ? readJson('package-lock.json') : { packages: {}, version: '' };
 const versions = {
   package: pkg.version,
   plugin: plugin.version,
   extension: manifest.version,
   'tool schema': toolSchema.version,
+  'package-lock': lock.packages?.['']?.version,
+  'package-lock root': lock.version,
 };
 const semver = /^\d+\.\d+\.\d+$/;
 const problems = [];
+if (!existsSync(lockPath)) problems.push('package-lock.json is missing');
 
 for (const [name, version] of Object.entries(versions)) {
   if (!semver.test(version)) problems.push(`${name} version is not major.minor.patch: ${version}`);
@@ -51,5 +56,5 @@ if (problems.length > 0) {
   process.exit(1);
 }
 
-console.log(`Versions OK: ${version} (package.json, plugin.json, extension/manifest.json, server/server.mjs, server/standalone.cjs, docs/schemas/tools.schema.json, skill)`);
+console.log(`Versions OK: ${version} (package.json, plugin.json, extension/manifest.json, server/server.mjs, server/standalone.cjs, docs/schemas/tools.schema.json, package-lock.json, skill)`);
 if (process.argv.includes('--changelog')) console.log('CHANGELOG: version section present');

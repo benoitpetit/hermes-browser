@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { readFile } from 'node:fs/promises';
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,6 +51,9 @@ for (const name of expectedTools) {
 
 const readme = await read('README.md');
 const skill = await read('skills/hermes-browser/SKILL.md');
+const skillDir = path.join(root, 'skills/hermes-browser');
+const skillRefs = [...skill.matchAll(/`(references\/[^`]+|templates\/[^`]+)`/g)].map((match) => match[1]);
+check('bundled skill references resolve', skillRefs.length > 0 && [...new Set(skillRefs)].every((ref) => existsSync(path.join(skillDir, ref))), [...new Set(skillRefs)].join(', '));
 const manifest = await readJson('extension/manifest.json');
 const background = await read('extension/background.js');
 const toolsSource = await read('src/browser-tools.mjs');

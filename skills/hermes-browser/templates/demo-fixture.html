@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Hermes Browser demo fixture</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font-family: system-ui, sans-serif; margin: 0; background: #111; color: #eee; }
+  header { padding: 20px 24px 8px; }
+  h1 { margin: 0 0 4px; font-size: 24px; }
+  .sub { color: #9a9a9a; margin: 0 0 16px; }
+  main { display: grid; grid-template-columns: minmax(280px, 380px) 1fr; gap: 16px; padding: 0 24px 24px; align-items: start; }
+  section { background: #18181b; border: 1px solid #2a2a2e; border-radius: 10px; padding: 14px; }
+  h2 { font-size: 15px; margin: 0 0 10px; color: #E9C503; }
+  label { display: block; margin: 8px 0 4px; font-size: 13px; color: #bdbdbd; }
+  input[type="text"], input[type="file"], button { font: inherit; padding: 8px 10px; margin: 4px 0; border-radius: 6px; border: 1px solid #3a3a3f; background: #111; color: #eee; }
+  button { cursor: pointer; }
+  button:hover { border-color: #E9C503; }
+  button:active { transform: translateY(1px); }
+  #check { width: 16px; height: 16px; vertical-align: -2px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #out, #log, #fileout { font-size: 13px; color: #cfd2d6; min-height: 18px; }
+  #log { font-family: ui-monospace, monospace; white-space: pre-wrap; max-height: 140px; overflow: auto; background: #0d0d0f; padding: 8px; border-radius: 6px; }
+  #box { width: 120px; height: 120px; background: #E9C503; color: #111; display: flex; align-items: center; justify-content: center; font-weight: 700; cursor: grab; touch-action: none; border-radius: 8px; user-select: none; }
+  #scrollbox { height: 220px; overflow: auto; background: #0d0d0f; border: 1px solid #2a2a2e; border-radius: 6px; padding: 10px; font-size: 13px; }
+  #scrollbox div { padding: 3px 0; color: #9a9a9a; }
+  #spacer { height: 1500px; background: linear-gradient(#111, #1b1b1b); }
+  #footer { position: fixed; bottom: 16px; right: 16px; }
+  #footer button { background: #E9C503; color: #111; border: none; font-weight: 700; }
+  .hint { font-size: 12px; color: #777; margin-top: 6px; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Hermes Browser demo</h1>
+    <p class="sub">Fixture locale : clics, saisie, cases, survol, drag, scroll et fichier.</p>
+  </header>
+
+  <main>
+    <section>
+      <h2>Contrôles</h2>
+      <label for="name">Nom</label>
+      <input id="name" type="text" placeholder="texte">
+      <div class="row">
+        <button id="go">Go</button>
+        <label><input id="check" type="checkbox"> Accepter</label>
+      </div>
+      <p id="out">—</p>
+      <div id="log" role="status" aria-live="polite"></div>
+
+      <label for="pulse">Action clic</label>
+      <button id="pulse">Animer clic</button>
+      <div class="hint" id="pulseCount">Clics: 0</div>
+
+      <label for="hover">Survoleur</label>
+      <button id="hover">Survolez-moi</button>
+
+      <label for="keys">Touches</label>
+      <input id="keys" type="text" placeholder="Tapez ici">
+
+      <label for="file">Fichier</label>
+      <input id="file" type="file">
+      <p id="fileout">Aucun fichier</p>
+    </section>
+
+    <section>
+      <h2>Défilement et drag</h2>
+      <div id="scrollbox">
+        <div>Ligne 1 — zone défilable</div>
+        <div>Ligne 2 — le track de scroll doit apparaître</div>        <div>Ligne 3 — défilement doux</div>
+        <div>Ligne 4 — ligne 4</div>
+        <div>Ligne 5 — ligne 5</div>
+        <div>Ligne 6 — ligne 6</div>
+        <div>Ligne 7 — ligne 7</div>
+        <div>Ligne 8 — ligne 8</div>
+        <div>Ligne 9 — ligne 9</div>
+        <div>Ligne 10 — ligne 10</div>
+        <div>Ligne 11 — ligne 11</div>
+        <div>Ligne 12 — ligne 12</div>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="scrollDown">Défiler un peu</button>
+        <button id="scrollTop">Remonter</button>
+      </div>
+      <p class="hint">Glisse la carte jaune pour la déplacer.</p>
+      <div id="box">Glisser</div>
+    </section>
+  </main>
+
+  <div id="spacer"></div>
+  <div id="footer"><button id="bottom">Bas de page</button></div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const log = (msg) => { $('log').textContent += msg + '\n'; $('log').scrollTop = $('log').scrollHeight; };
+    const name = $('name');
+    const out = $('out');
+    const check = $('check');
+
+    $('go').addEventListener('click', () => {
+      out.textContent = 'Bonjour ' + (name.value || '!');
+      log('Go: bonjour ' + (name.value || '!'));
+    });
+
+    check.addEventListener('change', () => {
+      out.textContent = check.checked ? 'Cocher' : 'Décocher';
+      log(check.checked ? 'Checkbox: coché' : 'Checkbox: décoché');
+    });
+
+    let clicks = 0;
+    $('pulse').addEventListener('click', () => {
+      clicks++;
+      $('pulseCount').textContent = 'Clics: ' + clicks;
+      log('Pulse: clic ' + clicks);
+    });
+
+    const hover = $('hover');
+    hover.addEventListener('mouseenter', () => {
+      hover.textContent = 'Survolé !';
+      hover.style.borderColor = '#E9C503';
+      log('Hover: survolé');
+    });
+    hover.addEventListener('mouseleave', () => {
+      hover.textContent = 'Survolez-moi';
+      hover.style.borderColor = '';
+      log('Hover: sortie');
+    });
+
+    $('keys').addEventListener('input', () => log('Touches: ' + $('keys').value));
+
+    $('file').addEventListener('change', () => {
+      const file = $('file').files && $('file').files[0];
+      $('fileout').textContent = file ? file.name + ' (' + file.size + ' octets)' : 'Aucun fichier';
+      log('Fichier: ' + (file ? file.name : 'aucun'));
+    });
+
+    $('scrollDown').addEventListener('click', () => {
+      $('scrollbox').scrollBy({ top: 120, behavior: 'smooth' });
+      log('Scroll: +120 px dans la zone');
+    });
+    $('scrollTop').addEventListener('click', () => {
+      $('scrollbox').scrollTo({ top: 0, behavior: 'smooth' });
+      log('Scroll: remontée');
+    });
+    $('bottom').addEventListener('click', () => {
+      window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+      log('Scroll: bas de page');
+    });
+
+    const box = $('box');
+    let dragging = false;
+    box.addEventListener('pointerdown', (event) => {
+      dragging = true;
+      box.setPointerCapture(event.pointerId);
+      box.style.position = 'fixed';
+      box.style.left = event.clientX - 60 + 'px';
+      box.style.top = event.clientY - 60 + 'px';
+      log('Drag: commence');
+    });
+    box.addEventListener('pointermove', (event) => {
+      if (!dragging) return;
+      box.style.left = event.clientX - 60 + 'px';
+      box.style.top = event.clientY - 60 + 'px';
+    });
+    box.addEventListener('pointerup', () => {
+      dragging = false;
+      log('Drag: relâché');
+    });
+  </script>
+</body>
+</html>

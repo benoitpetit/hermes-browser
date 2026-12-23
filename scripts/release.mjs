@@ -118,9 +118,10 @@ for (const [file, data] of files) {
 
 if (dryRun) {
   console.log(`Dry run: ${version} -> ${next}`);
-  console.log('Would update package.json, plugin.json, extension/manifest.json, server/server.mjs, the skill, and CHANGELOG.md; then rebuild server/standalone.cjs and regenerate docs/schemas/tools.schema.json.');
+  console.log('Would update package.json, plugin.json, extension/manifest.json, server/server.mjs, package-lock.json, the skill, and CHANGELOG.md; then rebuild server/standalone.cjs and regenerate docs/schemas/tools.schema.json.');
 } else {
   promoteChangelog(version, next);
+  run('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund']);
   run('npm', ['run', 'build']);
   run('npm', ['run', 'export:schemas']);
   run(process.execPath, ['scripts/check-version.mjs', '--changelog']);

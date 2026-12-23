@@ -38,6 +38,11 @@ test('release check rejects stale generated version mirrors', async (t) => {
   await writeFile(path.join(temp, 'server/server.mjs'), `version: '${version}'`);
   await writeFile(path.join(temp, 'server/standalone.cjs'), "version: '0.2.10'");
   await writeFile(path.join(temp, 'docs/schemas/tools.schema.json'), JSON.stringify({ version: '0.2.10' }));
+  await writeFile(path.join(temp, 'package-lock.json'), JSON.stringify({
+    name: 'hermes-browser',
+    version: '0.2.10',
+    packages: { '': { name: 'hermes-browser', version: '0.2.10' } },
+  }));
   await writeFile(path.join(temp, 'skills/hermes-browser/SKILL.md'), version);
   await writeFile(path.join(temp, 'CHANGELOG.md'), `## [${version}]`);
 
@@ -48,6 +53,7 @@ test('release check rejects stale generated version mirrors', async (t) => {
       assert.match(output, /Version check failed/);
       assert.ok(output.includes('server/standalone.cjs does not contain'));
       assert.ok(output.includes('tool schema=0.2.10'));
+      assert.ok(output.includes('package-lock=0.2.10'));
       return true;
     },
   );
@@ -73,6 +79,11 @@ test('release helper recommends pushing the working branch and does not suggest 
   await writeFile(path.join(temp, 'server/server.mjs'), `version: '${version}'`);
   await writeFile(path.join(temp, 'server/standalone.cjs'), `version: '${version}'`);
   await writeFile(path.join(temp, 'docs/schemas/tools.schema.json'), JSON.stringify({ version }));
+  await writeFile(path.join(temp, 'package-lock.json'), JSON.stringify({
+    name: 'hermes-browser',
+    version,
+    packages: { '': { name: 'hermes-browser', version } },
+  }));
   await writeFile(path.join(temp, 'skills/hermes-browser/SKILL.md'), version);
   await writeFile(path.join(temp, 'CHANGELOG.md'), `## [Unreleased]\n\n- Release-helper instructions test.\n\n## [${version}]\n`);
   const npmStub = path.join(binDir, 'npm');
@@ -81,6 +92,8 @@ if [ "$2" = "build" ]; then
   printf "version: '0.2.12'" > server/standalone.cjs
 elif [ "$2" = "export:schemas" ]; then
   printf '{"version":"0.2.12"}' > docs/schemas/tools.schema.json
+elif [ "$1" = "install" ]; then
+  sed -i 's/0\\.2\\.11/0.2.12/g' package-lock.json
 fi
 `);
   await chmod(npmStub, 0o755);
