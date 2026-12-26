@@ -25,6 +25,7 @@ export const EXTENSION_ALLOWLIST = Object.freeze([
   'options.html',
   'options.js',
   'page-controls.mjs',
+  'page-query.mjs',
   'pdf.mjs',
   'request-log.mjs',
   'result-bounds.mjs',

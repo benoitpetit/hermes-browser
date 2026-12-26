@@ -88,6 +88,7 @@ import { createDownloadHandler } from './downloads.mjs';
 import { createCookieHandler } from './cookies.mjs';
 import { createStorageKvHandler } from './storage-kv-handler.mjs';
 import { createNetworkInterceptHandler } from './network-intercept.mjs';
+import { createPageQueryHandler } from './page-query.mjs';
 import { boundResult } from './result-bounds.mjs';
 
 let bridgePort = DEFAULT_BRIDGE_PORT;
@@ -158,6 +159,13 @@ const networkInterceptTools = createNetworkInterceptHandler({
   uninstallWsInterceptor: (tabId) => uninstallWsInterceptor(tabId),
 });
 const controlRefs = new Map();
+const pageQuery = createPageQueryHandler({
+  sendCommand: (tabId, method, params) => chrome.debugger.sendCommand({ tabId }, method, params),
+  evaluate,
+  frameTreeInfo,
+  controlRefs,
+  maxControls: MAX_CONTROLS,
+});
 const isolatedContexts = new Map();
 // Defense-in-depth bound on the isolated-world context cache (keyed by tabId;
 // entries are also invalidated on navigation and removed on detach).
@@ -1278,35 +1286,6 @@ async function frameOwnerMetrics(tabId, frameId, parentFrameId) {
   }
 }
 
-async function pageSnapshot(tabId, full, frameId = null, maxChars = 0) {
-  const charLimit = Number.isInteger(maxChars) && maxChars > 0 ? Math.min(100000, maxChars) : 0;
-  const frameInfo = await frameTreeInfo(tabId, frameId);
-  const page = await evaluate(tabId, `(${collectPage.toString()})(${Boolean(full)}, ${MAX_CONTROLS}, null, ${charLimit})`, frameInfo.frameId);
-  if (!page) throw new Error('Could not read this page.');
-  const references = scopeControlReferences(
-    page.refs.map((item) => ({ ...item, sensitive: isSensitiveField(item.meta) })),
-    frameInfo.frameId,
-    frameInfo.mainFrameId,
-  );
-  controlRefs.set(tabId, new Map(references.map(({ ref, index, fingerprint, meta, sensitive, frameId: targetFrameId, mainFrameId, isMainFrame }) => [
-    ref,
-    { index, fingerprint, meta, sensitive, frameId: targetFrameId, mainFrameId, isMainFrame },
-  ])));
-  return {
-    tab_id: tabId,
-    title: page.title,
-    url: redactUrl(page.url).slice(0, 2000),
-    frame_id: frameInfo.frameId,
-    text: page.text.slice(0, maxChars > 0 ? Math.min(100000, maxChars) : full ? 30000 : 8000),
-    elements: page.elements.map((element, index) => ({
-      ...element,
-      ref: references[index]?.ref,
-      editable: references[index]?.meta.editable ?? false,
-      sensitive: references[index]?.sensitive ?? false,
-    })),
-  };
-}
-
 async function targetMetrics(tabId, ref) {
   const references = controlRefs.get(tabId);
   const stored = references?.get(ref);
@@ -1436,14 +1415,6 @@ async function describeTab(tabId) {
   return { id: tabId, title: redactTitleText(String(page?.title ?? ''), 300), url: redactUrl(String(page?.url ?? '')).slice(0, 2000), selected: tabId === selectedTabId, target_id: targetIdFor(tabId) };
 }
 
-function flattenFrames(node, depth = 0, parentId = null, rows = []) {
-  if (!node?.frame || depth > MAX_FRAME_DEPTH || rows.length >= 200) return rows;
-  const frame = node.frame;
-  rows.push({ id: String(frame.id), parent_id: parentId, name: String(frame.name ?? '').slice(0, 200), url: redactUrl(String(frame.url ?? '')).slice(0, 2000), security_origin: String(frame.securityOrigin ?? '').slice(0, 300) });
-  for (const child of node.childFrames ?? []) flattenFrames(child, depth + 1, frame.id, rows);
-  return rows;
-}
-
 // PRIV-02: summarizeTab redacts URLs but leaves titles raw; titles are
 // page-controlled untrusted text, so every tab-shaped result passes through
 // the shared metadata policy (which also re-redacts URLs idempotently).
@@ -1460,41 +1431,6 @@ function targetIdFor(tabId) {
 async function getTabMetadata() {
   const tabs = await chrome.tabs.query({});
   return tabs.map((tab) => summarizeTabRedacted(tab, { selectedTabId, attached: attachedTabs.has(tab.id), targetId: targetIdFor(tab.id) }));
-}
-
-async function frameList(tabId) {
-  const { frameTree } = await chrome.debugger.sendCommand({ tabId }, 'Page.getFrameTree');
-  return flattenFrames(frameTree);
-}
-
-async function pageFind(tabId, query, frameId, limit) {
-  const serialized = JSON.stringify(query);
-  return evaluate(tabId, `(() => {
-    const needle = ${serialized}.toLocaleLowerCase();
-    const text = document.body?.innerText ?? '';
-    const lower = text.toLocaleLowerCase();
-    const results = [];
-    let offset = 0;
-    while (results.length < ${limit}) {
-      const index = lower.indexOf(needle, offset);
-      if (index < 0) break;
-      results.push({ index, text: text.slice(Math.max(0, index - 100), Math.min(text.length, index + needle.length + 100)).replace(/\\s+/g, ' ').trim() });
-      offset = index + Math.max(needle.length, 1);
-    }
-    return { query: ${serialized}, matches: results, total_text_chars: text.length };
-  })()`, frameId);
-}
-
-async function accessibilitySnapshot(tabId, maxNodes = 500) {
-  const { nodes = [] } = await chrome.debugger.sendCommand({ tabId }, 'Accessibility.getFullAXTree');
-  return nodes.slice(0, Math.min(2000, maxNodes)).map((node) => ({
-    node_id: String(node.nodeId ?? ''),
-    parent_id: node.parentId == null ? null : String(node.parentId),
-    role: String(node.role?.value ?? '').slice(0, 100),
-    name: String(node.name?.value ?? '').slice(0, 500),
-    ignored: node.ignored === true,
-    child_ids: (node.childIds ?? []).slice(0, 100).map(String),
-  }));
 }
 
 async function waitForFieldValue(tabId, frameId, index, expected) {
@@ -2290,17 +2226,17 @@ async function handleRequest(message) {
     case 'browser.pdf':
       return pdfTools.render(tabId, params);
     case 'browser.snapshot':
-      return pageSnapshot(tabId, params.full === true, params.frame_id ?? null, params.max_chars ?? 0);
+      return pageQuery.snapshot(tabId, params);
     case 'browser.frames':
-      return frameList(tabId);
+      return pageQuery.frames(tabId);
     case 'browser.find':
-      return pageFind(tabId, String(params.query ?? ''), params.frame_id ?? null, Math.min(100, Math.max(1, Number(params.limit) || 20)));
+      return pageQuery.find(tabId, params);
     case 'browser.evaluate': {
       const result = await evaluate(tabId, String(params.script ?? ''), params.frame_id ?? null);
       return { tab_id: tabId, result: boundResult(result) };
     }
     case 'browser.accessibility_snapshot':
-      return accessibilitySnapshot(tabId, Math.min(2000, Math.max(1, Number(params.max_nodes) || 500)));
+      return pageQuery.accessibilitySnapshot(tabId, params);
     case 'browser.navigate': {
       const url = normalizeBrowserUrl(params.url);
       const result = await chrome.debugger.sendCommand({ tabId }, 'Page.navigate', { url });
