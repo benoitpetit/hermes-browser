@@ -191,3 +191,43 @@ test('L5S1 real dispatch preserves downloads empty-state behavior (not-found, nu
   const listed = await envEmpty.request('browser.downloads', {});
   assert.deepEqual(listed, []);
 });
+
+test('L5S1 hygiene: production adapter preserves Chrome receivers and args for search/pause/resume', async () => {
+  const env = await loadBackground({ downloads: [ROW] });
+  const calls = [];
+  for (const method of ['search', 'pause', 'resume']) {
+    const original = env.chrome.downloads[method];
+    env.chrome.downloads[method] = function (...args) {
+      calls.push({ method, receiver: this, args });
+      return original.apply(this, args);
+    };
+  }
+
+  await env.request('browser.downloads', {});
+  await env.request('browser.downloads.file', { download_id: '7' });
+  await env.request('browser.downloads_pause', { download_id: '7', confirm: true });
+  await env.request('browser.downloads_resume', { download_id: '7', confirm: true });
+
+  assert.deepEqual(calls.map((c) => c.method), ['search', 'search', 'pause', 'search', 'resume', 'search']);
+  for (const call of calls) {
+    assert.equal(call.receiver, env.chrome.downloads, `${call.method} must retain the chrome.downloads receiver through the module`);
+  }
+  assert.deepEqual(calls[0].args, [{ orderBy: ['-startTime'], limit: 20 }], 'list search query');
+  assert.deepEqual(calls[1].args, [{ id: 7 }], 'file search query');
+  assert.deepEqual(calls[2].args, [7], 'pause receives Number(download_id)');
+  assert.deepEqual(calls[3].args, [{ id: 7 }], 'pause-path search query');
+  assert.deepEqual(calls[4].args, [7], 'resume receives Number(download_id)');
+  assert.deepEqual(calls[5].args, [{ id: 7 }], 'resume-path search query');
+});
+
+test('L5S1 hygiene: list redacts credential and secret-query URLs with literal expectations', async () => {
+  // Literal expectations (not computed via redactUrl) lock the redaction
+  // behavior against future regressions.
+  const credentialed = directFixture({ rows: [{ ...ROW, finalUrl: 'https://user:pass@example.test/path?token=secret123&ok=1' }] });
+  const [a] = await credentialed.handler.list({});
+  assert.equal(a.url, 'https://%5BREDACTED%5D:%5BREDACTED%5D@example.test/path?token=%5BREDACTED%5D&ok=1');
+
+  const secretQuery = directFixture({ rows: [{ ...ROW, finalUrl: 'https://example.test/path?token=secret123' }] });
+  const [b] = await secretQuery.handler.list({});
+  assert.equal(b.url, 'https://example.test/path?token=%5BREDACTED%5D');
+});

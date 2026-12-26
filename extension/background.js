@@ -40,7 +40,7 @@ import {
   ENFORCEMENT_BROWSER,
 } from './tab-policy.mjs';
 import { assertHttpOnlyUrl } from './url-policy.mjs';
-import { redactTitleText, redactTabRecord, sanitizeErrorText } from './metadata-policy.mjs';
+import { redactTitleText, redactTabRecord } from './metadata-policy.mjs';
 import { validateUploadRequest } from './upload-policy.mjs';
 import { computeBridgeProof, sendBridgeMessage } from './bridge-transport.mjs';
 import {
