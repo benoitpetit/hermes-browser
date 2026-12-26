@@ -399,6 +399,8 @@ function createMockChrome(state) {
         return {};
       }
       case 'Page.navigate': {
+        // Opt-in override so dispatch tests can exercise the CDP errorText path.
+        if (state.navigationError) return { errorText: state.navigationError };
         const tab = state.tabs.get(tabId);
         if (tab) {
           tab.url = params.url;
@@ -411,6 +413,9 @@ function createMockChrome(state) {
       case 'Page.reload':
         return {};
       case 'Page.getNavigationHistory':
+        // Opt-in override so dispatch tests can exercise back/forward success
+        // paths; defaults to a single-entry history (no back/forward target).
+        if (state.navigationHistory) return state.navigationHistory;
         return { entries: [{ id: 1, url: state.tabs.get(tabId)?.url ?? '' }], currentIndex: 0 };
       case 'Page.navigateToHistoryEntry':
         return {};

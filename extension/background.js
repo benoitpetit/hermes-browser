@@ -88,6 +88,7 @@ import { createCookieHandler } from './cookies.mjs';
 import { createStorageKvHandler } from './storage-kv-handler.mjs';
 import { createNetworkInterceptHandler } from './network-intercept.mjs';
 import { createPageQueryHandler } from './page-query.mjs';
+import { createNavigationHandler } from './navigation.mjs';
 import { boundResult } from './result-bounds.mjs';
 
 let bridgePort = DEFAULT_BRIDGE_PORT;
@@ -170,6 +171,21 @@ const isolatedContexts = new Map();
 // Defense-in-depth bound on the isolated-world context cache (keyed by tabId;
 // entries are also invalidated on navigation and removed on detach).
 const MAX_ISOLATED_CONTEXTS = 200;
+// Navigation state maps (controlRefs, isolatedContexts) remain owned by this
+// module (shared with snapshot and detach cleanup); they are passed by
+// reference so the handler operates on the exact same state. The sendCommand
+// wrapper preserves the omitted optional CDP params argument (arity 2) for
+// Page.getNavigationHistory and Page.stopLoading.
+const navigation = createNavigationHandler({
+  sendCommand: (tabId, method, params) => params === undefined
+    ? chrome.debugger.sendCommand({ tabId }, method)
+    : chrome.debugger.sendCommand({ tabId }, method, params),
+  waitForDocumentReady,
+  evaluate,
+  controlRefs,
+  isolatedContexts,
+  maxControls: MAX_CONTROLS,
+});
 const visualContexts = new Map();
 const dialogState = new Map();
 const consoleLogs = new Map();
@@ -1644,47 +1660,6 @@ async function setChecked(tabId, ref, checked, foreground = false) {
   return { ref, checked: actual, activated };
 }
 
-async function waitForCondition(tabId, params = {}) {
-  const condition = params.condition ?? 'load';
-  const timeout = Math.min(30000, Math.max(100, Number(params.timeout_ms) || 10000));
-  if (condition === 'delay') {
-    const delay = Math.min(30000, Math.max(0, Number(params.delay_ms) || 0));
-    await new Promise((resolve) => setTimeout(resolve, delay));
-    return { condition, met: true };
-  }
-  const deadline = Date.now() + timeout;
-  const expectedText = String(params.text ?? '').toLocaleLowerCase();
-  const storedReference = typeof params.ref === 'string' ? controlRefs.get(tabId)?.get(params.ref) : null;
-  if (params.ref && !storedReference) throw new Error('Reference is missing or expired. Call browser_snapshot to get current references.');
-  if (storedReference && params.frame_id && params.frame_id !== storedReference.frameId) {
-    throw new Error('The reference belongs to a different frame. Call browser_snapshot for the requested frame.');
-  }
-  const frameId = storedReference?.frameId ?? params.frame_id ?? null;
-  while (Date.now() < deadline) {
-    try {
-      let met = false;
-      if (condition === 'load') met = await evaluate(tabId, 'document.readyState === "complete"', frameId);
-      else if (condition === 'text' || condition === 'textGone') {
-        const hasText = await evaluate(tabId, `String(document.body?.innerText ?? '').toLocaleLowerCase().includes(${JSON.stringify(expectedText)})`, frameId);
-        met = condition === 'text' ? hasText : !hasText;
-      } else if (condition === 'element' || condition === 'elementGone') {
-        const expression = storedReference
-          ? `(${collectPage.toString()})(false, ${MAX_CONTROLS}, null).refs.some(item => item.index === ${storedReference.index} && item.fingerprint === ${JSON.stringify(storedReference.fingerprint)})`
-          : `Boolean(document.querySelector(${JSON.stringify(params.selector)}))`;
-        const exists = await evaluate(tabId, expression, frameId);
-        met = condition === 'element' ? exists : !exists;
-      } else if (condition === 'url') {
-        const currentUrl = await evaluate(tabId, 'location.href', frameId);
-        met = String(currentUrl).includes(String(params.url ?? ''));
-      }
-      if (met) return { condition, met: true };
-    } catch {
-    }
-    await new Promise((resolve) => setTimeout(resolve, 150));
-  }
-  return { condition, met: false, timed_out: true };
-}
-
 function screenshotClip(content, maxWidth) {
   const width = Number(content?.width);
   const height = Number(content?.height);
@@ -2237,34 +2212,15 @@ async function handleRequest(message) {
     }
     case 'browser.accessibility_snapshot':
       return pageQuery.accessibilitySnapshot(tabId, params);
-    case 'browser.navigate': {
-      const url = normalizeBrowserUrl(params.url);
-      const result = await chrome.debugger.sendCommand({ tabId }, 'Page.navigate', { url });
-      if (result.errorText) throw new Error(`Navigation failed: ${result.errorText}`);
-      controlRefs.delete(tabId);
-      isolatedContexts.delete(tabId);
-      await waitForDocumentReady(tabId);
-      return { tab_id: tabId, url: redactUrl(url) };
-    }
+    case 'browser.navigate':
+      return navigation.navigate(tabId, params);
     case 'browser.back':
-    case 'browser.forward': {
-      const history = await chrome.debugger.sendCommand({ tabId }, 'Page.getNavigationHistory');
-      const offset = method === 'browser.back' ? -1 : 1;
-      const entry = history.entries[history.currentIndex + offset];
-      if (!entry) return { tab_id: tabId, navigated: false, reason: 'No history entry.' };
-      await chrome.debugger.sendCommand({ tabId }, 'Page.navigateToHistoryEntry', { entryId: entry.id });
-      controlRefs.delete(tabId);
-      isolatedContexts.delete(tabId);
-      await waitForDocumentReady(tabId);
-      return { tab_id: tabId, navigated: true, url: redactUrl(entry.url) };
-    }
+    case 'browser.forward':
+      return navigation.backForward(method, tabId);
     case 'browser.reload':
-      await chrome.debugger.sendCommand({ tabId }, 'Page.reload', { ignoreCache: params.ignore_cache === true });
-      await waitForDocumentReady(tabId);
-      return { tab_id: tabId, reloaded: true };
+      return navigation.reload(tabId, params);
     case 'browser.stop':
-      await chrome.debugger.sendCommand({ tabId }, 'Page.stopLoading');
-      return { tab_id: tabId, stopped: true };
+      return navigation.stop(tabId);
     case 'browser.click': {
       const ref = String(params.ref ?? '');
       const target = await targetMetrics(tabId, ref);
@@ -2462,7 +2418,7 @@ async function handleRequest(message) {
       return { tab_id: tabId, scrolled_to: ref, activated };
     }
     case 'browser.wait':
-      return waitForCondition(tabId, params);
+      return navigation.wait(tabId, params);
     case 'browser.screenshot':
       return captureScreenshot(tabId, params);
     case 'browser.dialog': {

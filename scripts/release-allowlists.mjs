@@ -20,6 +20,7 @@ export const EXTENSION_ALLOWLIST = Object.freeze([
   'icons/icon48.png',
   'manifest.json',
   'metadata-policy.mjs',
+  'navigation.mjs',
   'network-conditions.mjs',
   'network-intercept.mjs',
   'options.html',
