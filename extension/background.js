@@ -62,7 +62,6 @@ import {
 } from './ws-interceptor.mjs';
 import {
   resolveFrameControlTarget,
-  scopeControlReferences,
   shouldClickForCheckedState,
 } from './frame-targets.mjs';
 import {
@@ -96,7 +95,6 @@ let BRIDGE_URL = bridgeWebSocketUrl(bridgePort);
 const BRIDGE_ALARM = 'hermes-browser-reconnect';
 const RECONNECT_ALARM = 'hermes-browser-reconnect-once';
 const MAX_CONTROLS = 500;
-const MAX_FRAME_DEPTH = 10;
 const attachedTabs = new Map();
 const attachedTargets = new Map();
 const requestLogs = new Map();
@@ -160,7 +158,9 @@ const networkInterceptTools = createNetworkInterceptHandler({
 });
 const controlRefs = new Map();
 const pageQuery = createPageQueryHandler({
-  sendCommand: (tabId, method, params) => chrome.debugger.sendCommand({ tabId }, method, params),
+  sendCommand: (tabId, method, params) => params === undefined
+    ? chrome.debugger.sendCommand({ tabId }, method)
+    : chrome.debugger.sendCommand({ tabId }, method, params),
   evaluate,
   frameTreeInfo,
   controlRefs,

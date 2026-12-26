@@ -207,3 +207,29 @@ test('L5S2 accessibilitySnapshot maps AX nodes verbatim with bounds', async () =
   const defaultRows = await defaultCap.handler.accessibilitySnapshot(1, { max_nodes: 99999 });
   assert.equal(defaultRows.length, 10, 'min(2000, max_nodes) keeps small lists whole');
 });
+
+test('L5S2 fix (turn 45): boundary caps hold on oversized inputs (AX 500/2000, frames 200 rows)', async () => {
+  const many = Array.from({ length: 2500 }, (_, i) => ({
+    nodeId: `n${i}`,
+    role: { value: 'generic' },
+    name: { value: `node ${i}` },
+    childIds: [],
+  }));
+  const def = directFixture({ axNodes: many });
+  const defRows = await def.handler.accessibilitySnapshot(1, {});
+  assert.equal(defRows.length, 500, 'the default max_nodes 500 caps an oversized AX tree');
+
+  const big = directFixture({ axNodes: many });
+  const bigRows = await big.handler.accessibilitySnapshot(1, { max_nodes: 99999 });
+  assert.equal(bigRows.length, 2000, 'min(2000, max_nodes) caps at 2000 on oversized input');
+
+  const wide = {
+    frame: { id: 'MAIN', url: 'https://app.example.test/', securityOrigin: 'https://app.example.test' },
+    childFrames: Array.from({ length: 250 }, (_, i) => ({
+      frame: { id: `F${i}`, url: 'https://app.example.test/' },
+      childFrames: [],
+    })),
+  };
+  const wideRows = await directFixture({ frameTree: wide }).handler.frames(1);
+  assert.equal(wideRows.length, 200, 'flattenFrames caps the row list at 200 on a wide tree');
+});

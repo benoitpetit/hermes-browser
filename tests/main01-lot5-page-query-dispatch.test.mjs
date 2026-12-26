@@ -62,3 +62,32 @@ test('L5S2 dispatch characterization: all four methods are SEC-13 read-only (no 
     assert.ok(result !== undefined, `${method} executes without confirmation (read-only)`);
   }
 });
+
+test('L5S2 fix (turn 45): sendCommand wrapper preserves the omitted optional CDP params argument', async () => {
+  const env = await loadBackground({
+    tabs: [{ id: 1, url: 'https://app.example.test/', title: 'Synthetic page', active: true }],
+    controls: { 1: [{ tagName: 'INPUT', attributes: { type: 'text', name: 'q' }, label: 'Hello world' }] },
+  });
+  await env.request('browser.select', { tab_id: 1, confirm: true });
+
+  // Instrument the real Chrome boundary exactly like the emulation adapter
+  // contract test: record arguments.length at chrome.debugger.sendCommand.
+  const original = env.chrome.debugger.sendCommand;
+  const calls = [];
+  env.chrome.debugger.sendCommand = function (...args) {
+    calls.push({ method: args[1], argc: args.length, params: args[2] });
+    return original.apply(this, args);
+  };
+
+  await env.request('browser.frames', { tab_id: 1 });
+  await env.request('browser.accessibility_snapshot', { tab_id: 1 });
+
+  const framed = calls.filter((c) => c.method === 'Page.getFrameTree');
+  const ax = calls.filter((c) => c.method === 'Accessibility.getFullAXTree');
+  assert.equal(framed.length, 1);
+  assert.equal(ax.length, 1);
+  assert.equal(framed[0].argc, 2, 'Page.getFrameTree keeps the omitted optional params argument (arity 2, inline baseline)');
+  assert.equal(ax[0].argc, 2, 'Accessibility.getFullAXTree keeps the omitted optional params argument (arity 2, inline baseline)');
+  assert.equal(framed[0].params, undefined);
+  assert.equal(ax[0].params, undefined);
+});
