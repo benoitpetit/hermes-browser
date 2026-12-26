@@ -3,6 +3,7 @@
 # scripts and sources stay LF
 *.mjs text eol=lf
 *.js text eol=lf
+*.cjs text eol=lf
 
 # binary media
 *.png binary

@@ -1,0 +1,177 @@
+{
+  "schema": "hermes-browser-benchmark/1",
+  "generatedAt": "2026-12-25T14:35:27.090Z",
+  "methodology": {
+    "warmupRuns": 1,
+    "measuredRuns": 10,
+    "wallClockStatus": "diagnostic-only",
+    "percentileMethod": "linear-interpolation"
+  },
+  "metadata": {
+    "node": "v26.14.0",
+    "platform": "linux",
+    "arch": "x64",
+    "cpu": {
+      "model": "AMD Ryzen 5 7535U with Radeon Graphics",
+      "count": 12
+    },
+    "ci": {
+      "isCI": false,
+      "provider": null
+    }
+  },
+  "scenarios": [
+    {
+      "name": "registry-construction",
+      "warmupRuns": 1,
+      "measuredRuns": 10,
+      "validationsPassed": 11,
+      "samplesMs": [
+        33.04664500000001,
+        26.268338999999997,
+        27.23394399999998,
+        30.398829999999975,
+        26.93572599999999,
+        33.67723000000001,
+        25.074082000000033,
+        23.100917000000038,
+        26.918030999999985,
+        28.021338000000014
+      ],
+      "wallTimeMs": {
+        "count": 10,
+        "min": 23.100917000000038,
+        "median": 27.084834999999984,
+        "p95": 33.39346675000001,
+        "max": 33.67723000000001
+      },
+      "eventLoopDelayMs": {
+        "count": 219,
+        "mean": 1.4533412237442922,
+        "p95": 2.123775,
+        "max": 13.811711
+      },
+      "resources": {
+        "before": {
+          "rssBytes": 90951680,
+          "activeResourceCount": 1,
+          "activeResources": {
+            "PipeWrap": 1
+          }
+        },
+        "after": {
+          "rssBytes": 149585920,
+          "activeResourceCount": 2,
+          "activeResources": {
+            "FSReqPromise": 1,
+            "PipeWrap": 1
+          }
+        },
+        "rssDeltaBytes": 58634240,
+        "activeResourceDelta": 1
+      }
+    },
+    {
+      "name": "redaction",
+      "warmupRuns": 1,
+      "measuredRuns": 10,
+      "validationsPassed": 11,
+      "samplesMs": [
+        41.117812999999956,
+        39.146743000000015,
+        39.159839000000034,
+        39.53671299999996,
+        39.14226499999995,
+        39.532935000000066,
+        39.00155600000005,
+        39.74234899999999,
+        41.052053,
+        39.94264399999997
+      ],
+      "wallTimeMs": {
+        "count": 10,
+        "min": 39.00155600000005,
+        "median": 39.534824000000015,
+        "p95": 41.088220999999976,
+        "max": 41.117812999999956
+      },
+      "eventLoopDelayMs": {
+        "count": 0,
+        "mean": null,
+        "p95": null,
+        "max": null
+      },
+      "resources": {
+        "before": {
+          "rssBytes": 149585920,
+          "activeResourceCount": 2,
+          "activeResources": {
+            "FSReqPromise": 1,
+            "PipeWrap": 1
+          }
+        },
+        "after": {
+          "rssBytes": 185954304,
+          "activeResourceCount": 2,
+          "activeResources": {
+            "FSReqPromise": 1,
+            "PipeWrap": 1
+          }
+        },
+        "rssDeltaBytes": 36368384,
+        "activeResourceDelta": 0
+      }
+    },
+    {
+      "name": "schema-export",
+      "warmupRuns": 1,
+      "measuredRuns": 10,
+      "validationsPassed": 11,
+      "samplesMs": [
+        54.69455600000015,
+        38.178272000000106,
+        43.27252499999986,
+        38.37642299999993,
+        43.21675499999992,
+        35.474825999999894,
+        42.99692099999993,
+        38.285221999999976,
+        47.6065880000001,
+        39.5327850000001
+      ],
+      "wallTimeMs": {
+        "count": 10,
+        "min": 35.474825999999894,
+        "median": 41.264853000000016,
+        "p95": 51.50497040000012,
+        "max": 54.69455600000015
+      },
+      "eventLoopDelayMs": {
+        "count": 254,
+        "mean": 1.8318009448818897,
+        "p95": 9.699327,
+        "max": 21.397503
+      },
+      "resources": {
+        "before": {
+          "rssBytes": 185954304,
+          "activeResourceCount": 2,
+          "activeResources": {
+            "FSReqPromise": 1,
+            "PipeWrap": 1
+          }
+        },
+        "after": {
+          "rssBytes": 212770816,
+          "activeResourceCount": 2,
+          "activeResources": {
+            "FSReqPromise": 1,
+            "PipeWrap": 1
+          }
+        },
+        "rssDeltaBytes": 26816512,
+        "activeResourceDelta": 0
+      }
+    }
+  ]
+}

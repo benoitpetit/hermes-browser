@@ -1,86 +1,218 @@
 import assert from 'node:assert/strict';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { createServer as createNetServer } from 'node:net';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket, { WebSocketServer } from 'ws';
 import { PNG } from 'pngjs';
-import { launchChrome, resolveChromePath } from './chrome-launch.mjs';
-import { bridgeHasControl, parseMcpToolResult, runScrollToWithTimeoutRecovery } from './live-e2e-helpers.mjs';
+import { assertCdpBrokerProof, callBrowserCdp, resolveBrowserRemoteConfig } from '../src/browser-remote.mjs';
+import { cdpAuthHeaders } from '../src/cdp-broker.mjs';
+import { CDP_BROKER_PROTOCOL } from '../src/cdp-broker-protocol.mjs';
+import { DEFAULT_LAUNCH_EXIT_TIMEOUT_MS, DEFAULT_LAUNCH_TERM_GRACE_MS } from '../src/launcher.mjs';
+import { assertLiveCallConfirmed } from './live-e2e-policy.mjs';
+import { createCoverageRecorder } from './live-coverage.mjs';
+import { proveChromeSandboxWithRetry } from './chrome-sandbox.mjs';
+import { readLaunchedChromeSandboxPage } from './ci-chrome.mjs';
+import {
+  BoundedEvents,
+  BoundedLineBuffer,
+  BoundedLog,
+  CDP_EVENT_BYTE_LIMIT,
+  CDP_EVENT_LIMIT,
+  ECHO_BODY_LIMIT_BYTES,
+  LOG_LIMIT_BYTES,
+  STDOUT_BUFFER_LIMIT_BYTES,
+  WATCHDOG_EXIT_CODE,
+  bridgeHasControl,
+  cleanupOwnedTempDir,
+  cleanupServerOwnedLaunch,
+  closeWebSocketServer,
+  createChildRegistry,
+  createLivePairingDomController,
+  createReaEnvironment,
+  createRequestTracker,
+  createTabAttachmentTracker,
+  createWatchdog,
+  evaluateCdpWithRetry,
+  makeOwnedTempDir,
+  isTimeoutRetrySafeTool,
+  parseMcpToolResult,
+  readBoundedBody,
+  redactLivePairingText,
+  resolveTempDirPolicy,
+  resolveWatchdogMs,
+  reservePort,
+  runLivePairing,
+  runRegisteredFile,
+  runScrollToWithTimeoutRecovery,
+  stageExtensionDirectory,
+  stageServerResources,
+  startServerOwnedLaunch,
+  stopServerOwnedLaunch,
+  waitForBridgeEndpoint,
+} from './live-e2e-helpers.mjs';
+import { buildRestorationSource } from '../extension/ws-interceptor.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const extensionDir = path.join(root, 'extension');
-const serverPath = path.join(root, 'server/standalone.cjs');
 const extensionId = 'fljmlgmegdhccacggimenpjgpghifmoh';
-const preferredBridgePort = Number(process.env.HERMES_LIVE_E2E_PORT ?? 8776);
-async function listenOnPort(port) {
-  const server = createNetServer();
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(port, '127.0.0.1', resolve);
-  });
-  const selected = server.address().port;
-  await new Promise((resolve) => server.close(resolve));
-  return selected;
-}
-async function selectBridgePort(preferred) {
-  try {
-    return await listenOnPort(preferred);
-  } catch (error) {
-    if (error.code !== 'EADDRINUSE') throw error;
-    return listenOnPort(0);
-  }
-}
-const bridgePort = await selectBridgePort(
-  Number.isInteger(preferredBridgePort) && preferredBridgePort > 0 && preferredBridgePort < 65536
-    ? preferredBridgePort
-    : 8776,
+// These logs and the runtime registry exist before the first awaited setup
+// operation. The same cleanup path is used by normal completion, setup errors,
+// and the watchdog, so a partially initialized run cannot strand children.
+const serverLog = new BoundedLog(LOG_LIMIT_BYTES);
+const chromeLog = new BoundedLog(LOG_LIMIT_BYTES);
+const runtime = createChildRegistry({ graceMs: 1000 });
+let temp = null;
+let tempPolicy = null;
+let remoteConfig = null;
+let watchdog = null;
+let cleanupPromise = null;
+let pairingTokenForRedaction = null;
+const redactLiveOutput = (value) => redactLivePairingText(
+  value,
+  pairingTokenForRedaction,
+  remoteConfig?.credential ?? null,
 );
-const sitePort = 8799;
-const debugPort = await listenOnPort(0);
-const chromePath = resolveChromePath();
-const headless = process.argv.includes('--headless');
-
+// The launcher's exitTimeoutMs includes its TERM grace. Add one grace-sized
+// MCP transport margin so the client does not time out before actual-exit
+// cleanup can return; the watchdog backstop remains independently bounded.
+const MANAGED_STOP_TIMEOUT_MS = DEFAULT_LAUNCH_EXIT_TIMEOUT_MS + DEFAULT_LAUNCH_TERM_GRACE_MS;
+const coverageRunId = process.env.HERMES_LIVE_E2E_RUN_ID || randomUUID();
+const coverageReportPath = path.resolve(process.env.HERMES_LIVE_E2E_COVERAGE_REPORT || path.join(
+  tmpdir(),
+  `hermes-browser-live-coverage-${process.pid}-${coverageRunId}.json`,
+));
+const coverageRecorder = createCoverageRecorder({ runId: coverageRunId, reportPath: coverageReportPath });
+let runOutcome = 'failed';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-process.env.HERMES_BROWSER_REMOTE_DEBUG_URL = `http://127.0.0.1:${debugPort}`;
-const { callBrowserCdp } = await import('../src/browser-remote.mjs');
-const grantPermission = async (origin, permission) => {
-  const result = await callBrowserCdp('Browser.setPermission', { origin, permission: { name: permission }, setting: 'granted' });
+
+const callRemoteCdp = (method, params = {}) => {
+  if (!remoteConfig) throw new Error('The ephemeral authenticated CDP remoteConfig is not ready.');
+  return callBrowserCdp(method, params, { remoteConfig: () => remoteConfig, env: {} });
+};
+const fetchRemoteCdp = async (pathname, options = {}) => {
+  if (!remoteConfig) throw new Error('The ephemeral authenticated CDP remoteConfig is not ready.');
+  const { sec13, ...requestOptions } = options;
+  const method = String(requestOptions.method ?? 'GET').toUpperCase();
+  if (sec13) {
+    await assertLiveCallConfirmed(sec13.tool, sec13.args);
+  } else if (method !== 'GET') {
+    // Direct broker writes fail closed just like public tool writes. The
+    // caller must name the public policy and supply its confirmed arguments.
+    throw new Error('Direct CDP broker writes require an explicit SEC-13 confirmation policy.');
+  }
+  // Proof is public and must be verified before any credential header is sent.
+  await assertCdpBrokerProof(remoteConfig.endpoint, { timeoutMs: 5000, signal: requestOptions.signal });
+  return fetch(`${remoteConfig.endpoint}${pathname}`, {
+    ...requestOptions,
+    headers: { ...requestOptions.headers, ...cdpAuthHeaders(remoteConfig.credential) },
+    signal: requestOptions.signal ?? AbortSignal.timeout(5000),
+  });
+};
+const grantPermission = async (origin, permission, { confirm = false } = {}) => {
+  const confirmation = { origin, permission, setting: 'grant', confirm };
+  // Keep the direct-CDP proof, but apply the public tool's SEC-13 gate before
+  // the write. CDP has no confirm field, so it is deliberately not forwarded.
+  await assertLiveCallConfirmed('browser_set_permission', confirmation);
+  const result = await callRemoteCdp('Browser.setPermission', { origin, permission: { name: permission }, setting: 'granted' });
   return { ok: true, origin, permission, setting: 'grant', result: result?.result ?? 'granted' };
 };
-const clearPermission = async (origin, permission) => {
-  await callBrowserCdp('Browser.setPermission', { origin, permission: { name: permission }, setting: 'prompt' });
+const clearPermission = async (origin, permission, { confirm = false } = {}) => {
+  const confirmation = { origin, permission, confirm };
+  await assertLiveCallConfirmed('browser_clear_permissions', confirmation);
+  await callRemoteCdp('Browser.setPermission', { origin, permission: { name: permission }, setting: 'prompt' });
   return { ok: true, origin, permission, cleared: true };
 };
 
-const temp = mkdtempSync(path.join(tmpdir(), 'hermes-live-e2e-'));
-const siteDir = path.join(temp, 'site');
-const profileDir = path.join(temp, '.config/google-chrome');
-const chromeLogPath = path.join(temp, 'chrome.log');
-const serverLogPath = path.join(temp, 'server.log');
-
-mkdirSync(siteDir, { recursive: true });
-mkdirSync(profileDir, { recursive: true });
-const tempExtensionDir = path.join(temp, 'extension');
-cpSync(extensionDir, tempExtensionDir, { recursive: true });
-const textExtensions = new Set(['.json', '.js', '.mjs', '.cjs', '.html', '.css', '.txt', '.md']);
-function replacePortInFiles(directory) {
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const file = path.join(directory, entry.name);
-    if (entry.isDirectory()) {
-      replacePortInFiles(file);
-    } else if (textExtensions.has(path.extname(file))) {
-      const text = readFileSync(file, 'utf8');
-      if (text.includes('8766')) writeFileSync(file, text.split('8766').join(String(bridgePort)));
+async function cleanup() {
+  if (cleanupPromise) return cleanupPromise;
+  cleanupPromise = (async () => {
+    watchdog?.cancel();
+    const { errors } = await runtime.close();
+    for (const error of errors) console.error(`Cleanup error: ${redactLiveOutput(error.message)}`);
+    // A stopped:false result, a live child, or any other registry failure is
+    // not a clean cleanup, even when the test body itself completed.
+    if (errors.length > 0 && !watchdog?.fired) process.exitCode = 1;
+    if (temp && tempPolicy) {
+      try {
+        await cleanupOwnedTempDir(temp, tempPolicy);
+      } catch (error) {
+        console.error(`Cleanup warning: could not remove owned temp directory ${temp}: ${redactLiveOutput(error.message)}`);
+        if (!watchdog?.fired) process.exitCode = 1;
+      }
     }
-  }
+    if (runOutcome === 'completed' && Number.isInteger(process.exitCode) && process.exitCode !== 0) {
+      runOutcome = 'failed';
+    }
+    // The report is written only after browser/server/temp cleanup, so cleanup
+    // calls are included and a completed report never hides a cleanup failure.
+    try {
+      coverageRecorder.write(runOutcome);
+      console.log(`COVERAGE_REPORT=${coverageReportPath}`);
+    } catch (error) {
+      console.error(`Cleanup error: could not write runtime coverage report: ${redactLiveOutput(error.message)}`);
+      if (!watchdog?.fired) process.exitCode = 1;
+    }
+  })();
+  return cleanupPromise;
 }
-replacePortInFiles(tempExtensionDir);
+
+const watchdogMs = resolveWatchdogMs(process.env.HERMES_LIVE_E2E_WATCHDOG_MS);
+watchdog = createWatchdog({
+  timeoutMs: watchdogMs,
+  onTimeout: () => {
+    runOutcome = 'watchdog';
+    console.error(`FAIL live E2E watchdog: run exceeded ${watchdogMs}ms without completing.`);
+    console.error(`Server log tail (truncated=${serverLog.truncated}, droppedBytes=${serverLog.bytesDropped}):\n${redactLiveOutput(serverLog.tail(4000))}`);
+    console.error(`Chrome log tail (truncated=${chromeLog.truncated}, droppedBytes=${chromeLog.bytesDropped}):\n${redactLiveOutput(chromeLog.tail(4000))}`);
+    // cleanup() first asks the server to stop its managed launch and requires
+    // an actually stopped result, then kills and awaits the server process
+    // group. BrowserLauncher's detached:false keeps server-owned Chrome in
+    // that group; any in-process onSpawn registration is non-detached too.
+    const backstop = setTimeout(() => process.exit(WATCHDOG_EXIT_CODE), 10000);
+    return cleanup().finally(() => {
+      clearTimeout(backstop);
+      process.exitCode = WATCHDOG_EXIT_CODE;
+      process.exit(WATCHDOG_EXIT_CODE);
+    });
+  },
+});
+
+try {
+  tempPolicy = resolveTempDirPolicy(process.env);
+  temp = await makeOwnedTempDir(tempPolicy);
+  const siteDir = path.join(temp, 'site');
+  const profileDir = path.join(temp, '.config/google-chrome');
+
+  mkdirSync(siteDir, { recursive: true });
+  mkdirSync(profileDir, { recursive: true });
+
+  // Stage an exact synthetic resource root, but deliberately do not stage the
+  // extension yet. The server artifact and all cwd/TMPDIR/REA defaults therefore
+  // stay inside the owned temp root without modifying shipped files.
+  const { resourceRoot, serverPath } = stageServerResources({ sourceRoot: root, destinationRoot: temp });
+  let bridgePort = null;
+  let bridgeEndpoint = null;
+
+  // These in-process consumers bind their actual servers directly to port 0;
+  // no numeric probe is released before a consumer binds.
+  const siteServer = createServer(createSiteHandler(siteDir));
+  const siteReservation = await reservePort(null, { server: siteServer });
+  const sitePort = siteReservation.port;
+  runtime.trackCleanup(() => siteReservation.close());
+  const crossServer = createServer(createSiteHandler(siteDir));
+  const crossReservation = await reservePort(null, { server: crossServer });
+  const crossPort = crossReservation.port;
+  runtime.trackCleanup(() => crossReservation.close());
+  const wsHttpServer = createServer();
+  const wsServer = new WebSocketServer({ server: wsHttpServer, maxPayload: 9 * 1024 * 1024 });
+  const wsReservation = await reservePort(null, { server: wsHttpServer });
+  const wsPort = wsReservation.port;
+  runtime.trackCleanup(() => closeWebSocketServer(wsServer, wsReservation));
+  const headless = process.argv.includes('--headless');
 
 writeFileSync(path.join(siteDir, 'live.html'), `<!doctype html>
 <html lang="fr">
@@ -208,6 +340,48 @@ writeFileSync(path.join(siteDir, 'frame-cross.html'), `<!doctype html>
 writeFileSync(path.join(siteDir, 'app.js'), "window.appMarker = 'external-bundle';\n//# sourceMappingURL=/app.js.map\n");
 writeFileSync(path.join(siteDir, 'app.js.map'), '{"version":3,"sources":["app.js"],"sourcesContent":["window.appMarker = \'external-bundle\';\\n"],"names":[]}\n');
 
+writeFileSync(path.join(siteDir, 'perf-resource.txt'), 'ok\n');
+const lateImage = new PNG({ width: 400, height: 200 });
+lateImage.data.fill(0xff);
+writeFileSync(path.join(siteDir, 'late.png'), PNG.sync.write(lateImage));
+writeFileSync(path.join(siteDir, 'performance.html'), `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Hermes performance</title></head>
+<body>
+  <h1 id="lcp-text" style="font-size:56px;max-width:900px">Hermes real browser Core Web Vitals fixture</h1>
+  <img id="late-image" src="/late.png" alt="" style="display:block">
+  <div id="shift-target" style="height:80px;width:320px;background:#cde">Layout shift target</div>
+  <div id="shift-status">waiting-for-shift</div>
+  <button id="inp-button" type="button">Generate a long interaction</button>
+  <div id="inp-status">waiting-for-input</div>
+  <div id="resource-status">waiting-for-resources</div>
+  <script>
+    performance.setResourceTimingBufferSize(1000);
+    const pad = 'x'.repeat(600);
+    const requests = [];
+    for (let index = 0; index < 200; index += 1) {
+      requests.push(fetch('/perf-resource.txt?index=' + index + '&pad=' + pad).then((response) => response.text()));
+    }
+    Promise.all(requests).then(() => {
+      document.getElementById('resource-status').textContent = 'resources:' + requests.length;
+    }).catch((error) => {
+      document.getElementById('resource-status').textContent = 'resource-error:' + String(error);
+    });
+    document.getElementById('late-image').addEventListener('load', () => {
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        document.getElementById('shift-status').textContent = 'shifted';
+      }));
+    });
+    document.getElementById('inp-button').addEventListener('click', () => {
+      const started = performance.now();
+      while (performance.now() - started < 120) {}
+      document.getElementById('inp-status').textContent = 'inp:done';
+    });
+  </script>
+</body>
+</html>
+`);
+
 writeFileSync(path.join(siteDir, 'visual.html'), readFileSync(path.join(root, 'scripts/fixtures/visual.html'), 'utf8'));
 
 writeFileSync(path.join(siteDir, 'comprehensive.html'), `<!doctype html>
@@ -269,7 +443,7 @@ writeFileSync(path.join(siteDir, 'comprehensive.html'), `<!doctype html>
 </form>
 <div id="form-result">idle</div>
 <iframe id="frame-same" src="/frame.html" title="same"></iframe>
-<iframe id="frame-cross" src="http://127.0.0.1:8798/frame-cross.html" title="cross"></iframe>
+<iframe id="frame-cross" src="http://127.0.0.1:${crossPort}/frame-cross.html" title="cross"></iframe>
 <script src="/app.js"></script>
 <script>
   const \$ = (id) => document.getElementById(id);
@@ -373,16 +547,29 @@ function createSiteHandler(rootDir) {
         })();
         return;
       }
+      if (url.pathname === '/late.png') {
+        await sleep(1000);
+        response.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
+        response.end(await readFile(path.join(rootDir, 'late.png')));
+        return;
+      }
       if (url.pathname === '/api/json') {
         response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
         response.end(JSON.stringify({ ok: true, message: 'json ok' }));
         return;
       }
       if (url.pathname === '/api/echo') {
-        let body = '';
-        for await (const chunk of request) body += chunk;
+        let body;
+        try {
+          body = await readBoundedBody(request, { limitBytes: ECHO_BODY_LIMIT_BYTES });
+        } catch (error) {
+          if (error?.code !== 'ERR_BODY_TOO_LARGE') throw error;
+          response.writeHead(413, { 'content-type': 'text/plain; charset=utf-8', connection: 'close' });
+          response.end('request body too large');
+          return;
+        }
         response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
-        response.end(JSON.stringify({ received: body }));
+        response.end(JSON.stringify({ received: body.toString('utf8') }));
         return;
       }
       const relative = decodeURIComponent(url.pathname).replace(/^\/+/, '') || 'live.html';
@@ -415,17 +602,20 @@ function createSiteHandler(rootDir) {
   };
 }
 
-const siteServer = createServer(createSiteHandler(siteDir));
-
-await new Promise((resolve, reject) => {
-  siteServer.once('error', reject);
-  siteServer.listen(sitePort, '127.0.0.1', resolve);
+// Server-side evidence log: proves real sockets really traversed the network
+// stack (used by the REL-11 restoration proofs; the extension cannot fake it).
+// REL-13: bounded to 1 MiB (oldest entries dropped) with truncation metadata.
+const wsServerLog = new BoundedEvents({
+  byteLimit: LOG_LIMIT_BYTES,
+  oversizePolicy: 'drop',
+  serializationPolicy: 'drop',
 });
-
-const wsPort = await listenOnPort(0);
-const wsServer = new WebSocketServer({ port: wsPort, host: '127.0.0.1' });
 wsServer.on('connection', (socket) => {
-  socket.on('message', (data) => socket.send(`echo:${data}`));
+  wsServerLog.push({ event: 'connection', at: new Date().toISOString() });
+  socket.on('message', (data) => {
+    wsServerLog.push({ event: 'message', data: String(data), at: new Date().toISOString() });
+    socket.send(`echo:${data}`);
+  });
 });
 writeFileSync(path.join(siteDir, 'ws.html'), `<!doctype html>
 <meta charset="utf-8">
@@ -443,128 +633,216 @@ writeFileSync(path.join(siteDir, 'ws.html'), `<!doctype html>
     status.textContent = \`blocked:\${error.message}\`;
   }
 </script>`);
-
-const crossServer = createServer(createSiteHandler(siteDir));
-
-await new Promise((resolve, reject) => {
-  crossServer.once('error', reject);
-  crossServer.listen(8798, '127.0.0.1', resolve);
-});
+// No-auto-socket fixture for the REL-11 no-navigation restoration proofs.
+// It saves the PRE-INSTALL native constructor and a load token at parse time;
+// sockets are only opened on explicit request via window.__openEcho.
+writeFileSync(path.join(siteDir, 'ws-manual.html'), `<!doctype html>
+<meta charset="utf-8">
+<title>WS manual fixture</title>
+<div id="status">idle</div>
+<script>
+  window.__nativeWS = window.WebSocket;
+  window.__loadToken = Math.random().toString(36).slice(2) + ':' + Date.now().toString(36);
+  window.__openEcho = (message) => new Promise((resolve) => {
+    const out = { opened: false, echo: null, error: null };
+    let socket;
+    try {
+      socket = new WebSocket('ws://127.0.0.1:${wsPort}/ws');
+    } catch (error) {
+      resolve({ opened: false, echo: null, error: String(error && error.message ? error.message : error) });
+      return;
+    }
+    const timer = setTimeout(() => resolve(out), 5000);
+    socket.onopen = () => { out.opened = true; socket.send(message); };
+    socket.onmessage = (event) => {
+      out.echo = String(event.data);
+      clearTimeout(timer);
+      try { socket.close(); } catch {}
+      resolve(out);
+    };
+    socket.onerror = () => { out.error = 'socket-error'; clearTimeout(timer); resolve(out); };
+  });
+</script>`);
 
 const token = randomBytes(32).toString('hex');
+pairingTokenForRedaction = token;
 const tokenFile = path.join(temp, 'bridge-token');
 writeFileSync(tokenFile, token, { mode: 0o600 });
+const serverEnv = { ...process.env };
+for (const key of Object.keys(serverEnv)) {
+  if (key.startsWith('HERMES_BROWSER_')) delete serverEnv[key];
+}
+delete serverEnv.CHROME_EXTRA_ARGS;
+delete serverEnv.REA_CLI;
+Object.assign(serverEnv, {
+  HOME: temp,
+  // Keep parent-owned launch/REA temporary artifacts inside the same explicit
+  // synthetic root instead of falling back to the real OS temp directory.
+  TMPDIR: temp,
+  HERMES_BROWSER_TOKEN_FILE: tokenFile,
+  HERMES_BROWSER_PORT: '0',
+  HERMES_BROWSER_EXTENSION_ID: extensionId,
+  HERMES_BROWSER_INPUT_ROOT: temp,
+  HERMES_BROWSER_OUTPUT_ROOT: temp,
+  HERMES_BROWSER_STATE_DIR: path.join(temp, 'state'),
+  HERMES_BROWSER_STATE_KEY: randomBytes(32).toString('base64'),
+  HERMES_BROWSER_AUDIT_DIR: path.join(temp, 'audit'),
+});
+
+// Spawn the exact staged artifact with port 0. There is no external Chrome
+// launch, numeric bridge probe, released reservation, or ambient remote
+// credential fallback. The server remains the sole owner of its actual port.
 const server = spawn(process.execPath, [serverPath], {
-  cwd: root,
-  env: {
-    ...process.env,
-    HOME: temp,
-    HERMES_BROWSER_TOKEN_FILE: tokenFile,
-    HERMES_BROWSER_PORT: String(bridgePort),
-    HERMES_BROWSER_EXTENSION_ID: extensionId,
-    HERMES_BROWSER_REMOTE_DEBUG_URL: `http://127.0.0.1:${debugPort}`,
-  },
+  cwd: resourceRoot,
+  env: serverEnv,
   stdio: ['pipe', 'pipe', 'pipe'],
   detached: true,
 });
+runtime.trackChild(server, { detached: true, awaitGroup: true });
+// BrowserLauncher and its onSpawn hook live inside this server process. The
+// server-local createLaunchSupervision(registry).onSpawn adapter registers
+// Chrome as { detached:false, awaitGroup:false }; the parent must not
+// manufacture a ChildProcess from status.pid. With the
+// launcher's detached:false contract, this awaited server group is the outer
+// launch-in-progress backstop for both processes.
 
-let serverStderr = '';
+// REL-13: bounded to 1 MiB via serverLog (declared above with the watchdog).
 server.stderr.setEncoding('utf8');
 server.stderr.on('data', (chunk) => {
-  serverStderr += chunk;
+  serverLog.append(chunk);
 });
+const actualBridge = await waitForBridgeEndpoint(server, { timeoutMs: 20000 });
+bridgePort = actualBridge.port;
+bridgeEndpoint = actualBridge.endpoint;
+// Loading the extension happens only now, after its synthetic copy contains
+// the actual simultaneously bound bridge port.
+stageExtensionDirectory({ sourceRoot: root, destinationRoot: resourceRoot, port: bridgePort });
 
-const pending = new Map();
-let nextRequestId = 1;
-let stdoutBuffer = '';
-server.stdout.setEncoding('utf8');
-server.stdout.on('data', (chunk) => {
-  stdoutBuffer += chunk;
-  let newline;
-  while ((newline = stdoutBuffer.indexOf('\n')) >= 0) {
-    const line = stdoutBuffer.slice(0, newline).trim();
-    stdoutBuffer = stdoutBuffer.slice(newline + 1);
-    if (!line) continue;
+const requests = createRequestTracker({
+  label: 'MCP',
+  onCancel: (id) => {
+    if (!server.stdin?.writable) return;
+    // Standard MCP cancellation reaches the server handler's context.signal,
+    // which the cancellation owner forwards to BrowserLauncher.start().
+    const notification = {
+      jsonrpc: '2.0',
+      method: 'notifications/cancelled',
+      params: { requestId: id },
+    };
+    server.stdin.write(`${JSON.stringify(notification)}\n`, () => {});
+  },
+});
+let managedLaunchCleanupRequired = false;
+let managedLaunchController = null;
+runtime.trackCleanup(async () => {
+  // Cancel readiness/launch first only when a start still needs cleanup, then
+  // join an explicit actual-exit-aware stop. The server group remains the outer
+  // backstop if either step fails. A confirmed idle checkpoint is a no-op.
+  const result = await cleanupServerOwnedLaunch({
+    required: managedLaunchCleanupRequired,
+    controller: managedLaunchController,
+    reason: new Error('Live E2E cleanup cancelled browser launch.'),
+    callTool: async (name, args) => {
+      if (!server.stdin?.writable) {
+        throw new Error('Managed browser cleanup could not request launcher.stop().');
+      }
+      // Graceful stop precedes request rejection and process-group escalation.
+      // stopped:false and transport failures remain visible as cleanup errors;
+      // no status or credential material is logged by this path.
+      const response = await request('tools/call', { name, arguments: args }, MANAGED_STOP_TIMEOUT_MS);
+      if (response?.isError) throw new Error('browser_launch stop returned an MCP error.');
+      return parseMcpToolResult(response);
+    },
+  });
+  managedLaunchCleanupRequired = false;
+  return result;
+});
+runtime.trackCleanup(() => requests.rejectAll(new Error('MCP cleanup settled pending requests')));
+// stdoutBuffer is protocol framing, not a diagnostic history. Its bound is
+// byte-based and deliberately above the legitimate 8 MiB bridge frame size;
+// complete lines are consumed before the incomplete suffix is checked.
+const stdoutBuffer = new BoundedLineBuffer({
+  maxBytes: STDOUT_BUFFER_LIMIT_BYTES,
+  onLine: (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
     let message;
     try {
-      message = JSON.parse(line);
+      message = JSON.parse(trimmed);
     } catch {
-      continue;
+      return;
     }
-    if (message.id === undefined || !pending.has(message.id)) continue;
-    const entry = pending.get(message.id);
-    pending.delete(message.id);
-    if (message.error) entry.reject(new Error(`MCP ${message.error.code}: ${message.error.message}`));
-    else entry.resolve(message.result);
-  }
+    if (message.id === undefined) return;
+    if (message.error) requests.reject(message.id, new Error(`MCP ${message.error.code}: ${message.error.message}`));
+    else requests.resolve(message.id, message.result);
+  },
+  onOverflow: (error) => {
+    serverLog.append(`${error.message}\n`);
+    requests.rejectAll(error);
+  },
 });
+server.stdout.on('data', (chunk) => stdoutBuffer.push(chunk));
 
 server.on('exit', (code, signal) => {
-  for (const entry of pending.values()) {
-    entry.reject(new Error(`MCP server exited (${code}/${signal})`));
-  }
-  pending.clear();
+  requests.rejectAll(new Error(`MCP server exited (${code}/${signal})`));
 });
 
-function request(method, params, timeoutMs = 15000) {
-  const id = nextRequestId++;
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      pending.delete(id);
-      reject(new Error(`Timed out waiting for MCP ${method}`));
-    }, timeoutMs);
-    pending.set(id, { resolve, reject });
-    server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
-  });
+function request(method, params = {}, timeoutMs = 15000, signal = null) {
+  const { id, promise } = requests.add(method, timeoutMs, signal);
+  // An already-aborted signal settles locally during add(); never put that
+  // unsent request on the wire or emit a cancellation for an unknown ID.
+  if (!requests.pending.has(id)) return promise;
+  const coverageCall = method === 'tools/call'
+    ? coverageRecorder.start(params?.name, params?.arguments ?? {})
+    : null;
+  const tracked = promise.then(
+    (result) => {
+      if (coverageCall) coverageRecorder.finish(coverageCall, { result });
+      return result;
+    },
+    (error) => {
+      if (coverageCall) coverageRecorder.finish(coverageCall, { error });
+      throw error;
+    },
+  );
+  try {
+    if (!server?.stdin?.writable) throw new Error(`MCP server is not writable for ${method}`);
+    server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`, (error) => {
+      if (error) requests.reject(id, error);
+    });
+  } catch (error) {
+    requests.reject(id, error);
+  }
+  return tracked;
 }
 
-const timeoutRetrySafeTools = new Set([
-  'browser_status',
-  'browser_tabs',
-  'browser_snapshot',
-  'browser_frames',
-  'browser_find',
-  'browser_accessibility_snapshot',
-  'browser_wait',
-  'browser_requests',
-  'browser_network_list',
-  'browser_network_get',
-  'browser_console',
-  'browser_downloads',
-  'browser_downloads_wait',
-  'browser_watch_events',
-  'browser_watch_status',
-  'browser_cookies_list',
-  'browser_windows_list',
-  'browser_bookmarks_list',
-  'browser_history_list',
-  'browser_performance',
-  'browser_accessibility_audit',
-]);
-
-async function callTool(name, args = {}) {
+async function callTool(name, args = {}, { signal = null, timeoutMs = 15000 } = {}) {
+  await assertLiveCallConfirmed(name, args);
+  if (name === 'browser_select_tab' && args.confirm !== true) {
+    throw new Error('browser_select_tab requires confirm: true; refusing an unconfirmed attach.');
+  }
   let result;
   try {
-    result = await request('tools/call', { name, arguments: args });
+    result = await request('tools/call', { name, arguments: args }, timeoutMs, signal);
   } catch (error) {
     if (/Timed out waiting for MCP/.test(String(error?.message))) {
-      if (!timeoutRetrySafeTools.has(name)) {
+      if (!isTimeoutRetrySafeTool(name)) {
         throw new Error(`${error.message} (tool: ${name}; not retried because its outcome may be stateful)`);
       }
       // Follow the skill's recovery ladder: wait, verify the bridge/control plane, retry once.
       await sleep(2000);
-      if (!(await bridgeHealthy())) {
+      if (!(await bridgeHealthy(signal))) {
         throw new Error(`${error.message} (tool: ${name})`);
       }
       await sleep(4000);
-      if (!(await bridgeHealthy())) {
+      if (!(await bridgeHealthy(signal))) {
         await sleep(8000);
-        if (!(await bridgeHealthy())) {
+        if (!(await bridgeHealthy(signal))) {
           throw new Error(`${error.message} (tool: ${name})`);
         }
       }
       try {
-        result = await request('tools/call', { name, arguments: args }, 15000);
+        result = await request('tools/call', { name, arguments: args }, 15000, signal);
       } catch (retryError) {
         if (/Timed out waiting for MCP/.test(String(retryError?.message))) {
           throw new Error(`${retryError.message} (tool: ${name})`);
@@ -578,17 +856,57 @@ async function callTool(name, args = {}) {
   if (result?.isError) {
     throw new Error(String(result.content?.[0]?.text ?? `MCP tool ${name} failed`));
   }
-  return parseMcpToolResult(result);
+  const parsed = parseMcpToolResult(result);
+  if (name === 'browser_select_tab') attachmentTracker.select(args.tab_id, { confirm: args.confirm });
+  if (name === 'browser_tabs_detach' && args.dry_run !== true) attachmentTracker.detach(args.tab_id);
+  return parsed;
 }
 
-async function callToolRaw(name, args = {}) {
-  return request('tools/call', { name, arguments: args });
+async function callToolRaw(name, args = {}, { signal = null, timeoutMs = 15000 } = {}) {
+  await assertLiveCallConfirmed(name, args);
+  return request('tools/call', { name, arguments: args }, timeoutMs, signal);
 }
 
-async function bridgeHealthy() {
+const attachmentTracker = createTabAttachmentTracker();
+async function selectTab(tabId) {
+  return callTool('browser_select_tab', { tab_id: tabId, confirm: true });
+}
+
+// Initialize MCP before the managed launch so browser_launch and its lazy
+// remoteConfig provider belong to this same server process.
+await waitForBridge();
+await request('initialize', {
+  protocolVersion: '2025-03-26',
+  capabilities: {},
+  clientInfo: { name: 'hermes-live-e2e', version: '1.0.0' },
+});
+server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
+managedLaunchCleanupRequired = true;
+managedLaunchController = new AbortController();
+const managedLaunch = await startServerOwnedLaunch({
+  callTool,
+  profileDir,
+  headless,
+  url: `http://127.0.0.1:${sitePort}/live.html`,
+  timeoutMs: 20000,
+  resolveConfig: resolveBrowserRemoteConfig,
+  signal: managedLaunchController.signal,
+});
+remoteConfig = managedLaunch.remoteConfig;
+const sandboxProof = await proveChromeSandboxWithRetry({
+  platform: process.platform,
+  rootPid: managedLaunch.status.pid,
+  timeoutMs: 20000,
+  sandboxPageImpl: () => readLaunchedChromeSandboxPage(remoteConfig, {
+    fetchImpl: fetch,
+    WebSocketImpl: WebSocket,
+  }),
+});
+
+async function bridgeHealthy(signal = null) {
   try {
-    const status = await request('tools/call', { name: 'browser_status', arguments: {} }, 5000);
-    const tabs = await request('tools/call', { name: 'browser_tabs', arguments: {} }, 5000);
+    const status = await request('tools/call', { name: 'browser_status', arguments: {} }, 5000, signal);
+    const tabs = await request('tools/call', { name: 'browser_tabs', arguments: {} }, 5000, signal);
     return bridgeHasControl(status, tabs);
   } catch {
     return false;
@@ -600,7 +918,7 @@ async function waitForBridge() {
   let lastError = 'unknown';
   while (Date.now() < deadline) {
     try {
-      const response = await fetch(`http://127.0.0.1:${bridgePort}/healthz`);
+      const response = await fetch(`${bridgeEndpoint}/healthz`);
       if (response.ok) return;
       lastError = `HTTP ${response.status}`;
     } catch (error) {
@@ -608,46 +926,117 @@ async function waitForBridge() {
     }
     await sleep(250);
   }
-  throw new Error(`Bridge did not become ready (${lastError}).\n${serverStderr.slice(-3000)}`);
+  throw new Error(`Bridge did not become ready (${lastError}).\n${serverLog.tail(3000)}`);
 }
 
-let chromeLog = '';
-const launched = await launchChrome({
-  chromePath,
-  profile: profileDir,
-  extension: tempExtensionDir,
-  debugPort,
-  headless,
-  url: `http://127.0.0.1:${sitePort}/live.html`,
-  onLog: (chunk) => {
-    chromeLog += chunk;
-  },
-});
-const chrome = launched.child;
-await launched.waitForDevTools();
-
-function connectCdp(webSocketUrl) {
+async function connectCdp(webSocketUrl) {
+  if (!remoteConfig) throw new Error('CDP remoteConfig is not ready.');
+  let socketUrl;
+  try {
+    const expected = new URL(remoteConfig.endpoint);
+    const actual = new URL(webSocketUrl);
+    const expectedProtocol = expected.protocol === 'https:' ? 'wss:' : 'ws:';
+    if (actual.protocol !== expectedProtocol || actual.host !== expected.host
+      || actual.username || actual.password || actual.search || actual.hash) {
+      throw new Error('CDP socket must use the same authenticated loopback broker origin');
+    }
+    socketUrl = actual.toString();
+  } catch (error) {
+    throw error;
+  }
+  await assertCdpBrokerProof(remoteConfig.endpoint, { timeoutMs: 5000 });
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(webSocketUrl);
-    const pendingCdp = new Map();
-    let nextCdpId = 0;
+    const socket = new WebSocket(socketUrl, [CDP_BROKER_PROTOCOL], { headers: cdpAuthHeaders(remoteConfig.credential) });
+    const cdpRequests = createRequestTracker({ label: 'CDP', firstId: 1 });
+    const events = new BoundedEvents({
+      limit: CDP_EVENT_LIMIT,
+      byteLimit: CDP_EVENT_BYTE_LIMIT,
+      oversizePolicy: 'drop',
+      serializationPolicy: 'drop',
+    });
+    let opened = false;
+    let closed = false;
+    let settled = false;
+    let untrack = () => {};
+    const rejectConnect = (error) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    };
+    const connectTimer = setTimeout(() => {
+      if (opened || closed) return;
+      closed = true;
+      untrack();
+      try { socket.terminate(); } catch {}
+      rejectConnect(new Error('Timed out connecting to the authenticated CDP broker'));
+    }, 15000);
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      clearTimeout(connectTimer);
+      cdpRequests.rejectAll(new Error('CDP session closed'));
+      untrack();
+      if (!opened) rejectConnect(new Error('CDP session closed before opening'));
+      try { socket.close(); } catch { try { socket.terminate(); } catch {} }
+    };
+    untrack = runtime.trackCleanup(() => {
+      if (!closed) {
+        closed = true;
+        clearTimeout(connectTimer);
+        cdpRequests.rejectAll(new Error('CDP cleanup settled pending requests'));
+        if (!opened) rejectConnect(new Error('CDP cleanup cancelled the connection'));
+      }
+      try { socket.terminate(); } catch {}
+    });
     socket.once('open', () => {
+      if (closed) return;
+      if (socket.protocol !== CDP_BROKER_PROTOCOL) {
+        closed = true;
+        clearTimeout(connectTimer);
+        untrack();
+        rejectConnect(new Error(`CDP broker subprotocol mismatch (expected ${CDP_BROKER_PROTOCOL})`));
+        try { socket.terminate(); } catch {}
+        return;
+      }
+      opened = true;
+      settled = true;
+      clearTimeout(connectTimer);
       resolve({
+        events,
         send(method, params = {}) {
-          const id = nextCdpId++;
-          return new Promise((resolveMessage, rejectMessage) => {
-            const timer = setTimeout(() => {
-              pendingCdp.delete(id);
-              rejectMessage(new Error(`Timed out waiting for CDP ${method}`));
-            }, 15000);
-            pendingCdp.set(id, { resolve: resolveMessage, reject: rejectMessage });
-            socket.send(JSON.stringify({ id, method, params }));
-          });
+          if (closed) return Promise.reject(new Error(`CDP session is closed for ${method}`));
+          const { id, promise } = cdpRequests.add(method, 15000);
+          try {
+            socket.send(JSON.stringify({ id, method, params }), (error) => {
+              if (error) cdpRequests.reject(id, error);
+            });
+          } catch (error) {
+            cdpRequests.reject(id, error);
+          }
+          return promise;
         },
-        close: () => socket.close(),
+        close,
       });
     });
-    socket.once('error', reject);
+    socket.on('error', (error) => {
+      cdpRequests.rejectAll(error);
+      if (!opened && !closed) {
+        closed = true;
+        clearTimeout(connectTimer);
+        untrack();
+        rejectConnect(error);
+        try { socket.terminate(); } catch {}
+      }
+    });
+    socket.once('close', () => {
+      if (!closed) {
+        closed = true;
+        clearTimeout(connectTimer);
+        cdpRequests.rejectAll(new Error('CDP socket closed'));
+        untrack();
+        if (!opened) rejectConnect(new Error('CDP socket closed before opening'));
+      }
+    });
     socket.on('message', (data) => {
       let message;
       try {
@@ -655,23 +1044,86 @@ function connectCdp(webSocketUrl) {
       } catch {
         return;
       }
-      if (message.id === undefined || !pendingCdp.has(message.id)) return;
-      const entry = pendingCdp.get(message.id);
-      pendingCdp.delete(message.id);
-      if (message.error) entry.reject(new Error(`CDP ${message.error.message}`));
-      else entry.resolve(message.result);
+      if (message.method) events.push(message);
+      if (message.id === undefined) return;
+      if (message.error) cdpRequests.reject(message.id, new Error(`CDP ${message.error.message} (code ${message.error.code ?? 'unknown'})`));
+      else cdpRequests.resolve(message.id, message.result);
     });
   });
 }
 
+// --- REL-11 live-proof helpers ---------------------------------------------
+// These drive an INDEPENDENT CDP client against the same synthetic Chrome the
+// extension controls, so the live assertions can cross-check the extension's
+// claims (trusted flags, cdp_request_id values, worker targets) against real
+// browser-generated evidence instead of trusting the extension's say-so.
+
+async function findPageTarget(urlIncludes, timeoutMs = 8000) {
+  const deadline = Date.now() + timeoutMs;
+  let lastList = [];
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetchRemoteCdp('/json/list');
+      if (response.ok) {
+        lastList = await response.json();
+        const match = lastList.find((target) => target.type === 'page' && String(target.url ?? '').includes(urlIncludes) && target.webSocketDebuggerUrl);
+        if (match) return match;
+      }
+    } catch {
+      // DevTools endpoint not ready yet; retry.
+    }
+    await sleep(200);
+  }
+  throw new Error(`No page target matching ${urlIncludes}. Targets: ${JSON.stringify(lastList.map((target) => ({ type: target.type, url: target.url }))).slice(0, 2000)}`);
+}
+
+async function connectBrowserCdp() {
+  const response = await fetchRemoteCdp('/json/version');
+  if (!response.ok) throw new Error(`browser /json/version returned HTTP ${response.status}`);
+  const version = await response.json();
+  if (typeof version.webSocketDebuggerUrl !== 'string') throw new Error('browser /json/version missed webSocketDebuggerUrl');
+  return connectCdp(version.webSocketDebuggerUrl);
+}
+
+// Evaluates in the page target's DEFAULT (main-world) context, unlike
+// browser_evaluate which runs in the extension's isolated world. This is
+// required to observe the page's own window.WebSocket identity, which the
+// interceptor wraps only in the main world.
+async function evaluateDirect(cdpSession, expression) {
+  const response = await cdpSession.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  if (response?.exceptionDetails) {
+    throw new Error(`direct evaluate failed: ${response.exceptionDetails.exception?.description ?? response.exceptionDetails.text ?? 'unknown'}`.slice(0, 600));
+  }
+  return response?.result?.value;
+}
+
+async function waitForTrue(fn, timeoutMs, label, intervalMs = 200) {
+  const deadline = Date.now() + timeoutMs;
+  let lastError = null;
+  while (Date.now() < deadline) {
+    try {
+      const value = await fn();
+      if (value) return value;
+    } catch (error) {
+      lastError = error;
+    }
+    await sleep(intervalMs);
+  }
+  throw new Error(`Timed out waiting for ${label}${lastError ? ` (last error: ${String(lastError.message ?? lastError).slice(0, 300)})` : ''}`);
+}
+
 async function openOptionsPage() {
   const deadline = Date.now() + 20000;
+  const optionsUrl = `chrome-extension://${extensionId}/options.html`;
   let lastError = 'unknown';
   while (Date.now() < deadline) {
     try {
-      const response = await fetch(
-        `http://127.0.0.1:${debugPort}/json/new?chrome-extension://${extensionId}/options.html`,
-        { method: 'PUT' },
+      const response = await fetchRemoteCdp(
+        `/json/new?${encodeURIComponent(optionsUrl)}`,
+        {
+          method: 'PUT',
+          sec13: { tool: 'browser_tabs_open', args: { url: optionsUrl, confirm: true } },
+        },
       );
       if (response.ok) {
         const target = await response.json();
@@ -685,82 +1137,42 @@ async function openOptionsPage() {
     }
     await sleep(250);
   }
-  throw new Error(`Unable to open the extension options page (${lastError}).\n${chromeLog.slice(-4000)}`);
+  throw new Error(`Unable to open the extension options page (${lastError}).\n${chromeLog.tail(4000)}`);
 }
 
-async function evaluateWithRetry(cdp, expression, attempts = 20) {
-  let lastError;
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    try {
-      const result = await cdp.send('Runtime.evaluate', {
-        expression,
-        awaitPromise: true,
-        returnByValue: true,
-      });
-      if (result?.exceptionDetails) {
-        lastError = result.exceptionDetails.text ?? 'CDP evaluation failed';
-        continue;
-      }
-      return result?.result?.value;
-    } catch (error) {
-      lastError = error.message;
-    }
-    await sleep(250);
-  }
-  throw new Error(`Could not evaluate in the options page: ${lastError}`);
+async function evaluateWithRetry(cdp, expression, attempts = 20, predicate = () => true) {
+  return evaluateCdpWithRetry(cdp, expression, {
+    attempts,
+    predicate,
+    redact: redactLiveOutput,
+  });
+}
+
+function pairingController(cdp, pairingToken = token) {
+  return createLivePairingDomController({
+    cdp,
+    token: pairingToken,
+    bridgePort,
+    extensionId,
+    credential: remoteConfig?.credential ?? null,
+    evaluate: (expression, attempts = 20) => evaluateWithRetry(cdp, expression, attempts),
+    send: (method, params) => cdp.send(method, params),
+  });
 }
 
 async function readOptionsState(cdp) {
-  return evaluateWithRetry(
-    cdp,
-    `(() => ({
-      status: document.getElementById('status')?.textContent ?? '',
-      bridge: document.getElementById('bridge-status')?.textContent ?? '',
-      reconnectDisabled: document.getElementById('reconnect')?.disabled ?? null,
-    }))()`,
-  );
+  return pairingController(cdp).readOptionsState();
 }
 
-async function clickReconnect(cdp, timeoutMs = 10000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const state = await readOptionsState(cdp);
-    if (state.reconnectDisabled === false) {
-      await evaluateWithRetry(cdp, "document.getElementById('reconnect').click()", 5);
-      return true;
-    }
-    await sleep(500);
-  }
-  return false;
-}
-
-async function submitPairing(cdp, token) {
-  const deadline = Date.now() + 30000;
-  while (Date.now() < deadline) {
-    await evaluateWithRetry(
-      cdp,
-      `(() => {
-        const input = document.getElementById('token');
-        const port = document.getElementById('bridge-port');
-        const form = document.getElementById('pairing-form');
-        if (!input || !form) return 'not-ready';
-        if (port) port.value = ${JSON.stringify(String(bridgePort))};
-        input.value = ${JSON.stringify(token)};
-        form.requestSubmit();
-        return true;
-      })()`,
-      5,
-    );
-    await sleep(500);
-    const state = await readOptionsState(cdp);
-    if (/connected/i.test(state.bridge)) return true;
-    if (state.reconnectDisabled === false) {
-      await clickReconnect(cdp, 5000);
-      await sleep(500);
-      if (/connected/i.test((await readOptionsState(cdp)).bridge)) return true;
-    }
-  }
-  return false;
+async function submitPairing(cdp, pairingToken) {
+  const state = await runLivePairing({
+    controller: pairingController(cdp, pairingToken),
+    timeoutMs: 30000,
+    retryDelayMs: 500,
+    now: Date.now,
+    sleep,
+  });
+  return state !== null;
 }
 
 async function waitForConnected(cdp) {
@@ -772,11 +1184,11 @@ async function waitForConnected(cdp) {
     await sleep(500);
   }
   const optionsState = await readOptionsState(cdp).catch(() => null);
-  throw new Error(
+  throw new Error(redactLiveOutput(
     `The extension did not connect or was not detected.\nLast setup: ${JSON.stringify(lastSetup)}\n` +
       `Options page: ${JSON.stringify(optionsState)}\n` +
-      `Server log:\n${serverStderr.slice(-4000)}\nChrome log:\n${chromeLog.slice(-4000)}`,
-  );
+      `Server log:\n${serverLog.tail(4000)}\nChrome log:\n${chromeLog.tail(4000)}`,
+  ));
 }
 
 function tabList(result) {
@@ -794,15 +1206,6 @@ function findTab(result, predicate) {
 }
 
 async function main() {
-  await waitForBridge();
-  await request('initialize', {
-    protocolVersion: '2025-03-26',
-    capabilities: {},
-    clientInfo: { name: 'hermes-live-e2e', version: '1.0.0' },
-  });
-  server.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
-
-  await launched.waitForDevTools();
   const optionsTarget = await openOptionsPage();
   const cdp = await connectCdp(optionsTarget.webSocketDebuggerUrl);
   await cdp.send('Runtime.enable');
@@ -811,6 +1214,8 @@ async function main() {
   const ready = await evaluateWithRetry(
     cdp,
     "!!document.getElementById('token') && !!document.getElementById('pairing-form') ? 'ready' : 'not-ready'",
+    20,
+    (value) => value === 'ready',
   );
   assert.equal(ready, 'ready', 'The extension options page did not expose the pairing form.');
 
@@ -828,22 +1233,37 @@ async function main() {
     initialTabs,
     (tab) => typeof tab.url === 'string' && tab.url.includes(`${sitePort}/live.html`),
   );
-  await callTool('browser_select_tab', { tab_id: liveTab.id });
+  await callTool('browser_select_tab', { confirm: true, tab_id: liveTab.id });
   const selectedStatus = await callTool('browser_status', {});
   const liveAttachment = selectedStatus.attachedTabs?.find((tab) => tab.id === liveTab.id);
   assert.ok(liveAttachment, `The live tab is not attached after selection: ${JSON.stringify(selectedStatus)}`);
   assert.equal(liveAttachment.selected, true, 'The live tab is not the selected tab after selection.');
 
   const auditSecret = 'audit-live-secret-9f3c';
+  const auditBeforeDry = await callTool('browser_audit_log', { action: 'status' });
   await callTool('browser_workflow', {
     tab_id: liveTab.id,
     dry_run: true,
     steps: [{ action: 'browser_press', params: { key: 'Enter', password: auditSecret } }],
   });
+  const auditAfterDry = await callTool('browser_audit_log', { action: 'status' });
+  assert.equal(auditAfterDry.records, auditBeforeDry.records, 'dry-run must not append an audit event.');
+  const dryAuditList = await callTool('browser_audit_log', { action: 'list', limit: 100 });
+  assert.equal((dryAuditList.entries ?? []).some((entry) => entry.tool === 'browser_workflow'), false, 'dry-run is not an operational audit event.');
+  assert.ok(!JSON.stringify(dryAuditList.entries ?? []).includes(auditSecret), 'dry-run must not leak secrets into the audit log.');
+
+  // This is a real workflow execution on the synthetic page. That page has no
+  // form and its button is type=button, so Enter has no submission side effect.
+  // Workflow and press remain their ratified automation/transient exceptions.
+  const realAuditWorkflow = await callTool('browser_workflow', {
+    tab_id: liveTab.id,
+    steps: [{ action: 'browser_press', params: { key: 'Enter', password: auditSecret } }],
+  });
+  assert.equal(realAuditWorkflow.ok, true, `real audit workflow failed: ${JSON.stringify(realAuditWorkflow)}`);
   const auditList = await callTool('browser_audit_log', { action: 'list', limit: 100 });
   const auditEntries = auditList.entries ?? [];
   const auditEntry = auditEntries.find((entry) => entry.tool === 'browser_workflow');
-  assert.ok(auditEntry, 'Audit log should record the dry-run workflow.');
+  assert.ok(auditEntry, `Audit log should record the real workflow: ${JSON.stringify(auditList)}`);
   assert.equal(auditEntry.params.steps[0].params.password, '[REDACTED]');
   assert.ok(!JSON.stringify(auditEntries).includes(auditSecret), 'Audit log must redact live params.');
   const auditVerify = await callTool('browser_audit_log', { action: 'verify' });
@@ -851,7 +1271,7 @@ async function main() {
   const auditStatus = await callTool('browser_audit_log', { action: 'status' });
   assert.equal(auditStatus.enabled, true, 'Audit log should be enabled.');
   assert.ok(auditStatus.records >= 1, 'Audit log should have records.');
-  console.log('PASS browser_audit_log records redacted workflow params and verifies the hash chain');
+  console.log('PASS browser_audit_log skips dry-run and records redacted real workflow params with a valid hash chain');
 
   const batchDry = await callTool('browser_batch', {
     tab_id: liveTab.id,
@@ -872,13 +1292,14 @@ async function main() {
   console.log('PASS browser_batch/browser_tabs_close dry-run plans without executing');
 
   const freshLive = await callTool('browser_tabs_open', {
+    confirm: true,
     url: `http://127.0.0.1:${sitePort}/live.html`,
     focus: true,
   });
   const freshTabId = freshLive.id ?? freshLive.tab_id;
   assert.ok(freshTabId, 'browser_tabs_open did not return a fresh live tab id.');
   liveTab = { ...freshLive, id: freshTabId };
-  await callTool('browser_select_tab', { tab_id: liveTab.id });
+  await callTool('browser_select_tab', { confirm: true, tab_id: liveTab.id });
   const freshStatus = await callTool('browser_status', {});
   const freshAttachment = freshStatus.attachedTabs?.find((tab) => tab.id === liveTab.id);
   assert.ok(freshAttachment, `The fresh live tab is not attached: ${JSON.stringify(freshStatus)}`);
@@ -929,21 +1350,24 @@ async function main() {
     `The page did not report the expected submission: ${resultText}`,
   );
 
-  await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/second.html` });
+  const secondPage = await callTool('browser_tabs_open', { confirm: true, url: `http://127.0.0.1:${sitePort}/second.html` });
+  const secondPageId = secondPage.id ?? secondPage.tab_id;
+  assert.ok(secondPageId, 'browser_tabs_open did not return the second page id.');
+  await selectTab(secondPageId);
   const tabsAfter = await callTool('browser_tabs', {});
   findTab(tabsAfter, (tab) => typeof tab.url === 'string' && tab.url.includes(`${sitePort}/second.html`));
 
-  const optionsStatus = await evaluateWithRetry(
+  const optionsStatus = redactLiveOutput(await evaluateWithRetry(
     cdp,
     "document.getElementById('bridge-status')?.textContent ?? ''",
-  );
+  ));
   assert.match(
     String(optionsStatus),
     /connected/i,
     `The extension options page did not show a connected bridge: ${optionsStatus}`,
   );
 
-  console.log('PASS Chromium loaded the extension without --no-sandbox');
+  console.log(`PASS Chromium active sandbox proof=${sandboxProof.method}`);
   console.log(`PASS browser_setup detected the profile and connected (${selectedStatus.attachedTabs?.length ?? 0} attached tab(s))`);
   console.log('PASS browser_fill persisted both values in the DOM');
   console.log('PASS browser_click produced the expected page result');
@@ -957,7 +1381,7 @@ async function main() {
       (candidate) => candidate.label === 'Upload' || candidate.attributes?.id === 'upload' || candidate.id === 'upload',
     )?.ref;
     assert.ok(uploadRef, 'No file input ref found on the upload page.');
-    const uploadResult = await callTool('browser_upload', { ref: uploadRef, files: [uploadFile, uploadFile2] });
+    const uploadResult = await callTool('browser_upload', { ref: uploadRef, files: [uploadFile, uploadFile2], confirm: true });
       assert.equal(uploadResult.uploaded, 2, 'The upload tool did not report two uploaded files.');
       assert.deepEqual(
         uploadResult.files?.map((file) => ({ name: file.name, size: file.size })),
@@ -988,7 +1412,7 @@ async function main() {
     await sleep(500);
     comprehensiveTab = findTab(await callTool('browser_tabs', {}), (tab) => String(tab.url ?? '').includes('/comprehensive.html'));
   }
-  await callTool('browser_select_tab', { tab_id: comprehensiveTab.id });
+  await callTool('browser_select_tab', { confirm: true, tab_id: comprehensiveTab.id });
   const comprehensiveSnapshot = await callTool('browser_snapshot', {});
   let comprehensiveElements = comprehensiveSnapshot.elements ?? [];
   const comprehensiveLabels = {
@@ -1043,6 +1467,7 @@ async function main() {
     let tab = tabs.find((entry) => entry.id === comprehensiveTab.id && String(entry.url ?? '').includes('/comprehensive.html'));
     if (!tab) {
       const opened = await callTool('browser_tabs_open', {
+        confirm: true,
         url: `http://127.0.0.1:${sitePort}/comprehensive.html`,
         focus: true,
       });
@@ -1051,7 +1476,7 @@ async function main() {
     }
     comprehensiveTab = tab;
     comprehensiveTabId = comprehensiveTab.id;
-    await callTool('browser_select_tab', { tab_id: comprehensiveTab.id });
+    await callTool('browser_select_tab', { confirm: true, tab_id: comprehensiveTab.id });
     const snapshot = await callTool('browser_snapshot', { tab_id: comprehensiveTab.id });
     comprehensiveElements = snapshot.elements ?? [];
     return { snapshot, elements: comprehensiveElements, ref: (id) => refForIn(comprehensiveElements, id) };
@@ -1059,6 +1484,8 @@ async function main() {
   let comprehensiveTabId = comprehensiveTab.id;
   const watcherDir = path.join(temp, 'watcher');
   const watcher = await callTool('browser_watch_start', {
+    confirm: true,
+    persist: true,
     tab_id: comprehensiveTabId,
     interval_ms: 250,
     duration_ms: 15000,
@@ -1085,7 +1512,7 @@ async function main() {
   assert.ok(watcherEvents.events.some((event) => event.kind === 'dom'), 'Watcher did not observe a DOM change.');
   assert.ok(watcherEvents.events.some((event) => event.kind === 'network'), 'Watcher did not observe network metadata.');
   assert.ok(watcherEvents.events.some((event) => event.kind === 'console'), 'Watcher did not observe a console entry.');
-  const watcherStopped = await callTool('browser_watch_stop', { watcher_id: watcher.watcher_id });
+  const watcherStopped = await callTool('browser_watch_stop', { confirm: true, watcher_id: watcher.watcher_id });
   assert.equal(watcherStopped.status, 'stopped');
   const watcherStatusAfterStop = await callTool('browser_watch_status', { watcher_id: watcher.watcher_id });
   assert.equal(watcherStatusAfterStop.status, 'stopped');
@@ -1099,6 +1526,8 @@ async function main() {
 
   const eventDir = path.join(temp, 'event-watcher');
   const eventWatcher = await callTool('browser_watch_start', {
+    confirm: true,
+    persist: true,
     tab_id: comprehensiveTabId,
     mode: 'events',
     duration_ms: 15000,
@@ -1123,7 +1552,7 @@ async function main() {
   }
   assert.ok(eventRows.events.some((event) => event.method === 'Runtime.consoleAPICalled'), 'CDP event stream missed console events.');
   assert.ok(eventRows.events.some((event) => event.method === 'Network.requestWillBeSent'), 'CDP event stream missed network events.');
-  const eventStopped = await callTool('browser_watch_stop', { watcher_id: eventWatcher.watcher_id });
+  const eventStopped = await callTool('browser_watch_stop', { confirm: true, watcher_id: eventWatcher.watcher_id });
   assert.equal(eventStopped.status, 'stopped');
   const eventLog = await readFile(path.join(eventDir, 'watch.jsonl'), 'utf8');
   assert.match(eventLog, /"source":"cdp"/);
@@ -1180,10 +1609,10 @@ async function main() {
   );
   console.log('PASS browser_fill_form filled text/select/check and submit persisted');
 
-  const formCoverageTab = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/comprehensive.html`, focus: false });
+  const formCoverageTab = await callTool('browser_tabs_open', { confirm: true, url: `http://127.0.0.1:${sitePort}/comprehensive.html`, focus: false });
   const formCoverageTabId = formCoverageTab.id ?? formCoverageTab.tab_id;
   assert.ok(formCoverageTabId, 'browser_tabs_open did not return a form coverage tab id.');
-  await callTool('browser_select_tab', { tab_id: formCoverageTabId });
+  await callTool('browser_select_tab', { confirm: true, tab_id: formCoverageTabId });
   const findResult = await callTool('browser_find', { query: 'Comprehensive', limit: 10 });
   assert.ok((findResult?.matches?.length ?? 0) > 0, 'browser_find did not expose a match.');
   const accessibility = await callTool('browser_accessibility_snapshot', { max_nodes: 200 });
@@ -1212,8 +1641,8 @@ async function main() {
   await callTool('browser_type', { ref: formRefs.ref('form-name'), text: 'typed' });
   assert.equal(await evalValue("document.getElementById('form-name').value"), 'typed', 'browser_type did not retain the typed text.');
   console.log('PASS browser_find/accessibility_snapshot/select/check/type work live');
-  await callTool('browser_tabs_close', { tab_id: formCoverageTabId });
-  await callTool('browser_select_tab', { tab_id: comprehensiveTab.id });
+  await callTool('browser_tabs_close', { confirm: true, tab_id: formCoverageTabId });
+  await callTool('browser_select_tab', { confirm: true, tab_id: comprehensiveTab.id });
   const scrollTabState = await callTool('browser_scroll_to', {
     tab_id: comprehensiveTab.id,
     ref: refForComprehensive('click-btn'),
@@ -1367,9 +1796,9 @@ async function main() {
   assert.equal(hashedDownload.verified, true);
   console.log('PASS browser_downloads_wait verified completion and SHA-256 metadata');
 
-  const cancelled = await callTool('browser_downloads_cancel', { download_id: String(downloadEntry.id) });
+  const cancelled = await callTool('browser_downloads_cancel', { confirm: true, download_id: String(downloadEntry.id) });
   assert.equal(cancelled.download_id, String(downloadEntry.id), 'browser_downloads_cancel did not echo the download id.');
-  const cleared = await callTool('browser_downloads_clear', { all: true });
+  const cleared = await callTool('browser_downloads_clear', { confirm: true, all: true });
   assert.ok(cleared.removed >= 1, 'browser_downloads_clear did not remove the test download.');
   const downloadsAfter = await callTool('browser_downloads', { limit: 20 });
   assert.equal(downloadsAfter.length, 0, 'browser_downloads_clear left download history.');
@@ -1386,12 +1815,12 @@ async function main() {
     await sleep(100);
   }
   assert.ok(slowEntry && slowEntry.state === 'in_progress', `The slow download did not start in progress: ${JSON.stringify(slowEntry)}`);
-  const pausedDownload = await callTool('browser_downloads_pause', { download_id: String(slowEntry.id) });
+  const pausedDownload = await callTool('browser_downloads_pause', { confirm: true, download_id: String(slowEntry.id) });
   assert.equal(pausedDownload.paused, true, `browser_downloads_pause did not pause the download: ${JSON.stringify(pausedDownload)}`);
-  const resumedDownload = await callTool('browser_downloads_resume', { download_id: String(slowEntry.id) });
+  const resumedDownload = await callTool('browser_downloads_resume', { confirm: true, download_id: String(slowEntry.id) });
   assert.equal(resumedDownload.paused, false, `browser_downloads_resume did not resume the download: ${JSON.stringify(resumedDownload)}`);
-  await callTool('browser_downloads_cancel', { download_id: String(slowEntry.id) });
-  await callTool('browser_downloads_clear', { all: true });
+  await callTool('browser_downloads_cancel', { confirm: true, download_id: String(slowEntry.id) });
+  await callTool('browser_downloads_clear', { confirm: true, all: true });
   console.log('PASS browser_downloads_pause/resume control an in-progress download');
 
   await callTool('browser_scroll_to', { ref: runtimeRefs.ref('post-btn') });
@@ -1412,22 +1841,26 @@ async function main() {
   assert.ok(logLine, `browser_console did not expose the console log: ${JSON.stringify(consoleMessages).slice(0, 2000)}`);
   console.log('PASS browser_network_list/browser_network_get and browser_console read live request and console data');
 
-  const coverageTab = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/second.html`, focus: false });
+  const coverageTab = await callTool('browser_tabs_open', { confirm: true, url: `http://127.0.0.1:${sitePort}/second.html`, focus: false });
   const coverageTabId = coverageTab.id ?? coverageTab.tab_id;
   assert.ok(coverageTabId, 'browser_tabs_open did not return a coverage tab id.');
+  await selectTab(coverageTabId);
   await callTool('browser_activate_tab', { tab_id: coverageTabId });
   await callTool('browser_tabs_focus', { tab_id: coverageTabId });
-  const detached = await callTool('browser_tabs_detach', { tab_id: coverageTabId });
+  const detached = await callTool('browser_tabs_detach', { confirm: true, tab_id: coverageTabId });
   assert.equal(detached.attached, false, 'browser_tabs_detach did not detach the coverage tab.');
-  await callTool('browser_tabs_close', { tab_id: coverageTabId });
+  // Detach is intentional coverage; close still requires a fresh confirmed
+  // attach under the explicit-attach policy.
+  await selectTab(coverageTabId);
+  await callTool('browser_tabs_close', { confirm: true, tab_id: coverageTabId });
   const tabsAfterCoverage = await callTool('browser_tabs', {});
   assert.ok(!tabsAfterCoverage.some((tab) => tab.id === coverageTabId), 'browser_tabs_close left the coverage tab open.');
-  await callTool('browser_select_tab', { tab_id: comprehensiveTab.id });
+  await callTool('browser_select_tab', { confirm: true, tab_id: comprehensiveTab.id });
 
-  const historyTab = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/comprehensive.html`, focus: false });
+  const historyTab = await callTool('browser_tabs_open', { confirm: true, url: `http://127.0.0.1:${sitePort}/comprehensive.html`, focus: false });
   const historyTabId = historyTab.id ?? historyTab.tab_id;
   assert.ok(historyTabId, 'browser_tabs_open did not return a history tab id.');
-  await callTool('browser_select_tab', { tab_id: historyTabId });
+  await callTool('browser_select_tab', { confirm: true, tab_id: historyTabId });
   await callTool('browser_navigate', { tab_id: historyTabId, url: `http://127.0.0.1:${sitePort}/second.html` });
   const back = await callTool('browser_back', { tab_id: historyTabId });
   assert.equal(back.navigated, true, 'browser_back did not navigate.');
@@ -1440,8 +1873,8 @@ async function main() {
   const stop = await callTool('browser_stop', { tab_id: historyTabId });
   assert.equal(stop.stopped, true, 'browser_stop did not stop the page.');
   await callTool('browser_navigate', { tab_id: historyTabId, url: `http://127.0.0.1:${sitePort}/comprehensive.html` });
-  await callTool('browser_tabs_close', { tab_id: historyTabId });
-  await callTool('browser_select_tab', { tab_id: comprehensiveTab.id });
+  await callTool('browser_tabs_close', { confirm: true, tab_id: historyTabId });
+  await callTool('browser_select_tab', { confirm: true, tab_id: comprehensiveTab.id });
   console.log('PASS browser_activate_tab/browser_tabs_focus/browser_tabs_close/browser_back/forward/reload/stop work live');
 
   const workflowStatus = await callTool('browser_status', {});
@@ -1460,9 +1893,10 @@ async function main() {
   assert.equal(workflow.results.length, 3);
   assert.ok(workflow.results[2].result, 'browser_workflow screenshot step returned no result.');
   console.log('PASS browser_workflow executed click/wait/screenshot');
-  const multiTab = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/second.html`, focus: false });
+  const multiTab = await callTool('browser_tabs_open', { confirm: true, url: `http://127.0.0.1:${sitePort}/second.html`, focus: false });
   const multiTabId = multiTab.id ?? multiTab.tab_id;
   assert.ok(multiTabId, 'browser_tabs_open did not return a second tab for the multi-tab workflow.');
+  await selectTab(multiTabId);
   const multiTabWorkflow = await callTool('browser_workflow', {
     tab_id: workflowTabId,
     steps: [
@@ -1472,7 +1906,7 @@ async function main() {
   });
   assert.equal(multiTabWorkflow.ok, true, `multi-tab workflow failed: ${JSON.stringify(multiTabWorkflow)}`);
   assert.equal(multiTabWorkflow.completed, 2);
-  await callTool('browser_tabs_close', { tab_id: multiTabId });
+  await callTool('browser_tabs_close', { confirm: true, tab_id: multiTabId });
   console.log('PASS browser_workflow executed steps across multiple tabs');
 
   const item16Window = (await callTool('browser_windows_list')).windows[0];
@@ -1486,50 +1920,60 @@ async function main() {
   assert.equal(item16WindowAfter.width, 1000, 'browser_windows_set_bounds did not apply width.');
   assert.equal(item16WindowAfter.height, 800, 'browser_windows_set_bounds did not apply height.');
 
-  const item16TabA = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/second.html?item16=a`, focus: false });
-  const item16TabB = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/second.html?item16=b`, focus: false });
+  const item16TabA = await callTool('browser_tabs_open', { confirm: true, url: `http://127.0.0.1:${sitePort}/second.html?item16=a`, focus: false });
+  const item16TabB = await callTool('browser_tabs_open', { confirm: true, url: `http://127.0.0.1:${sitePort}/second.html?item16=b`, focus: false });
   const item16TabAId = item16TabA.id ?? item16TabA.tab_id;
   const item16TabBId = item16TabB.id ?? item16TabB.tab_id;
   assert.ok(item16TabAId && item16TabBId, 'browser_tabs_open did not return item 16 tabs.');
-  const discarded = await callTool('browser_tabs_discard', { tab_ids: [item16TabAId, item16TabBId] });
+  await selectTab(item16TabAId);
+  await selectTab(item16TabBId);
+  const discarded = await callTool('browser_tabs_discard', { confirm: true, tab_ids: [item16TabAId, item16TabBId] });
   assert.equal(discarded.discarded, 2, 'browser_tabs_discard did not discard both tabs.');
   assert.equal(discarded.tab_ids.length, 2, 'browser_tabs_discard did not return surviving tab ids.');
   const discardedIds = discarded.tab_ids;
   const searched = await callTool('browser_tabs_search', { query: 'item16', limit: 20 });
   assert.ok(searched.tabs.length >= 2, 'browser_tabs_search did not find the discarded tabs.');
-  const restored = await callTool('browser_tabs_restore', { tab_ids: discardedIds });
+  const restored = await callTool('browser_tabs_restore', { confirm: true, tab_ids: discardedIds });
   assert.equal(restored.restored, 2, 'browser_tabs_restore did not restore both tabs.');
+  const restoredIds = restored.tab_ids ?? discardedIds;
+  // Restore deliberately leaves tabs unattached. Confirm each restored tab
+  // before grouping or performing any other tab-scoped operation.
+  for (const tabId of restoredIds) await selectTab(tabId);
 
-  const item16LiveGroup = await callTool('browser_tabs_group', { tab_ids: discardedIds, title: 'Item16 live', color: 'blue' });
+  const item16LiveGroup = await callTool('browser_tabs_group', { confirm: true, tab_ids: restoredIds, title: 'Item16 live', color: 'blue' });
   assert.ok(item16LiveGroup.group_id, 'browser_tabs_group did not create a group for the item 16 tabs.');
-  const item16SavedGroup = await callTool('browser_tab_groups', { action: 'save', group_id: item16LiveGroup.group_id });
+  const item16SavedGroup = await callTool('browser_tab_groups', { action: 'save', confirm: true, group_id: item16LiveGroup.group_id });
   assert.ok(item16SavedGroup.saved_id, 'browser_tab_groups save did not return a saved_id.');
-  const item16UpdatedGroup = await callTool('browser_tab_groups', { action: 'update', saved_id: item16SavedGroup.saved_id, name: 'Item16 group', color: 'green' });
+  const item16UpdatedGroup = await callTool('browser_tab_groups', { confirm: true, action: 'update', saved_id: item16SavedGroup.saved_id, name: 'Item16 group', color: 'green' });
   assert.equal(item16UpdatedGroup.name, 'Item16 group', 'browser_tab_groups update did not rename the saved group.');
   const item16ReorderedGroup = await callTool('browser_tab_groups', {
+    confirm: true,
     action: 'reorder', saved_id: item16SavedGroup.saved_id,
     tab_order: [new URL(item16TabB.url).href, new URL(item16TabA.url).href],
   });
   assert.equal(item16ReorderedGroup.tab_urls[0], new URL(item16TabB.url).href, 'browser_tab_groups reorder did not apply the new order.');
-  const item16RestoredGroup = await callTool('browser_tab_groups', { action: 'restore', saved_id: item16SavedGroup.saved_id });
+  const item16RestoredGroup = await callTool('browser_tab_groups', { confirm: true, action: 'restore', saved_id: item16SavedGroup.saved_id });
   assert.ok(item16RestoredGroup.opened >= 1, 'browser_tab_groups restore did not open the saved tabs.');
   console.log('PASS browser_windows_set_bounds/browser_tabs_discard/restore/search and browser_tab_groups update/reorder/restore work live');
 
   const sessionStamp = Date.now();
-  const sessionTab = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/second.html?restore=${sessionStamp}`, focus: false });
+  const sessionTab = await callTool('browser_tabs_open', { confirm: true, url: `http://127.0.0.1:${sitePort}/second.html?restore=${sessionStamp}`, focus: false });
   const sessionTabId = sessionTab.id ?? sessionTab.tab_id;
   assert.ok(sessionTabId, 'browser_tabs_open did not return a tab id for the session restore test.');
-  await callTool('browser_tabs_close', { tab_id: sessionTabId });
+  await selectTab(sessionTabId);
+  await callTool('browser_tabs_close', { confirm: true, tab_id: sessionTabId });
   const sessionsList = await callTool('browser_sessions', { action: 'list', max_results: 10 });
   const sessionEntry = sessionsList.sessions.find((entry) => entry.kind === 'tab' && String(entry.url ?? '').includes(`restore=${sessionStamp}`));
   assert.ok(sessionEntry, `browser_sessions did not list the closed tab: ${JSON.stringify(sessionsList).slice(0, 1000)}`);
-  const sessionRestored = await callTool('browser_sessions', { action: 'restore', session_id: sessionEntry.session_id });
+  const sessionRestored = await callTool('browser_sessions', { confirm: true, action: 'restore', session_id: sessionEntry.session_id });
   assert.equal(sessionRestored.restored, true);
   assert.ok(sessionRestored.tab_id, 'browser_sessions restore did not return a tab_id.');
   const tabsAfterSessionRestore = await callTool('browser_tabs', {});
   const restoredSessionTab = tabsAfterSessionRestore.find((tab) => String(tab.url ?? '').includes(`restore=${sessionStamp}`));
   assert.ok(restoredSessionTab, 'browser_sessions restore did not reopen the tab.');
-  await callTool('browser_tabs_close', { tab_id: restoredSessionTab.id });
+  await selectTab(restoredSessionTab.id);
+  await callTool('browser_tabs_close', { confirm: true, tab_id: restoredSessionTab.id });
+  await selectTab(workflowTabId);
   console.log('PASS browser_sessions lists and restores a recently closed tab');
 
   async function waitForCounter(tabId, expected, timeoutMs = 3000) {
@@ -1545,12 +1989,12 @@ async function main() {
 
   const siteOrigin = `http://127.0.0.1:${sitePort}`;
   writeFileSync(path.join(siteDir, 'emulation.html'), `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Emulation</title><div id="counter">0</div><script>window.addEventListener('load', () => { window.__hermesCounter = 1; document.getElementById('counter').textContent = '1'; });</script>`);
-  const geolocationPermission = await grantPermission(siteOrigin, 'geolocation');
+  const geolocationPermission = await grantPermission(siteOrigin, 'geolocation', { confirm: true });
   assert.equal(geolocationPermission.setting, 'grant');
-  const wakeLockPermission = await grantPermission(siteOrigin, 'screen-wake-lock');
+  const wakeLockPermission = await grantPermission(siteOrigin, 'screen-wake-lock', { confirm: true });
   assert.equal(wakeLockPermission.setting, 'grant');
   await sleep(300);
-  await callTool('browser_select_tab', { tab_id: workflowTabId });
+  await callTool('browser_select_tab', { confirm: true, tab_id: workflowTabId });
   await callTool('browser_emulate', { tab_id: workflowTabId, script_execution: true });
   await callTool('browser_navigate', { tab_id: workflowTabId, url: `http://127.0.0.1:${sitePort}/emulation.html` });
   const initialCounter = await waitForCounter(workflowTabId, 1, 3000);
@@ -1614,9 +2058,10 @@ async function main() {
   const resetScript = `(async () => {
     return { width: innerWidth, height: innerHeight, ua: navigator.userAgent, language: navigator.language, platform: navigator.platform, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone };
   })()`;
-  const restoreTab = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/emulation.html?restore-start=${Date.now()}`, focus: false });
+  const restoreTab = await callTool('browser_tabs_open', { confirm: true, url: `http://127.0.0.1:${sitePort}/emulation.html?restore-start=${Date.now()}`, focus: false });
   const restoreTabId = restoreTab.id ?? restoreTab.tab_id;
   assert.ok(restoreTabId, 'browser_tabs_open did not return a restore tab id.');
+  await selectTab(restoreTabId);
   const restoreOriginal = (await callTool('browser_evaluate', { tab_id: restoreTabId, script: resetScript })).result;
   await callTool('browser_emulate', { tab_id: restoreTabId, script_execution: false });
   await callTool('browser_navigate', { tab_id: restoreTabId, url: `http://127.0.0.1:${sitePort}/emulation.html?disabled-restore=${Date.now()}` });
@@ -1626,12 +2071,12 @@ async function main() {
   const restoreClear = await callTool('browser_clear_emulation', { tab_id: restoreTabId });
   assert.equal(restoreClear.cleared, true);
   assert.ok(restoreClear.cleared_items.includes('script_execution'), 'restore tab clear did not clear script execution');
-  await callTool('browser_tabs_close', { tab_id: restoreTabId });
-  const enabledTab = await callTool('browser_tabs_open', { url: 'about:blank', focus: false });
+  await callTool('browser_tabs_close', { confirm: true, tab_id: restoreTabId });
+  const enabledTab = await callTool('browser_tabs_open', { confirm: true, url: 'about:blank', focus: false });
   const enabledTabId = enabledTab.id ?? enabledTab.tab_id;
   assert.ok(enabledTabId, 'browser_tabs_open did not return an enabled tab id.');
+  await selectTab(enabledTabId);
   const enabledOriginal = (await callTool('browser_evaluate', { tab_id: enabledTabId, script: resetScript })).result;
-  await callTool('browser_select_tab', { tab_id: enabledTabId });
   const enabledEnable = await callTool('browser_emulate', { tab_id: enabledTabId, script_execution: true });
   assert.equal(enabledEnable.emulated.script_execution, true);
   await callTool('browser_navigate', { tab_id: enabledTabId, url: `http://127.0.0.1:${sitePort}/emulation.html?restored-fresh=${Date.now()}` });
@@ -1644,10 +2089,11 @@ async function main() {
   assert.equal(resetView.language, enabledOriginal.language);
   assert.equal(resetView.platform, enabledOriginal.platform);
   assert.equal(resetView.timezone, enabledOriginal.timezone);
-  await callTool('browser_tabs_close', { tab_id: enabledTabId });
+  await callTool('browser_tabs_close', { confirm: true, tab_id: enabledTabId });
+  await selectTab(workflowTabId);
   if (!geolocationRestricted) assert.ok(clearEmulation.cleared_items.includes('geolocation'), 'geolocation override was not cleared');
-  await clearPermission(siteOrigin, 'geolocation');
-  await clearPermission(siteOrigin, 'screen-wake-lock');
+  await clearPermission(siteOrigin, 'geolocation', { confirm: true });
+  await clearPermission(siteOrigin, 'screen-wake-lock', { confirm: true });
   console.log('PASS extended emulation (viewport, UA/locale/timezone/geolocation, script execution, idle, wake lock, features/reset) works live');
 
   const conditions = await callTool('browser_network_conditions', { tab_id: workflowTabId, offline: true, latency_ms: 100, download_throughput_bps: 100000, upload_throughput_bps: 100000 });
@@ -1655,18 +2101,143 @@ async function main() {
   const clearConditions = await callTool('browser_clear_network_conditions', { tab_id: workflowTabId });
   assert.equal(clearConditions.cleared, true);
 
-  await callTool('browser_set_permission', { origin: siteOrigin, permission: 'geolocation', setting: 'grant' });
-  await callTool('browser_set_permission', { origin: siteOrigin, permission: 'screen-wake-lock', setting: 'grant' });
+  await callTool('browser_set_permission', { confirm: true, origin: siteOrigin, permission: 'geolocation', setting: 'grant' });
+  await callTool('browser_set_permission', { confirm: true, origin: siteOrigin, permission: 'screen-wake-lock', setting: 'grant' });
 
   const performance = await callTool('browser_performance', { tab_id: workflowTabId, action: 'metrics', duration_ms: 200, include: ['resources', 'vitals'], format: 'summary' });
   assert.equal(performance.action, 'metrics');
   assert.equal(performance.duration_ms, 200);
   assert.equal(typeof performance.resources, 'number');
   assert.ok(performance.vitals && typeof performance.vitals.cls === 'number');
+  assert.ok(performance.core_web_vitals && typeof performance.core_web_vitals.cls === 'number');
+  assert.equal(typeof performance.core_web_vitals.lcp_final, 'boolean');
   assert.ok(Array.isArray(performance.long_tasks) === false || performance.long_tasks === undefined);
 
-  await callTool('browser_clear_permissions', { origin: siteOrigin, permission: 'geolocation' });
-  await callTool('browser_clear_permissions', { origin: siteOrigin, permission: 'screen-wake-lock' });
+  const performanceTab = await callTool('browser_tabs_open', {
+    confirm: true,
+    url: `http://127.0.0.1:${sitePort}/performance.html`,
+    focus: true,
+  });
+  const performanceTabId = performanceTab.id ?? performanceTab.tab_id;
+  assert.ok(performanceTabId, 'browser_tabs_open did not return a performance fixture tab id.');
+  await selectTab(performanceTabId);
+  await callTool('browser_wait', { tab_id: performanceTabId, condition: 'text', text: 'resources:200', timeout_ms: 15000 });
+  await callTool('browser_wait', { tab_id: performanceTabId, condition: 'text', text: 'shifted', timeout_ms: 5000 });
+  const layoutShiftExpression = `(async () => {
+    const entries = [];
+    const observer = new PerformanceObserver((list) => entries.push(...list.getEntries()));
+    try {
+      observer.observe({ type: 'layout-shift', buffered: true });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    } finally {
+      observer.disconnect();
+    }
+    return {
+      supported: PerformanceObserver.supportedEntryTypes,
+      entries: entries.map((entry) => ({
+        startTime: entry.startTime,
+        value: entry.value,
+        hadRecentInput: entry.hadRecentInput,
+      })),
+    };
+  })()`;
+  const eligibleShift = (evidence) => Array.isArray(evidence?.entries) && evidence.entries.some((entry) =>
+    Number.isFinite(entry.value) && entry.value > 0 && entry.hadRecentInput === false);
+  let isolatedLayoutShiftEvidence = null;
+  const layoutShiftDeadline = Date.now() + 5000;
+  while (Date.now() < layoutShiftDeadline && !eligibleShift(isolatedLayoutShiftEvidence)) {
+    const result = await callTool('browser_evaluate', { tab_id: performanceTabId, script: layoutShiftExpression });
+    isolatedLayoutShiftEvidence = result?.result ?? result;
+    if (!eligibleShift(isolatedLayoutShiftEvidence)) await sleep(200);
+  }
+  const performanceTabMetadata = tabList(await callTool('browser_tabs', {})).find((tab) => tab.id === performanceTabId);
+  const performanceTargetId = performanceTabMetadata?.target_id;
+  assert.equal(typeof performanceTargetId, 'string', 'The performance tab has no stable target_id.');
+  const performanceTargetResponse = await fetchRemoteCdp('/json/list');
+  assert.equal(performanceTargetResponse.ok, true, 'Could not list targets for independent performance evidence.');
+  const performanceTarget = (await performanceTargetResponse.json()).find((target) => target.id === performanceTargetId);
+  assert.ok(performanceTarget?.webSocketDebuggerUrl, 'The exact performance target has no CDP socket.');
+  const performanceDirect = await connectCdp(performanceTarget.webSocketDebuggerUrl);
+  const mainLayoutShiftEvidence = await evaluateDirect(performanceDirect, layoutShiftExpression);
+  assert.ok(eligibleShift(mainLayoutShiftEvidence) && eligibleShift(isolatedLayoutShiftEvidence),
+    `Main/isolated worlds lack the same eligible layout shift: ${JSON.stringify({ mainLayoutShiftEvidence, isolatedLayoutShiftEvidence })}`);
+  const performanceSnapshot = await callTool('browser_snapshot', { tab_id: performanceTabId });
+  const performanceButton = (performanceSnapshot.elements ?? []).find((element) =>
+    element.attributes?.id === 'inp-button' || element.id === 'inp-button' || element.label === 'Generate a long interaction');
+  assert.ok(performanceButton?.ref, `No real input button ref: ${JSON.stringify(performanceSnapshot).slice(0, 4000)}`);
+  await callTool('browser_click', { tab_id: performanceTabId, ref: performanceButton.ref });
+  await callTool('browser_wait', { tab_id: performanceTabId, condition: 'text', text: 'inp:done', timeout_ms: 5000 });
+
+  const performanceSummary = await callTool('browser_performance', {
+    tab_id: performanceTabId,
+    action: 'metrics',
+    duration_ms: 200,
+    include: ['resources', 'vitals'],
+    format: 'summary',
+    limit: 200,
+  });
+  const liveVitals = performanceSummary.core_web_vitals;
+  assert.ok(liveVitals, `Missing real core_web_vitals: ${JSON.stringify(performanceSummary).slice(0, 4000)}`);
+  assert.ok(Number.isFinite(liveVitals.lcp) && Number.isFinite(liveVitals.lcp_start_time), `No real buffered LCP entry: ${JSON.stringify(liveVitals)}`);
+  assert.ok(liveVitals.lcp_start_time >= 0, `Negative LCP startTime: ${liveVitals.lcp_start_time}`);
+  assert.equal(liveVitals.lcp_final, false, 'A visible page must not report first-hide LCP finalization.');
+  assert.ok(liveVitals.cls > 0, `The real automatic layout shift was not visible to the isolated world: ${JSON.stringify(liveVitals)}`);
+  assert.ok(Number.isFinite(liveVitals.inp) && liveVitals.inp >= 40, `The real 120 ms interaction did not produce standard INP: ${JSON.stringify(liveVitals)}`);
+  assert.ok(liveVitals.inp_interaction_count >= 1, `No real interactionId was grouped: ${JSON.stringify(liveVitals)}`);
+  assert.equal(performanceSummary.resources, 200, 'Summary must report the collected resource count.');
+  assert.match(String(performanceSummary.vitals_deprecation ?? ''), /Deprecated/);
+  const clockExpression = '({ now: performance.now(), timeOrigin: performance.timeOrigin })';
+  const isolatedClockResult = await callTool('browser_evaluate', { tab_id: performanceTabId, script: clockExpression });
+  const isolatedClock = isolatedClockResult?.result ?? isolatedClockResult;
+  const mainClock = await evaluateDirect(performanceDirect, clockExpression);
+  performanceDirect.close();
+  const clockEvidence = { isolatedClock, mainClock, lcpStartTime: liveVitals.lcp_start_time };
+  assert.ok(Number.isFinite(isolatedClock?.now) && Number.isFinite(isolatedClock?.timeOrigin)
+    && Number.isFinite(mainClock?.now) && Number.isFinite(mainClock?.timeOrigin),
+  `Missing cross-world clock evidence: ${JSON.stringify(clockEvidence)}`);
+  assert.equal(isolatedClock.timeOrigin, mainClock.timeOrigin,
+    `Main/isolated performance.timeOrigin differs: ${JSON.stringify(clockEvidence)}`);
+  assert.ok(liveVitals.lcp_start_time <= isolatedClock.now && liveVitals.lcp_start_time <= mainClock.now,
+    `LCP startTime is not comparable in both worlds: ${JSON.stringify(clockEvidence)}`);
+
+  const performanceJson = await callTool('browser_performance', {
+    tab_id: performanceTabId,
+    action: 'metrics',
+    duration_ms: 100,
+    include: ['resources', 'vitals'],
+    format: 'json',
+    limit: 200,
+  });
+  assert.ok(Array.isArray(performanceJson.resources), 'JSON metrics must return a resource array.');
+  assert.ok(performanceJson.resources.length < 200,
+    `The 100000-character page cap did not trim 200 large real resource entries: ${performanceJson.resources.length}`);
+  assert.equal(performanceJson.result_truncated?.resources, 200 - performanceJson.resources.length,
+    'JSON omission count must equal collected minus returned resources.');
+  assert.ok(performanceJson.result_truncated.resources > 0, 'JSON truncation must be explicit.');
+
+  const hiddenPerformancePending = callTool('browser_performance', {
+    tab_id: performanceTabId,
+    action: 'metrics',
+    duration_ms: 2000,
+    include: ['vitals'],
+    format: 'summary',
+  });
+  await sleep(250);
+  const hiddenBlankTab = await callTool('browser_tabs_open', { confirm: true, url: 'about:blank', focus: true });
+  const hiddenBlankTabId = hiddenBlankTab.id ?? hiddenBlankTab.tab_id;
+  assert.ok(hiddenBlankTabId, 'Could not open the tab that hides the performance fixture.');
+  const hiddenPerformance = await hiddenPerformancePending;
+  assert.equal(hiddenPerformance.core_web_vitals?.lcp_final, true,
+    `Hiding the page during measurement did not finalize LCP: ${JSON.stringify(hiddenPerformance.core_web_vitals)}`);
+  assert.ok(Number.isFinite(hiddenPerformance.core_web_vitals?.lcp_start_time),
+    'Buffered LCP history disappeared when the page became hidden.');
+  await callTool('browser_tabs_close', { confirm: true, tab_id: hiddenBlankTabId });
+  await callTool('browser_tabs_close', { confirm: true, tab_id: performanceTabId });
+  await selectTab(workflowTabId);
+  console.log('PASS browser_performance proves real isolated-world CWV/INP, visibility finalization, clock comparability, and JSON truncation');
+
+  await callTool('browser_clear_permissions', { confirm: true, origin: siteOrigin, permission: 'geolocation' });
+  await callTool('browser_clear_permissions', { confirm: true, origin: siteOrigin, permission: 'screen-wake-lock' });
 
   writeFileSync(path.join(siteDir, 'axe.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>axe violations</title></head><body><main><h1>Axe violations</h1><p id="axe-secret">SECRET-AXE-CONTENT</p><img src="data:image/svg+xml;base64,PHN2Zy8+"><button></button><a href="#"></a></main></body></html>`);
   writeFileSync(path.join(siteDir, 'axe-clean.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>axe clean</title></head><body><main><h1>Axe clean</h1><p>All good.</p><img src="data:image/svg+xml;base64,PHN2Zy8+" alt="decorative"><button>Save</button><a href="#">Link</a></main></body></html>`);
@@ -1688,7 +2259,7 @@ async function main() {
   await callTool('browser_evaluate', { tab_id: workflowTabId, script: 'window.__hermesVisualOverlay?.cleanup() ?? false' });
   const visualBaseline = path.join(siteDir, 'visual-baseline.png');
   const visualAnnotation = path.join(siteDir, 'visual-annotation.png');
-  const visualNew = await callTool('browser_visual_diff', { tab_id: workflowTabId, baseline_path: visualBaseline, full_page: false });
+  const visualNew = await callTool('browser_visual_diff', { tab_id: workflowTabId, baseline_path: visualBaseline, full_page: false, confirm: true });
   assert.equal(visualNew.status, 'new-baseline');
   assert.ok(visualNew.dimensions.width > 0 && visualNew.dimensions.height > 0);
   assert.equal((await stat(visualBaseline)).mode & 0o777, 0o600);
@@ -1697,7 +2268,7 @@ async function main() {
   assert.equal(visualSame.severity, 'none');
   assert.equal(visualSame.changed_pixels, 0);
   await callTool('browser_evaluate', { tab_id: workflowTabId, script: "document.querySelector('h1') && (document.querySelector('h1').style.color = 'rgb(255,0,0)')" });
-  const visualMinor = await callTool('browser_visual_diff', { tab_id: workflowTabId, baseline_path: visualBaseline, full_page: false, tolerance: 0.5, annotations: true, annotation_path: visualAnnotation });
+  const visualMinor = await callTool('browser_visual_diff', { tab_id: workflowTabId, baseline_path: visualBaseline, full_page: false, tolerance: 0.5, annotations: true, annotation_path: visualAnnotation, confirm: true });
   assert.equal(visualMinor.severity, 'minor');
   assert.ok(visualMinor.changed_pixels > 0);
   assert.equal((await stat(visualAnnotation)).mode & 0o777, 0o600);
@@ -1707,23 +2278,23 @@ async function main() {
   assert.equal(visualMajor.status, 'different');
   assert.equal(visualMajor.severity, 'major');
   await callTool('browser_navigate', { url: `http://127.0.0.1:${sitePort}/comprehensive.html` });
-  const visualReset = await callTool('browser_visual_diff', { tab_id: workflowTabId, baseline_path: visualBaseline, full_page: false, update_baseline: true });
+  const visualReset = await callTool('browser_visual_diff', { tab_id: workflowTabId, baseline_path: visualBaseline, full_page: false, update_baseline: true, confirm: true });
   assert.equal(visualReset.status, 'new-baseline');
   console.log('PASS browser_visual_diff new baseline/identical/minor/major/annotations live');
 
-  const cookie = await callTool('browser_cookies_set', { tab_id: workflowTabId, cookie: { name: 'hermes_e2e', value: 'value-1', domain: '127.0.0.1', path: '/', sameSite: 'Lax' } });
+  const cookie = await callTool('browser_cookies_set', { confirm: true, tab_id: workflowTabId, cookie: { name: 'hermes_e2e', value: 'value-1', domain: '127.0.0.1', path: '/', sameSite: 'Lax' } });
   assert.equal(cookie.set, true);
   const cookies = await callTool('browser_cookies_list', { tab_id: workflowTabId, name: 'hermes_e2e' });
   assert.equal(cookies.cookies.length, 1);
   assert.equal(cookies.cookies[0].value, '[REDACTED]');
   const rawCookies = await callTool('browser_cookies_list', { tab_id: workflowTabId, name: 'hermes_e2e', redact: false });
   assert.equal(rawCookies.cookies[0].value, 'value-1');
-  const clearCookies = await callTool('browser_cookies_clear', { tab_id: workflowTabId, all: true });
+  const clearCookies = await callTool('browser_cookies_clear', { confirm: true, tab_id: workflowTabId, all: true });
   assert.equal(clearCookies.cleared, true);
   const cookiesAfterClear = await callTool('browser_cookies_list', { tab_id: workflowTabId, name: 'hermes_e2e' });
   assert.equal(cookiesAfterClear.cookies.length, 0);
-  await callTool('browser_cookies_set', { tab_id: workflowTabId, cookie: { name: 'hermes_origin_cookie', value: 'origin-only', domain: '127.0.0.1', path: '/', sameSite: 'Lax' } });
-  const originClear = await callTool('browser_cookies_clear', { tab_id: workflowTabId, origin: `http://127.0.0.1:${sitePort}` });
+  await callTool('browser_cookies_set', { confirm: true, tab_id: workflowTabId, cookie: { name: 'hermes_origin_cookie', value: 'origin-only', domain: '127.0.0.1', path: '/', sameSite: 'Lax' } });
+  const originClear = await callTool('browser_cookies_clear', { confirm: true, tab_id: workflowTabId, origin: `http://127.0.0.1:${sitePort}` });
   assert.equal(originClear.cleared, true);
   assert.equal(originClear.origin, `http://127.0.0.1:${sitePort}`);
   const originCookiesAfter = await callTool('browser_cookies_list', { tab_id: workflowTabId, name: 'hermes_origin_cookie' });
@@ -1732,6 +2303,7 @@ async function main() {
   console.log('PASS browser_cookies_clear cleared cookies for a specific origin');
 
   const interceptSet = await callTool('browser_network_intercept', {
+    confirm: true,
     tab_id: workflowTabId,
     action: 'set',
     rules: [
@@ -1746,18 +2318,40 @@ async function main() {
   assert.equal(blocked.result, 'blocked');
   const interceptList = await callTool('browser_network_intercept', { tab_id: workflowTabId, action: 'list' });
   assert.equal(interceptList.rules.length, 2);
-  const interceptClear = await callTool('browser_network_intercept', { tab_id: workflowTabId, action: 'clear' });
+  const interceptClear = await callTool('browser_network_intercept', { confirm: true, tab_id: workflowTabId, action: 'clear' });
   assert.equal(interceptClear.enabled, false);
   console.log('PASS network interception mocked, blocked, listed, and cleared Fetch rules');
 
-  const wsTab = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/ws.html`, focus: false });
+  const wsTab = await callTool('browser_tabs_open', { confirm: true, url: `http://127.0.0.1:${sitePort}/ws.html`, focus: false });
   const wsTabId = wsTab.id ?? wsTab.tab_id;
   assert.ok(wsTabId, 'browser_tabs_open did not return a WebSocket test tab.');
+  await selectTab(wsTabId);
   const waitForWsText = async (text, timeoutMs = 5000) => {
     const result = await callTool('browser_wait', { tab_id: wsTabId, condition: 'text', text, timeout_ms: timeoutMs });
     assert.equal(result.met, true, `Timed out waiting for WebSocket page text: ${text}`);
   };
-  const setWsRules = async (rule) => callTool('browser_network_intercept', { tab_id: wsTabId, action: 'set', rules: [rule] });
+  const setWsRules = async (rule) => callTool('browser_network_intercept', { confirm: true, tab_id: wsTabId, action: 'set', rules: [rule] });
+
+  // REL-11 (1): attach an INDEPENDENT direct CDP client to the same tab so the
+  // trusted/cdp_request_id claims can be cross-checked against real
+  // browser-generated Network.webSocket* evidence (same target, same requestId
+  // space as the extension's chrome.debugger session).
+  const wsPageTarget = await findPageTarget('/ws.html');
+  const wsDirect = await connectCdp(wsPageTarget.webSocketDebuggerUrl);
+  await wsDirect.send('Network.enable');
+  await wsDirect.send('Runtime.enable');
+  const waitForWsEvent = async (predicate, timeoutMs, label) => {
+    const deadline = Date.now() + timeoutMs;
+    let events = [];
+    while (Date.now() < deadline) {
+      const result = await callTool('browser_network_intercept', { tab_id: wsTabId, action: 'events', limit: 100, redact: false });
+      events = result.events ?? [];
+      const match = events.find(predicate);
+      if (match) return match;
+      await sleep(200);
+    }
+    throw new Error(`Timed out waiting for WS ${label}. Events: ${JSON.stringify(events).slice(0, 2500)}`);
+  };
 
   await setWsRules({ id: 'ws-continue', protocol: 'websocket', url_contains: '/ws', action: 'continue' });
   await callTool('browser_navigate', { tab_id: wsTabId, url: `http://127.0.0.1:${sitePort}/ws.html` });
@@ -1765,6 +2359,56 @@ async function main() {
   const continueEvents = await callTool('browser_network_intercept', { tab_id: wsTabId, action: 'events', limit: 100 });
   assert.ok(continueEvents.events.some((event) => event.kind === 'open' && event.url.includes('/ws')));
   assert.ok(continueEvents.events.some((event) => event.kind === 'message' && event.data === 'echo:hello-from-page'));
+
+  // REL-11 (1a): the genuine continued open/send/message events must be
+  // corroborated as trusted:true with a cdp_request_id that our INDEPENDENT
+  // CDP session also observed as real browser Network.webSocket* evidence.
+  const trustedOpen = await waitForWsEvent((event) => event.kind === 'open' && event.trusted === true, 8000, 'trusted open event');
+  const trustedSend = await waitForWsEvent((event) => event.kind === 'send' && event.data === 'hello-from-page' && event.trusted === true, 8000, 'trusted send event');
+  const trustedMessage = await waitForWsEvent((event) => event.kind === 'message' && event.data === 'echo:hello-from-page' && event.trusted === true, 8000, 'trusted message event');
+  for (const event of [trustedOpen, trustedSend, trustedMessage]) {
+    assert.equal(typeof event.cdp_request_id, 'string', `trusted ${event.kind} event missed cdp_request_id: ${JSON.stringify(event)}`);
+    assert.ok(event.cdp_request_id.length > 0, `trusted ${event.kind} event had an empty cdp_request_id`);
+  }
+  const observedCreated = await waitForTrue(() => {
+    const created = wsDirect.events.filter((message) => message.method === 'Network.webSocketCreated');
+    return created.length > 0 ? created : null;
+  }, 5000, 'independent CDP webSocketCreated evidence');
+  const observedCreatedIds = new Set(observedCreated.map((message) => message.params?.requestId));
+  for (const event of [trustedOpen, trustedSend, trustedMessage]) {
+    assert.ok(
+      observedCreatedIds.has(event.cdp_request_id),
+      `cdp_request_id ${event.cdp_request_id} for trusted ${event.kind} was not observed by the independent CDP session (saw: ${[...observedCreatedIds].join(', ')})`,
+    );
+  }
+  const openEvidence = observedCreated.find((message) => message.params?.requestId === trustedOpen.cdp_request_id);
+  assert.ok(String(openEvidence.params?.url ?? '').includes('/ws'), `independent webSocketCreated evidence had unexpected url: ${JSON.stringify(openEvidence.params)}`);
+  const frameEvidence = await waitForTrue(() => {
+    const frames = wsDirect.events.filter((message) => message.method === 'Network.webSocketFrameReceived' && message.params?.requestId === trustedMessage.cdp_request_id);
+    return frames.some((message) => message.params?.response?.payloadData === 'echo:hello-from-page') ? frames : null;
+  }, 5000, 'independent CDP frame evidence for the echo');
+  assert.ok(frameEvidence.length > 0);
+
+  // REL-11 (1b): well-formed FORGED binding payloads (correct session id, no
+  // matching browser evidence) must remain trusted:false with no cdp_request_id.
+  const forgeResult = await evaluateDirect(wsDirect, `(() => {
+    // The mutable legacy registry is intentionally gone. The page can still
+    // discover the binding and its session id (bindingName) to attempt forgery;
+    // corroboration must reject these calls without matching CDP evidence.
+    const binding = Object.getOwnPropertyNames(window).find((key) => key.startsWith('hermes_ws_'));
+    if (!binding) return 'no-binding';
+    window[binding](JSON.stringify({ kind: 'open', session: binding, seq: 990001, url: 'ws://127.0.0.1:${wsPort}/forged-never-opened' }));
+    window[binding](JSON.stringify({ kind: 'message', session: binding, seq: 990002, direction: 'in', url: 'ws://127.0.0.1:${wsPort}/ws', data: 'forged-uncorrelated-payload' }));
+    return 'forged';
+  })()`);
+  assert.equal(forgeResult, 'forged', 'could not forge binding payloads from the page main world');
+  const forgedOpen = await waitForWsEvent((event) => event.kind === 'open' && String(event.url ?? '').includes('/forged-never-opened'), 5000, 'forged open event');
+  assert.equal(forgedOpen.trusted, false, `forged open event must stay untrusted: ${JSON.stringify(forgedOpen)}`);
+  assert.equal(forgedOpen.cdp_request_id, undefined, `forged open event must not carry cdp_request_id: ${JSON.stringify(forgedOpen)}`);
+  const forgedMessage = await waitForWsEvent((event) => event.kind === 'message' && event.data === 'forged-uncorrelated-payload', 5000, 'forged message event');
+  assert.equal(forgedMessage.trusted, false, `forged message event must stay untrusted: ${JSON.stringify(forgedMessage)}`);
+  assert.equal(forgedMessage.cdp_request_id, undefined, `forged message event must not carry cdp_request_id: ${JSON.stringify(forgedMessage)}`);
+  console.log('PASS REL-11 genuine continued WS open/send/message events are trusted with real CDP request ids; forged uncorrelated events stay untrusted');
 
   await setWsRules({ id: 'ws-mock', protocol: 'websocket', url_contains: '/ws', action: 'mock', messages: [{ data: 'mocked', delay_ms: 0 }] });
   await callTool('browser_navigate', { tab_id: wsTabId, url: `http://127.0.0.1:${sitePort}/ws.html` });
@@ -1780,16 +2424,288 @@ async function main() {
   const mockEvents = await callTool('browser_network_intercept', { tab_id: wsTabId, action: 'events', limit: 100 });
   assert.ok(mockEvents.events.some((event) => event.kind === 'open' && event.mocked));
   assert.ok(mockEvents.events.some((event) => event.kind === 'message' && event.data === 'mocked'));
+  // REL-11 (1c): mocked events never have real browser evidence and must stay untrusted.
+  const mockEventsRaw = await callTool('browser_network_intercept', { tab_id: wsTabId, action: 'events', limit: 100, redact: false });
+  assert.ok(mockEventsRaw.events.length > 0, 'mock phase recorded no events');
+  for (const event of mockEventsRaw.events) {
+    assert.equal(event.trusted, false, `mocked event must stay untrusted: ${JSON.stringify(event)}`);
+    assert.equal(event.cdp_request_id, undefined, `mocked event must not carry cdp_request_id: ${JSON.stringify(event)}`);
+  }
 
   await setWsRules({ id: 'ws-block', protocol: 'websocket', url_contains: '/ws', action: 'block' });
   await callTool('browser_navigate', { tab_id: wsTabId, url: `http://127.0.0.1:${sitePort}/ws.html` });
   await waitForWsText('blocked');
   const blockEvents = await callTool('browser_network_intercept', { tab_id: wsTabId, action: 'events', limit: 100 });
   assert.ok(blockEvents.events.some((event) => event.kind === 'blocked'));
+  // REL-11 (1d): blocked events are not corroboratable and must stay untrusted.
+  const blockEventsRaw = await callTool('browser_network_intercept', { tab_id: wsTabId, action: 'events', limit: 100, redact: false });
+  const blockedRaw = blockEventsRaw.events.find((event) => event.kind === 'blocked');
+  assert.ok(blockedRaw, 'block phase recorded no blocked event');
+  assert.equal(blockedRaw.trusted, false, `blocked event must stay untrusted: ${JSON.stringify(blockedRaw)}`);
+  assert.equal(blockedRaw.cdp_request_id, undefined, `blocked event must not carry cdp_request_id: ${JSON.stringify(blockedRaw)}`);
 
-  await callTool('browser_network_intercept', { action: 'clear', tab_id: wsTabId });
-  await callTool('browser_tabs_close', { tab_id: wsTabId });
+  await callTool('browser_network_intercept', { confirm: true, action: 'clear', tab_id: wsTabId });
+  wsDirect.close();
+  await callTool('browser_tabs_close', { confirm: true, tab_id: wsTabId });
   console.log('PASS WebSocket interception continued, mocked, blocked, and exposed redacted events');
+  console.log('PASS REL-11 mocked and blocked WS events remain trusted:false without cdp_request_id');
+
+  // REL-11 (2): installing and clearing a rule in the SAME document must
+  // restore the native WebSocket constructor by identity, without navigation,
+  // and a real new socket must send/receive an echo afterwards.
+  const manualTab = await callTool('browser_tabs_open', { confirm: true, url: `http://127.0.0.1:${sitePort}/ws-manual.html?case=manual`, focus: false });
+  const manualTabId = manualTab.id ?? manualTab.tab_id;
+  assert.ok(manualTabId, 'browser_tabs_open did not return a WS manual fixture tab.');
+  await selectTab(manualTabId);
+  const manualTarget = await findPageTarget('ws-manual.html?case=manual');
+  const manualDirect = await connectCdp(manualTarget.webSocketDebuggerUrl);
+  await manualDirect.send('Runtime.enable');
+  const readManualState = () => evaluateDirect(manualDirect, `(() => ({
+    token: window.__loadToken ?? null,
+    nativeSaved: typeof window.__nativeWS === 'function',
+    identityIntact: window.WebSocket === window.__nativeWS,
+    restoreHandlePresent: Object.getOwnPropertyNames(window).some((key) => key.startsWith('__hermesWsRestore_') && typeof window[key] === 'function'),
+  }))()`);
+  const baselineManual = await readManualState();
+  assert.equal(baselineManual.nativeSaved, true, 'fixture did not save the pre-install native constructor');
+  assert.equal(baselineManual.identityIntact, true, 'fixture must start with the native WebSocket constructor');
+  assert.ok(baselineManual.token, 'fixture did not set a load token');
+
+  await callTool('browser_network_intercept', { confirm: true, tab_id: manualTabId, action: 'set', rules: [{ id: 'ws-manual-continue', protocol: 'websocket', url_contains: '/ws', action: 'continue' }] });
+  const wrappedManual = await readManualState();
+  assert.equal(wrappedManual.identityIntact, false, 'rule install must wrap WebSocket in the same document');
+  assert.equal(wrappedManual.restoreHandlePresent, true, 'rule install must register the interceptor in the same document');
+  assert.equal(wrappedManual.token, baselineManual.token, 'rule install must not navigate the document');
+
+  await callTool('browser_network_intercept', { confirm: true, tab_id: manualTabId, action: 'clear' });
+  const restoredManual = await waitForTrue(async () => {
+    const state = await readManualState();
+    return state.identityIntact ? state : null;
+  }, 8000, 'same-document native WebSocket identity restoration');
+  assert.equal(restoredManual.token, baselineManual.token, 'rule clear must restore without navigating the document');
+  const manualStatus = await callTool('browser_network_intercept', { tab_id: manualTabId, action: 'status' });
+  assert.equal(manualStatus.interceptor.installed, false, 'interceptor must be uninstalled after clear');
+
+  const manualEcho = await evaluateDirect(manualDirect, `window.__openEcho('after-restore-echo')`);
+  assert.equal(manualEcho?.opened, true, `post-restore socket did not open: ${JSON.stringify(manualEcho)}`);
+  assert.equal(manualEcho?.echo, 'echo:after-restore-echo', `post-restore echo mismatch: ${JSON.stringify(manualEcho)}`);
+  assert.ok(
+    wsServerLog.some((entry) => entry.event === 'message' && entry.data === 'after-restore-echo'),
+    'the real WS server never received the post-restore message',
+  );
+
+  // The cleared interceptor must also stay gone for FUTURE documents: the
+  // new-document script is removed through the CDP identifier field, so a
+  // fresh navigation must start clean (no restoration handle, native constructor).
+  await callTool('browser_navigate', { tab_id: manualTabId, url: `http://127.0.0.1:${sitePort}/ws-manual.html?case=manual-next` });
+  const nextDocument = await waitForTrue(async () => {
+    const state = await readManualState();
+    return state.token && state.token !== baselineManual.token ? state : null;
+  }, 8000, 'post-clear navigation to a fresh document');
+  assert.equal(nextDocument.restoreHandlePresent, false, 'a future document must not re-install the cleared interceptor');
+  assert.equal(nextDocument.identityIntact, true, 'a future document must start with the native WebSocket constructor');
+  console.log('PASS REL-11 same-document rule install/clear restores native WebSocket identity without navigation; real echo succeeds; future documents start clean');
+  manualDirect.close();
+  await callTool('browser_tabs_close', { confirm: true, tab_id: manualTabId });
+
+  // REL-11 (3): prove ACTUAL MV3 worker-restart recovery with browser-level CDP
+  // Target commands: stop the extension worker, prove the target changed,
+  // wait for bridge recovery, and assert the already-loaded page is restored
+  // without navigation and rules are NOT resumed.
+  const restartTab = await callTool('browser_tabs_open', { confirm: true, url: `http://127.0.0.1:${sitePort}/ws-manual.html?case=restart`, focus: false });
+  const restartTabId = restartTab.id ?? restartTab.tab_id;
+  assert.ok(restartTabId, 'browser_tabs_open did not return a WS restart fixture tab.');
+  await selectTab(restartTabId);
+  const restartTarget = await findPageTarget('ws-manual.html?case=restart');
+  let restartDirect = await connectCdp(restartTarget.webSocketDebuggerUrl);
+  await restartDirect.send('Runtime.enable');
+  const readRestartState = async () => {
+    const expression = `(() => ({
+      token: window.__loadToken ?? null,
+      identityIntact: window.WebSocket === window.__nativeWS,
+      restoreHandlePresent: Object.getOwnPropertyNames(window).some((key) => key.startsWith('__hermesWsRestore_') && typeof window[key] === 'function'),
+    }))()`;
+    try {
+      return await evaluateDirect(restartDirect, expression);
+    } catch {
+      // The independent session is browser-mediated and should survive a worker
+      // restart; reconnect once if the target ever drops it.
+      try { restartDirect.close(); } catch {}
+      restartDirect = await connectCdp(restartTarget.webSocketDebuggerUrl);
+      await restartDirect.send('Runtime.enable');
+      return evaluateDirect(restartDirect, expression);
+    }
+  };
+  const baselineRestart = await readRestartState();
+  assert.equal(baselineRestart.identityIntact, true, 'restart fixture must start with the native WebSocket constructor');
+  assert.ok(baselineRestart.token, 'restart fixture did not set a load token');
+
+  // Install a BLOCK rule in the same document (no navigation): the page wraps
+  // and the recovery metadata is persisted to chrome.storage.session.
+  await callTool('browser_network_intercept', { confirm: true, tab_id: restartTabId, action: 'set', rules: [{ id: 'ws-restart-block', protocol: 'websocket', url_contains: '/ws', action: 'block' }] });
+  const wrappedRestart = await readRestartState();
+  assert.equal(wrappedRestart.identityIntact, false, 'block-rule install must wrap WebSocket in the same document');
+  assert.equal(wrappedRestart.restoreHandlePresent, true, 'block-rule install must register the interceptor');
+  assert.equal(wrappedRestart.token, baselineRestart.token, 'block-rule install must not navigate the document');
+  const blockedEcho = await evaluateDirect(restartDirect, `window.__openEcho('pre-restart-blocked')`);
+  assert.equal(blockedEcho?.opened, false, `block rule must prevent the socket before restart: ${JSON.stringify(blockedEcho)}`);
+  assert.match(String(blockedEcho?.error ?? ''), /Blocked by Hermes Browser interception rule ws-restart-block/);
+
+  // The persisted recovery entry (read through the still-open options page,
+  // which shares the extension's chrome.storage.session) must contain only
+  // non-secret restoration metadata.
+  const readSessionStorage = () => evaluateWithRetry(cdp, 'chrome.storage.session.get(null)', 5);
+  const storedBefore = await readSessionStorage();
+  const recoveryKey = Object.keys(storedBefore ?? {}).find((key) => key.startsWith('hermesWsRecovery:') && storedBefore[key]?.tabId === restartTabId);
+  assert.ok(recoveryKey, `no persisted WS recovery entry for tab ${restartTabId}. Keys: ${Object.keys(storedBefore ?? {}).join(', ')}`);
+  const recoveryEntry = storedBefore[recoveryKey];
+  assert.deepEqual(
+    Object.keys(recoveryEntry).sort(),
+    ['bindingName', 'scriptId', 'sessionId', 'tabId', 'version'],
+    `recovery entry must persist only non-secret metadata: ${JSON.stringify(recoveryEntry)}`,
+  );
+  assert.equal(recoveryEntry.version, 1);
+
+  // Browser-level CDP: locate the extension MV3 worker target.
+  const browserCdp = await connectBrowserCdp();
+  await browserCdp.send('Target.setDiscoverTargets', { discover: true }).catch(() => {});
+  const findWorkerTarget = async () => {
+    const { targetInfos = [] } = await browserCdp.send('Target.getTargets');
+    return targetInfos.find((target) => target.type === 'service_worker' && target.url === `chrome-extension://${extensionId}/background.js`) ?? null;
+  };
+
+  // External-blocker boundary: discovering and stopping the worker depend on
+  // browser-level CDP command support. If the browser refuses those commands,
+  // report the exact blocker and keep subitem (3) open instead of failing the
+  // suite or faking the proof. Once the stop succeeds, every remaining
+  // assertion below is a hard REL-11 requirement.
+  let workerBefore = null;
+  try {
+    workerBefore = await waitForTrue(() => findWorkerTarget(), 10000, 'extension worker target');
+    console.log(`REL-11 worker target before restart: ${workerBefore.targetId}`);
+
+    // The ServiceWorker CDP domain is not exposed on the browser target in
+    // this Chromium; record the exact blocker, then use Target.closeTarget
+    // for the stop itself.
+    try {
+      await browserCdp.send('ServiceWorker.enable');
+      console.log('REL-11 ServiceWorker.enable unexpectedly available on the browser target');
+    } catch (error) {
+      console.log(`REL-11 ServiceWorker domain unavailable at browser level (${String(error.message).slice(0, 200)}); stopping the MV3 worker via Target.closeTarget`);
+    }
+    // Direct restoration proof: authorize the destructive target operation in
+    // the harness, but never add an unsupported confirm property to CDP itself.
+    await assertLiveCallConfirmed('browser_tabs_close', { confirm: true });
+    await browserCdp.send('Target.closeTarget', { targetId: workerBefore.targetId });
+    await waitForTrue(async () => {
+      const { targetInfos = [] } = await browserCdp.send('Target.getTargets');
+      return targetInfos.some((target) => target.targetId === workerBefore.targetId) ? null : true;
+    }, 10000, 'old worker target to disappear');
+    console.log(`REL-11 worker target ${workerBefore.targetId} stopped via Target.closeTarget`);
+  } catch (error) {
+    console.log(`REL-11 (3) OPEN — external blocker while discovering/stopping the MV3 worker via browser-level CDP: ${String(error?.message ?? error).slice(0, 400)}`);
+    workerBefore = null;
+    // Best-effort wake so later suite sections are not affected by a half-done stop.
+    void evaluateWithRetry(cdp, `chrome.runtime.sendMessage({ type: 'hermes-browser-status' }).then(() => true).catch(() => false)`, 2).catch(() => {});
+  }
+
+  if (workerBefore) {
+    // Wake the worker through genuine browser mechanisms: a runtime message
+    // from the still-open options page, and a throwaway tab open/close
+    // (chrome.tabs.onRemoved). The extension's 30s bridge alarm is a backstop.
+    void evaluateWithRetry(cdp, `chrome.runtime.sendMessage({ type: 'hermes-browser-status' }).then(() => true).catch(() => false)`, 2).catch(() => {});
+    await assertLiveCallConfirmed('browser_tabs_open', { url: 'about:blank', confirm: true });
+    const throwaway = await browserCdp.send('Target.createTarget', { url: 'about:blank', background: true });
+    await sleep(300);
+    await assertLiveCallConfirmed('browser_tabs_close', { confirm: true });
+    await browserCdp.send('Target.closeTarget', { targetId: throwaway.targetId }).catch(() => {});
+
+    const workerAfter = await waitForTrue(async () => {
+      const worker = await findWorkerTarget();
+      return worker && worker.targetId !== workerBefore.targetId ? worker : null;
+    }, 45000, 'restarted extension worker target with a new targetId');
+    assert.notEqual(workerAfter.targetId, workerBefore.targetId, 'worker targetId must change across the restart');
+    console.log(`REL-11 worker restarted: ${workerBefore.targetId} -> ${workerAfter.targetId}`);
+
+    // Wait for the bridge to recover (the restarted worker reconnects after
+    // recoverAttachedTabs/recoverWsInterceptors have run).
+    await waitForTrue(async () => {
+      const raw = await callToolRaw('browser_status', {});
+      if (raw?.isError) return null;
+      const status = parseMcpToolResult(raw);
+      return status?.connected === true ? status : null;
+    }, 45000, 'bridge recovery after worker restart');
+    console.log('REL-11 bridge recovered after worker restart');
+
+    // The already-loaded page must be restored in the SAME document (identity
+    // back to the pre-install native constructor and the same load token).
+    // An opaque per-session handle may remain present but inert after restore.
+    let restoredRestart;
+    try {
+      restoredRestart = await waitForTrue(async () => {
+        const state = await readRestartState();
+        return state.identityIntact ? state : null;
+      }, 15000, 'page restoration after worker restart');
+    } catch (error) {
+      // Failure diagnostics: distinguish "recovery entry gone", "tab not
+      // re-attached", and "restoration evaluate failed/returned false".
+      const diag = {};
+      try { diag.pageState = await readRestartState(); } catch (diagError) { diag.pageStateError = String(diagError?.message ?? diagError).slice(0, 300); }
+      try {
+        diag.pageRegistrySessionId = await evaluateDirect(restartDirect, `(() => {
+          const key = Object.getOwnPropertyNames(window).find((candidate) => candidate.startsWith('__hermesWsRestore_'));
+          return key ? window[key]?.sessionId ?? null : null;
+        })()`);
+      } catch (diagError) { diag.pageRegistryError = String(diagError?.message ?? diagError).slice(0, 300); }
+      try {
+        const stored = await readSessionStorage();
+        diag.sessionKeys = Object.keys(stored ?? {});
+        diag.recoveryEntry = Object.entries(stored ?? {}).find(([key]) => key.startsWith('hermesWsRecovery:') && stored[key]?.tabId === restartTabId)?.[1] ?? null;
+        if (diag.recoveryEntry) {
+          try {
+            diag.manualRestoreResult = await evaluateDirect(restartDirect, buildRestorationSource({ sessionId: diag.recoveryEntry.sessionId }));
+          } catch (diagError) { diag.manualRestoreError = String(diagError?.message ?? diagError).slice(0, 300); }
+        }
+      } catch (diagError) { diag.sessionStorageError = String(diagError?.message ?? diagError).slice(0, 300); }
+      try {
+        diag.debuggerTargets = await evaluateWithRetry(cdp, 'chrome.debugger.getTargets()', 3);
+      } catch (diagError) { diag.debuggerTargetsError = String(diagError?.message ?? diagError).slice(0, 300); }
+      console.log(`REL-11 restoration diagnostics: ${JSON.stringify(diag).slice(0, 4000)}`);
+      throw error;
+    }
+    assert.equal(restoredRestart.token, baselineRestart.token, 'worker-restart restoration must not navigate the document');
+
+    // The recovery pass must have consumed the persisted entry.
+    await waitForTrue(async () => {
+      const stored = await readSessionStorage();
+      const remaining = Object.keys(stored ?? {}).filter((key) => key.startsWith('hermesWsRecovery:') && stored[key]?.tabId === restartTabId);
+      return remaining.length === 0 ? true : null;
+    }, 10000, 'recovery entry cleanup after worker restart');
+
+    // Rules must NOT be resumed by the restarted worker.
+    const restartStatus = await callTool('browser_network_intercept', { tab_id: restartTabId, action: 'status' });
+    assert.equal(restartStatus.enabled, false, `rules must not be resumed after worker restart: ${JSON.stringify(restartStatus)}`);
+    assert.deepEqual(restartStatus.rules, [], 'intercept rules must be empty after worker restart');
+    assert.equal(restartStatus.interceptor.installed, false, 'interceptor must not be reinstalled after worker restart');
+
+    // The previously blocked URL must now open a real native socket and echo.
+    const postRestartEcho = await evaluateDirect(restartDirect, `window.__openEcho('after-restart-echo')`);
+    assert.equal(postRestartEcho?.opened, true, `post-restart socket did not open: ${JSON.stringify(postRestartEcho)}`);
+    assert.equal(postRestartEcho?.echo, 'echo:after-restart-echo', `post-restart echo mismatch: ${JSON.stringify(postRestartEcho)}`);
+    assert.ok(
+      wsServerLog.some((entry) => entry.event === 'message' && entry.data === 'after-restart-echo'),
+      'the real WS server never received the post-restart message',
+    );
+    console.log('PASS REL-11 MV3 worker restart restored the loaded page without navigation and did not resume rules');
+  }
+  restartDirect.close();
+  await callTool('browser_network_intercept', { confirm: true, action: 'clear', tab_id: restartTabId }).catch(() => {});
+  await callTool('browser_tabs_close', { confirm: true, tab_id: restartTabId }).catch(() => {});
+  // Closing the selected restart tab intentionally reconciles selection to null.
+  // Later fixtures exercise selected-tab operations on the still-attached
+  // workflow tab, so re-establish that selection explicitly after recovery.
+  await selectTab(workflowTabId);
+  browserCdp.close();
 
   const cpuStart = await callTool('browser_trace', { tab_id: workflowTabId, action: 'start', mode: 'cpu' });
   assert.equal(cpuStart.active, true);
@@ -1824,10 +2740,10 @@ async function main() {
   const sw = serviceWorkers.service_workers.find((item) => String(item.script_url ?? item.url).endsWith('/sw.js'));
   assert.ok(sw, `service worker not listed: ${JSON.stringify(serviceWorkers.service_workers)}`);
   assert.ok(sw.scope, 'service worker scope missing');
-  const swUpdated = await callTool('browser_storage', { tab_id: workflowTabId, action: 'service_workers', origin: storageOrigin, sw_action: 'update', scope_url: sw.scope });
+  const swUpdated = await callTool('browser_storage', { confirm: true, tab_id: workflowTabId, action: 'service_workers', origin: storageOrigin, sw_action: 'update', scope_url: sw.scope });
   assert.equal(swUpdated.ok, true);
   writeFileSync(path.join(siteDir, 'sw.js'), SW_V2_SOURCE);
-  const swUpdated2 = await callTool('browser_storage', { tab_id: workflowTabId, action: 'service_workers', origin: storageOrigin, sw_action: 'update', scope_url: sw.scope });
+  const swUpdated2 = await callTool('browser_storage', { confirm: true, tab_id: workflowTabId, action: 'service_workers', origin: storageOrigin, sw_action: 'update', scope_url: sw.scope });
   assert.equal(swUpdated2.ok, true);
   const swSkipped = await callTool('browser_storage', { tab_id: workflowTabId, action: 'service_workers', origin: storageOrigin, sw_action: 'skip_waiting', scope_url: sw.scope, confirm: true });
   assert.equal(swSkipped.ok, true);
@@ -1842,7 +2758,7 @@ async function main() {
   assert.ok(!swAfterUnregister.service_workers.some((item) => item.scope === sw.scope || String(item.script_url ?? item.url).endsWith('/sw.js')), `unregistered service worker still listed: ${JSON.stringify(swAfterUnregister.service_workers)}`);
   let swUnknownError = '';
   try {
-    await callTool('browser_storage', { tab_id: workflowTabId, action: 'service_workers', origin: storageOrigin, sw_action: 'update', scope_url: 'https://example.com/not-registered' });
+    await callTool('browser_storage', { confirm: true, tab_id: workflowTabId, action: 'service_workers', origin: storageOrigin, sw_action: 'update', scope_url: 'https://example.com/not-registered' });
   } catch (error) {
     swUnknownError = String(error);
   }
@@ -1921,25 +2837,26 @@ async function main() {
   }
   console.log('PASS browser_storage KV lists/gets/sets/deletes local, session, and IndexedDB with redaction and confirmation');
 
-  const recordStart = await callTool('browser_record', { tab_id: workflowTabId, action: 'start', name: 'e2e-recording' });
+  const recordStart = await callTool('browser_record', { confirm: true, tab_id: workflowTabId, action: 'start', name: 'e2e-recording' });
   assert.equal(recordStart.status, 'recording');
   await callTool('browser_wait', { tab_id: workflowTabId, condition: 'load', timeout_ms: 5000 });
   await callTool('browser_scroll', { tab_id: workflowTabId, direction: 'down', amount: 200 });
-  const recordStop = await callTool('browser_record', { tab_id: workflowTabId, action: 'stop' });
+  const recordStop = await callTool('browser_record', { confirm: true, tab_id: workflowTabId, action: 'stop' });
   assert.equal(recordStop.steps_count, 2);
   assert.deepEqual(recordStop.steps.map((step) => step.action), ['browser_wait', 'browser_scroll']);
-  const recordReplay = await callTool('browser_record', { action: 'replay', recording_id: recordStop.recording_id });
+  const recordReplay = await callTool('browser_record', { confirm: true, action: 'replay', recording_id: recordStop.recording_id });
   assert.equal(recordReplay.ok, true);
   assert.equal(recordReplay.completed, 2);
   const recordList = await callTool('browser_record', { action: 'list' });
   assert.ok(recordList.recordings.some((item) => item.recording_id === recordStop.recording_id));
-  const recordDelete = await callTool('browser_record', { action: 'delete', recording_id: recordStop.recording_id });
+  const recordDelete = await callTool('browser_record', { confirm: true, action: 'delete', recording_id: recordStop.recording_id });
   assert.equal(recordDelete.deleted, true);
   console.log('PASS action recorder captured and replayed bounded steps');
 
   const scheduled = await callTool('browser_schedule', {
     action: 'create',
     tab_id: workflowTabId,
+    confirm: true,
     name: 'e2e-one-shot',
     delay_ms: 50,
     steps: [{ action: 'browser_wait', params: { condition: 'load', timeout_ms: 2000 } }],
@@ -1958,35 +2875,41 @@ async function main() {
   const recurring = await callTool('browser_schedule', {
     action: 'create',
     tab_id: workflowTabId,
+    confirm: true,
     name: 'e2e-recurring',
     delay_ms: 5000,
     interval_ms: 5000,
     max_runs: 5,
     steps: [{ action: 'browser_wait', params: { condition: 'load', timeout_ms: 1000 } }],
   });
-  const scheduleCancelled = await callTool('browser_schedule', { action: 'cancel', job_id: recurring.job_id });
+  const scheduleCancelled = await callTool('browser_schedule', { confirm: true, action: 'cancel', job_id: recurring.job_id });
   assert.equal(scheduleCancelled.status, 'cancelled');
   const scheduleList = await callTool('browser_schedule', { action: 'list' });
   assert.ok(scheduleList.jobs.some((job) => job.job_id === scheduled.job_id && job.status === 'completed'));
-  const scheduleDeleted = await callTool('browser_schedule', { action: 'delete', job_id: scheduled.job_id });
+  const scheduleDeleted = await callTool('browser_schedule', { confirm: true, action: 'delete', job_id: scheduled.job_id });
   assert.equal(scheduleDeleted.deleted, true);
-  const recurringDeleted = await callTool('browser_schedule', { action: 'delete', job_id: recurring.job_id });
+  const recurringDeleted = await callTool('browser_schedule', { confirm: true, action: 'delete', job_id: recurring.job_id });
   assert.equal(recurringDeleted.deleted, true);
   console.log('PASS workflow scheduler ran a one-shot job and cancelled/deleted jobs');
 
-  const savedGroupCreated = await callTool('browser_tabs_group', { tab_ids: [workflowTabId], title: 'e2e-saved-group', color: 'blue', agent_only: false });
-  const savedGroup = await callTool('browser_tab_groups', { action: 'save', group_id: savedGroupCreated.group_id });
+  const savedGroupCreated = await callTool('browser_tabs_group', { confirm: true, tab_ids: [workflowTabId], title: 'e2e-saved-group', color: 'blue', agent_only: false });
+  const savedGroup = await callTool('browser_tab_groups', { action: 'save', confirm: true, group_id: savedGroupCreated.group_id, tab_id: workflowTabId });
   assert.ok(savedGroup.saved_id, 'browser_tab_groups save returned no saved_id.');
   assert.equal(savedGroup.tabs_count, 1);
   const savedGroupsList = await callTool('browser_tab_groups', { action: 'list' });
   assert.ok(savedGroupsList.groups.some((item) => item.saved_id === savedGroup.saved_id));
-  const restoredGroup = await callTool('browser_tab_groups', { action: 'restore', saved_id: savedGroup.saved_id });
+  const restoredGroup = await callTool('browser_tab_groups', { confirm: true, action: 'restore', saved_id: savedGroup.saved_id });
   assert.ok(restoredGroup.opened >= 1);
   assert.ok(Number.isInteger(restoredGroup.group_id));
   assert.equal(restoredGroup.name, 'e2e-saved-group');
-  await callTool('browser_tabs_close_many', { tab_ids: restoredGroup.tab_ids });
-  await callTool('browser_tabs_ungroup', { tab_ids: [workflowTabId] });
-  const savedGroupDeleted = await callTool('browser_tab_groups', { action: 'delete', saved_id: savedGroup.saved_id });
+  for (const tabId of restoredGroup.tab_ids ?? []) await selectTab(tabId);
+  await callTool('browser_tabs_close_many', { confirm: true, tab_ids: restoredGroup.tab_ids });
+  // The restored tabs were selected to approve their closure; closing them
+  // clears that selection. Restore the workflow selection used by the following
+  // frame/snapshot/capture fixtures instead of relying on an ambiguous tab.
+  await selectTab(workflowTabId);
+  await callTool('browser_tabs_ungroup', { confirm: true, tab_ids: [workflowTabId] });
+  const savedGroupDeleted = await callTool('browser_tab_groups', { confirm: true, action: 'delete', saved_id: savedGroup.saved_id });
   assert.equal(savedGroupDeleted.deleted, true);
   console.log('PASS saved tab groups saved, listed, restored, and deleted');
 
@@ -1994,10 +2917,25 @@ async function main() {
   assert.ok(extensionStatus.id, 'browser_extension status returned no id.');
   assert.ok(extensionStatus.version, 'browser_extension status returned no version.');
   assert.equal(extensionStatus.manual_reload_required, true);
-  const extensionPage = await callTool('browser_extension', { action: 'open_page', consent: true });
+  const extensionPage = await callTool('browser_extension', { confirm: true, action: 'open_page' });
   assert.equal(extensionPage.opened, true);
   assert.ok(extensionPage.url.startsWith('chrome://extensions/'));
-  if (Number.isInteger(extensionPage.tab_id)) await callTool('browser_tabs_close', { tab_id: extensionPage.tab_id });
+  if (Number.isInteger(extensionPage.tab_id)) {
+    // Privileged chrome:// pages cannot be attached under the URL policy.
+    // Close this browser-created target through the authenticated browser
+    // broker rather than pretending it is a controllable attached tab.
+    const extensionTarget = await findPageTarget('chrome://extensions');
+    const extensionTargetId = extensionTarget.targetId ?? extensionTarget.id;
+    assert.ok(extensionTargetId, 'The extensions page target had no stable target id.');
+    const closeResponse = await fetchRemoteCdp(
+      `/json/close/${encodeURIComponent(extensionTargetId)}`,
+      {
+        method: 'PUT',
+        sec13: { tool: 'browser_tabs_close', args: { tab_id: extensionPage.tab_id, confirm: true } },
+      },
+    );
+    assert.equal(closeResponse.ok, true, 'The authenticated broker did not close the extensions page target.');
+  }
   console.log('PASS browser_extension reported status and opened its consent-gated extensions page');
 
   const bridgeStatus = await callTool('browser_status', {});
@@ -2073,10 +3011,10 @@ async function main() {
     };
   };
 
-  const visualTab = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/visual.html`, focus: false });
+  const visualTab = await callTool('browser_tabs_open', { confirm: true, url: `http://127.0.0.1:${sitePort}/visual.html`, focus: false });
   const visualTabId = visualTab.id ?? visualTab.tab_id;
   assert.ok(visualTabId, 'browser_tabs_open did not return a visual fixture tab.');
-  await callTool('browser_select_tab', { tab_id: visualTabId });
+  await callTool('browser_select_tab', { confirm: true, tab_id: visualTabId });
   let visualElements = (await callTool('browser_snapshot', {})).elements ?? [];
   const visualLabels = {
     'visual-section-a': 'Visual section A', 'visual-section-b': 'Visual section B',
@@ -2173,7 +3111,7 @@ async function main() {
   console.log('PASS overlay loads without selection frames; particles loop while present; cursor enters once and parks at the edge');
 
   const visualTargetCdp = async () => {
-    const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
+    const response = await fetchRemoteCdp('/json/list');
     assert.equal(response.ok, true, 'Chrome target list was unavailable for overlay render verification.');
     const targets = await response.json();
     const target = targets.find((entry) => entry.type === 'page' && entry.url === `http://127.0.0.1:${sitePort}/visual.html`);
@@ -2392,65 +3330,82 @@ async function main() {
 
   await callTool('browser_evaluate', { script: 'window.__hermesVisualOverlay?.cleanup() ?? false' });
   assert.equal(await evalValue("Boolean(document.getElementById('hermes-visual-overlay'))"), false, 'Overlay cleanup left its host in the page.');
-  await callTool('browser_tabs_close', { tab_id: visualTabId });
-  await callTool('browser_select_tab', { tab_id: comprehensiveTabId });
+  await callTool('browser_tabs_close', { confirm: true, tab_id: visualTabId });
+  await callTool('browser_select_tab', { confirm: true, tab_id: comprehensiveTabId });
   console.log('PASS visual cleanup removes the controlled-tab overlay; fixture tab closed');
 
-  await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/comprehensive.html` });
+  const groupSourceTab = await callTool('browser_tabs_open', { confirm: true, url: `http://127.0.0.1:${sitePort}/comprehensive.html` });
+  const groupSourceTabId = groupSourceTab.id ?? groupSourceTab.tab_id;
+  assert.ok(Number.isInteger(groupSourceTabId), 'browser_tabs_open did not return the group source tab id.');
   const tabsForGroup = await callTool('browser_tabs', {});
   assert.ok(tabsForGroup.length >= 3, 'browser_tabs_open did not add the expected tabs.');
 
-  await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/frame.html` });
+  const groupFrameTab = await callTool('browser_tabs_open', { confirm: true, url: `http://127.0.0.1:${sitePort}/frame.html` });
+  const groupFrameTabId = groupFrameTab.id ?? groupFrameTab.tab_id;
+  assert.ok(Number.isInteger(groupFrameTabId), 'browser_tabs_open did not return the group frame tab id.');
+  assert.notEqual(groupFrameTabId, groupSourceTabId);
   const tabsBeforeGroup = await callTool('browser_tabs', {});
   assert.ok(tabsBeforeGroup.length >= 4, 'The group setup did not have enough tabs.');
+  // Select only the exact regular-page ids returned by tabs_open. Positional
+  // tabs[0..1] can include privileged chrome:// pages and is not an identity
+  // mechanism under SEC-08/SEC-09.
+  for (const tabId of [groupSourceTabId, groupFrameTabId]) await selectTab(tabId);
   const grouped = await callTool('browser_tabs_group', {
-    tab_ids: tabsBeforeGroup.slice(0, 2).map((tab) => tab.id),
+    confirm: true,
+    tab_ids: [groupSourceTabId, groupFrameTabId],
     title: 'Live e2e group',
     agent_only: false,
   });
   assert.ok(grouped?.groupId || grouped?.group_id, 'browser_tabs_group did not return a group id.');
   const groupedId = grouped.groupId ?? grouped.group_id;
   const afterGroup = await callTool('browser_tabs', {});
-  const groupedTab = afterGroup.find((tab) => tab.id === tabsBeforeGroup[0].id);
+  const groupedTab = afterGroup.find((tab) => tab.id === groupSourceTabId);
   assert.ok(groupedTab, `browser_tabs did not report the grouped tab: ${JSON.stringify(afterGroup).slice(0, 2000)}`);
   assert.equal(String(groupedTab.group_id), String(groupedId), 'The first tab is not in the created group.');
-  const ungrouped = await callTool('browser_tabs_ungroup', { tab_ids: [tabsBeforeGroup[0].id] });
+  const ungrouped = await callTool('browser_tabs_ungroup', { confirm: true, tab_ids: [groupSourceTabId] });
   assert.equal(ungrouped?.ungrouped ?? grouped?.ungrouped ?? true, true, 'browser_tabs_ungroup returned an unexpected result.');
   const afterUngroup = await callTool('browser_tabs', {});
-  assert.equal(afterUngroup.find((tab) => tab.id === tabsBeforeGroup[0].id)?.group_id, null, 'The tab is still grouped after ungroup.');
+  assert.equal(afterUngroup.find((tab) => tab.id === groupSourceTabId)?.group_id, null, 'The tab is still grouped after ungroup.');
   console.log('PASS browser_tabs_group/browser_tabs_ungroup grouped and ungrouped live tabs');
 
-  const agentGroupTab = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/page2.html`, focus: false });
+  const agentGroupTab = await callTool('browser_tabs_open', { confirm: true, url: `http://127.0.0.1:${sitePort}/page2.html`, focus: false });
   const agentGroupTabId = agentGroupTab.id ?? agentGroupTab.tab_id;
   assert.ok(agentGroupTabId, 'browser_tabs_open did not return a tab for the default agent group.');
-  const agentGroup = await callTool('browser_tabs_group', { tab_ids: [agentGroupTabId], task: 'portfolio-next' });
+  await selectTab(agentGroupTabId);
+  const agentGroup = await callTool('browser_tabs_group', { confirm: true, tab_ids: [agentGroupTabId], task: 'portfolio-next' });
   assert.match(String(agentGroup.title), /^💻 /, `browser_tabs_group did not auto emoji/color: ${JSON.stringify(agentGroup)}`);
   assert.equal(agentGroup.color, 'blue');
   assert.equal(agentGroup.collapsed, true);
   assert.ok(agentGroup.group_id || agentGroup.groupId, 'browser_tabs_group did not return a group id for the default agent group.');
   assert.deepEqual(agentGroup.skipped_tab_ids, []);
-  await callTool('browser_tabs_ungroup', { tab_ids: [agentGroupTabId] });
-  await callTool('browser_tabs_close', { tab_id: agentGroupTabId });
+  await callTool('browser_tabs_ungroup', { confirm: true, tab_ids: [agentGroupTabId] });
+  await callTool('browser_tabs_close', { confirm: true, tab_id: agentGroupTabId });
   console.log('PASS browser_tabs_group defaults to agent tabs with emoji/color/collapsed');
 
-  const organized = await callTool('browser_tabs_open', { url: `http://127.0.0.1:${sitePort}/page2.html`, focus: false });
+  const organized = await callTool('browser_tabs_open', { confirm: true, url: `http://127.0.0.1:${sitePort}/page2.html`, focus: false });
   const organizedId = organized.id ?? organized.tab_id;
   assert.ok(organizedId, 'browser_tabs_open did not return an organized tab id.');
+  await selectTab(organizedId);
   const pinned = await callTool('browser_tabs_pin', { tab_id: organizedId });
   assert.equal(pinned.pinned, true, 'browser_tabs_pin did not pin the tab.');
   const unpinned = await callTool('browser_tabs_unpin', { tab_id: organizedId });
   assert.equal(unpinned.pinned, false, 'browser_tabs_unpin did not unpin the tab.');
-  const duplicated = await callTool('browser_tabs_duplicate', { tab_id: organizedId });
+  const duplicated = await callTool('browser_tabs_duplicate', { confirm: true, tab_id: organizedId });
   assert.ok(duplicated.new_tab_id, 'browser_tabs_duplicate did not return the copy id.');
+  // Duplicate intentionally starts unattached; confirm the copy, then restore
+  // the original as the selected working tab before move/group/close.
+  await selectTab(duplicated.new_tab_id);
+  await selectTab(organizedId);
   const moved = await callTool('browser_tabs_move', { tab_id: organizedId, index: -1 });
   assert.ok(Number.isInteger(moved.index) && moved.index >= 0, 'browser_tabs_move did not report a valid index.');
   const colorGroup = await callTool('browser_tabs_group', {
+    confirm: true,
     tab_ids: [organizedId, duplicated.new_tab_id],
     title: 'Live e2e organize',
     color: 'blue',
   });
   assert.ok(colorGroup.group_id || colorGroup.groupId, 'browser_tabs_group did not return a group id for the colored group.');
-  const closed = await callTool('browser_tabs_close_many', { tab_ids: [organizedId, duplicated.new_tab_id] });
+  const closed = await callTool('browser_tabs_close_many', { confirm: true, tab_ids: [organizedId, duplicated.new_tab_id] });
   assert.equal(closed.closed, 2, 'browser_tabs_close_many did not close both organized tabs.');
   const afterClose = await callTool('browser_tabs', {});
   assert.equal(afterClose.some((tab) => tab.id === organizedId), false, 'browser_tabs_close_many left one of the organized tabs open.');
@@ -2463,16 +3418,16 @@ async function main() {
   assert.ok(windows.windows.some((item) => String(item.window_id) === String(newWindow.window_id)), 'browser_windows_list did not include the new window.');
   const focusedWindow = await callTool('browser_windows_focus', { window_id: newWindow.window_id });
   assert.equal(focusedWindow.focused, true, 'browser_windows_focus did not focus the new window.');
-  const bookmark = await callTool('browser_bookmarks_create', { title: 'Hermes e2e bookmark', url: `http://127.0.0.1:${sitePort}/page2.html` });
+  const bookmark = await callTool('browser_bookmarks_create', { confirm: true, title: 'Hermes e2e bookmark', url: `http://127.0.0.1:${sitePort}/page2.html` });
   assert.ok(bookmark.id, 'browser_bookmarks_create did not return an id.');
   const bookmarks = await callTool('browser_bookmarks_list', { query: 'Hermes e2e bookmark' });
   assert.ok(bookmarks.bookmarks.some((item) => String(item.id) === String(bookmark.id)), 'browser_bookmarks_list did not return the created bookmark.');
-  await callTool('browser_bookmarks_remove', { id: bookmark.id });
+  await callTool('browser_bookmarks_remove', { confirm: true, id: bookmark.id });
   const bookmarksAfter = await callTool('browser_bookmarks_list', { query: 'Hermes e2e bookmark' });
   assert.equal(bookmarksAfter.bookmarks.length, 0, 'browser_bookmarks_remove left the bookmark behind.');
   const history = await callTool('browser_history_list', { query: 'page2.html', maxResults: 20 });
   assert.ok(history.history.some((item) => String(item.url ?? '').includes('/page2.html')), 'browser_history_list did not include the page2 visit.');
-  await callTool('browser_history_delete', { url: `http://127.0.0.1:${sitePort}/page2.html` });
+  await callTool('browser_history_delete', { confirm: true, url: `http://127.0.0.1:${sitePort}/page2.html` });
   const historyAfter = await callTool('browser_history_list', { query: 'page2.html', maxResults: 20 });
   assert.equal(historyAfter.history.some((item) => String(item.url ?? '').includes('/page2.html')), false, 'browser_history_delete left the page2 visit.');
   const importJson = path.join(temp, 'import-export.json');
@@ -2484,42 +3439,43 @@ async function main() {
   assert.equal(bookmarksDry.dry_run, true);
   assert.equal(bookmarksDry.planned.length, 1);
   assert.ok(!JSON.stringify(bookmarksDry.planned).includes('secret'), 'bookmarks dry-run leaked a secret URL.');
-  const bookmarksImport = await callTool('browser_bookmarks_import', { input: importJson });
+  const bookmarksImport = await callTool('browser_bookmarks_import', { confirm: true, input: importJson });
   assert.equal(bookmarksImport.imported, 1);
   const bookmarksExportPath = path.join(temp, 'bookmarks-export.json');
-  const bookmarksExport = await callTool('browser_bookmarks_export', { output: bookmarksExportPath, query: 'Imported bookmark' });
+  const bookmarksExport = await callTool('browser_bookmarks_export', { confirm: true, output: bookmarksExportPath, query: 'Imported bookmark' });
   assert.ok(bookmarksExport.bookmarks >= 1);
   const bookmarksExportJson = JSON.parse(await readFile(bookmarksExportPath, 'utf8'));
   assert.ok(bookmarksExportJson.bookmarks.some((item) => item.title === 'Imported bookmark' && !String(item.url).includes('secret')), 'bookmarks export did not redact the URL.');
   const importedBookmarks = await callTool('browser_bookmarks_list', { query: 'Imported bookmark' });
   const importedBookmark = importedBookmarks.bookmarks.find((item) => String(item.title).includes('Imported bookmark'));
   assert.ok(importedBookmark, 'browser_bookmarks_import did not create the bookmark.');
-  await callTool('browser_bookmarks_remove', { id: importedBookmark.id });
+  await callTool('browser_bookmarks_remove', { confirm: true, id: importedBookmark.id });
   const historyDry = await callTool('browser_history_import', { input: importJson, dry_run: true });
   assert.equal(historyDry.dry_run, true);
   assert.equal(historyDry.planned.length, 1);
   assert.ok(!JSON.stringify(historyDry.planned).includes('secret'), 'history dry-run leaked a secret URL.');
-  const historyImport = await callTool('browser_history_import', { input: importJson });
+  const historyImport = await callTool('browser_history_import', { confirm: true, input: importJson });
   assert.equal(historyImport.imported, 1);
   const historyExportPath = path.join(temp, 'history-export.json');
-  const historyExport = await callTool('browser_history_export', { output: historyExportPath, query: 'second.html' });
+  const historyExport = await callTool('browser_history_export', { confirm: true, output: historyExportPath, query: 'second.html' });
   assert.ok(historyExport.history >= 1);
   const historyExportJson = JSON.parse(await readFile(historyExportPath, 'utf8'));
   assert.ok(historyExportJson.history.some((item) => String(item.url).includes('/second.html') && !String(item.url).includes('secret')), 'history export did not redact the URL.');
-  await callTool('browser_history_delete', { url: `http://127.0.0.1:${sitePort}/second.html?token=secret` });
+  await callTool('browser_history_delete', { confirm: true, url: `http://127.0.0.1:${sitePort}/second.html?token=secret` });
   console.log('PASS bookmarks/history import/export round-trip with redaction and dry-run');
-  await callTool('browser_windows_close', { window_id: newWindow.window_id });
+  await callTool('browser_windows_close', { confirm: true, window_id: newWindow.window_id });
   const windowsAfter = await callTool('browser_windows_list');
   assert.equal(windowsAfter.windows.some((item) => String(item.window_id) === String(newWindow.window_id)), false, 'browser_windows_close left the window open.');
   console.log('PASS windows, bookmarks, and history tools work live');
 
   const batchPage = await callTool('browser_tabs_open', {
+    confirm: true,
     url: `http://127.0.0.1:${sitePort}/comprehensive.html`,
     focus: true,
   });
   const batchTabId = batchPage.id ?? batchPage.tab_id;
   assert.ok(batchTabId, `browser_tabs_open did not return a fresh batch tab: ${JSON.stringify(batchPage)}`);
-  await callTool('browser_select_tab', { tab_id: batchTabId });
+  await callTool('browser_select_tab', { confirm: true, tab_id: batchTabId });
   const batchRefs = await refreshRefs();
   const batch = await callTool('browser_batch', {
     tab_id: batchTabId,
@@ -2537,21 +3493,22 @@ async function main() {
   const comprehensiveBatchTab = { id: batchTabId, url: `http://127.0.0.1:${sitePort}/comprehensive.html` };
 
   const pdfDir = path.join(temp, 'pdf');
-  const pdf = await callTool('browser_pdf', { tab_id: comprehensiveBatchTab.id, output_dir: pdfDir, print_background: true });
+  const pdf = await callTool('browser_pdf', { confirm: true, tab_id: comprehensiveBatchTab.id, output_dir: pdfDir, print_background: true });
   assert.ok(pdf.path && pdf.bytes > 1000, 'browser_pdf did not write a PDF.');
   const pdfBytes = await readFile(pdf.path);
   assert.ok(pdfBytes.subarray(0, 5).toString() === '%PDF-', 'browser_pdf did not write a PDF file.');
   console.log('PASS browser_pdf rendered a local PDF for the comprehensive tab');
 
-  const pdfB = await callTool('browser_pdf', { tab_id: comprehensiveBatchTab.id, output_dir: pdfDir, print_background: true });
-  const merged = await callTool('browser_pdf_merge', { files: [pdf.path, pdfB.path], output: path.join(pdfDir, 'merged.pdf') });
+  const pdfB = await callTool('browser_pdf', { confirm: true, tab_id: comprehensiveBatchTab.id, output_dir: pdfDir, print_background: true });
+  const merged = await callTool('browser_pdf_merge', { files: [pdf.path, pdfB.path], output: path.join(pdfDir, 'merged.pdf'), confirm: true });
   assert.ok(merged.bytes > pdf.bytes, 'browser_pdf_merge did not produce a larger PDF.');
   assert.ok(merged.pages >= 2, 'browser_pdf_merge did not preserve pages.');
-  const split = await callTool('browser_pdf_split', { pdf: merged.path, ranges: ['1-2', 'all'], output_dir: path.join(pdfDir, 'split') });
+  const split = await callTool('browser_pdf_split', { pdf: merged.path, ranges: ['1-2', 'all'], output_dir: path.join(pdfDir, 'split'), confirm: true });
   assert.ok(split.files.length >= 2, 'browser_pdf_split did not produce multiple files.');
   const bookmarkedPdf = await callTool('browser_pdf_bookmarks', {
     pdf: merged.path,
     output: path.join(pdfDir, 'bookmarked.pdf'),
+    confirm: true,
     outline: [{ title: 'Cover', page: 1 }, { title: 'Section', page: 2, children: [{ title: 'Sub', page: 1 }] }],
   });
   assert.equal(bookmarkedPdf.outline, 3, 'browser_pdf_bookmarks did not write the nested outline.');
@@ -2559,12 +3516,13 @@ async function main() {
   const attached = await callTool('browser_pdf_attachments', {
     pdf: merged.path,
     output: path.join(pdfDir, 'attached.pdf'),
+    confirm: true,
     attachments: [{ name: 'source.pdf', path: pdf.path }],
   });
   assert.equal(attached.attachments, 1, 'browser_pdf_attachments did not embed the file.');
   console.log('PASS browser_pdf_merge/split/bookmarks/attachments work live');
 
-  await callTool('browser_select_tab', { tab_id: comprehensiveBatchTab.id });
+  await callTool('browser_select_tab', { confirm: true, tab_id: comprehensiveBatchTab.id });
   const captureRefs = await refreshRefs();
   await callTool('browser_scroll_to', { ref: captureRefs.ref('post-btn') });
   await callTool('browser_click', { ref: captureRefs.ref('post-btn') });
@@ -2575,11 +3533,13 @@ async function main() {
 
   const captureDir = path.join(temp, 'capture-case');
   const capture = await callTool('browser_capture_case', {
+    confirm: true,
     output_dir: captureDir,
     include_bodies: true,
     include_request_body: true,
     include_response_body: true,
     include_source_maps: true,
+    allow_refetch: true,
     maxBodies: 20,
   });
   assert.equal(capture.status, 'complete', `browser_capture_case did not complete: ${JSON.stringify(capture).slice(0, 4000)}`);
@@ -2595,6 +3555,11 @@ async function main() {
     'screenshots/viewport.png',
   ]) {
     assert.ok(captureManifest.files.some((file) => file.path === relative), `Capture manifest missed ${relative}.`);
+  }
+  for (const relative of ['screenshots/full-page.png', 'screenshots/viewport.png']) {
+    const image = PNG.sync.read(await readFile(path.join(captureDir, relative)));
+    assert.ok(image.width > 0 && image.height > 0, `${relative} is not a decodable PNG.`);
+    assert.ok(image.data.length === image.width * image.height * 4, `${relative} has invalid decoded byte length.`);
   }
 
   const captureHar = JSON.parse(await readFile(path.join(captureDir, 'network.har'), 'utf8'));
@@ -2622,7 +3587,21 @@ async function main() {
   console.log('PASS browser_capture_case wrote a redacted evidence bundle with HAR, DOM, scripts, and screenshots');
 
   const reaIndexPath = path.join(temp, 'rea-index.json');
-  execFileSync(process.execPath, [path.join(root, 'scripts/capture-rea.mjs'), captureDir, '--out', reaIndexPath]);
+  const reaEnv = createReaEnvironment(serverEnv, temp);
+  // capture-rea.mjs intentionally has no --confirm CLI flag. Apply the public
+  // browser_rea index policy in the harness before this direct proof, without
+  // inventing protocol/CLI syntax or weakening the registered-file check.
+  await assertLiveCallConfirmed('browser_rea', {
+    action: 'index', capture_dir: captureDir, out: reaIndexPath, confirm: true,
+  });
+  await runRegisteredFile(runtime, process.execPath, [path.join(resourceRoot, 'scripts/capture-rea.mjs'), captureDir, '--out', reaIndexPath], {
+    // The script is absolute; its working directory and all default REA roots
+    // remain inside the synthetic capture root as well.
+    cwd: temp,
+    env: reaEnv,
+    maxBuffer: STDOUT_BUFFER_LIMIT_BYTES,
+    detached: true,
+  });
   const reaIndex = JSON.parse(await readFile(reaIndexPath, 'utf8'));
   assert.equal(reaIndex.schema, 'hermes-browser-rea-handoff/1');
   assert.equal(reaIndex.capture.status, 'complete');
@@ -2632,31 +3611,39 @@ async function main() {
   assert.equal(reaIndex.rea.inspectWebNetworkCapture, 'network.har');
   console.log('PASS capture REA handoff indexes scripts, source maps, and network data');
 
-  const nativeRea = await callTool('browser_rea', { action: 'index', capture_dir: captureDir });
+  const nativeRea = await callTool('browser_rea', { confirm: true, action: 'index', capture_dir: captureDir });
   assert.equal(nativeRea.schema, 'hermes-browser-rea-handoff/1');
   assert.ok(nativeRea.index_file.endsWith(path.join('rea', 'index.json')));
   assert.ok(nativeRea.application.scripts.length > 0);
-  const nativeReaPlan = await callTool('browser_rea', { action: 'plan', capture_dir: captureDir });
+  const nativeReaPlan = await callTool('browser_rea', { confirm: true, action: 'plan', capture_dir: captureDir });
   assert.equal(nativeReaPlan.schema, 'hermes-browser-rea-run-plan/1');
   assert.ok(Array.isArray(nativeReaPlan.commands) && nativeReaPlan.commands.length > 0);
+  const nativeReaRun = await callTool('browser_rea', {
+    action: 'run',
+    capture_dir: captureDir,
+    out_dir: path.join(temp, 'rea-run'),
+    confirm: true,
+  });
+  assert.equal(nativeReaRun.schema, 'hermes-browser-rea-run/1');
+  assert.equal(nativeReaRun.status, 'complete', `REA run did not complete: ${JSON.stringify(nativeReaRun).slice(0, 3000)}`);
   console.log('PASS browser_rea built the native index and REA analysis plan');
 
   const aliasRequests = await callTool('browser_requests', { url_contains: '/api/echo', limit: 20 });
   const aliasList = Array.isArray(aliasRequests) ? aliasRequests : aliasRequests?.requests ?? [];
   assert.ok(aliasList.some((request) => String(request.url ?? '').includes('/api/echo')), 'browser_requests did not expose recent network metadata.');
-  const clearedRequests = await callTool('browser_clear_requests', { tab_id: comprehensiveTab.id });
+  const clearedRequests = await callTool('browser_clear_requests', { confirm: true, tab_id: comprehensiveBatchTab.id });
   assert.equal(clearedRequests.cleared, true, 'browser_clear_requests did not clear network history.');
   const requestsAfter = await callTool('browser_network_list', { url_contains: '/api/echo', limit: 20 });
   assert.equal(requestsAfter.length, 0, 'browser_clear_requests left network history.');
   console.log('PASS browser_requests/browser_clear_requests clear network history');
 
-  const pair = await callTool('browser_pair', {});
+  const pair = await callTool('browser_pair', { confirm: true });
   assert.equal(pair.token, token, 'browser_pair did not return the setup token.');
   assert.equal(typeof pair.tokenPath, 'string', 'browser_pair did not return a token path.');
-  const rotated = await callTool('browser_rotate_token', {});
+  const rotated = await callTool('browser_rotate_token', { confirm: true });
   assert.equal(rotated.rotated, true, 'browser_rotate_token did not rotate the token.');
   assert.ok(!('token' in rotated), 'browser_rotate_token returned the token.');
-  const rotatedPair = await callTool('browser_pair', {});
+  const rotatedPair = await callTool('browser_pair', { confirm: true });
   assert.notEqual(rotatedPair.token, token, 'browser_pair did not return the rotated token.');
   assert.match(rotatedPair.token, /^[0-9a-f]{64}$/, 'The rotated token has an unexpected format.');
   console.log('PASS browser_pair/browser_rotate_token rotate and return a new token');
@@ -2684,54 +3671,48 @@ async function main() {
   assert.match(String(promptGet.messages?.[0]?.content?.text ?? ''), /browser_workflow/, 'MCP prompts/get did not return the workflow prompt.');
   console.log('PASS MCP resources (status/tabs/snapshot) and prompts list/read');
 
+  // All direct-CDP proofs are complete. Stop the initial managed launch so the
+  // existing idle checkpoint below remains a real assertion, then fail closed
+  // against accidental reuse of its direct-proof credential.
+  await stopServerOwnedLaunch({ callTool });
+  managedLaunchCleanupRequired = false;
+  remoteConfig = null;
+
   const launchIdle = await callTool('browser_launch', { action: 'status' });
   assert.equal(launchIdle.running, false, 'browser_launch should start idle.');
+  managedLaunchCleanupRequired = true;
+  managedLaunchController = new AbortController();
   const launchedHeadless = await callTool('browser_launch', {
+    confirm: true,
     action: 'start',
     headless: true,
-    debug_port: 9223,
     url: 'about:blank',
     pair: false,
     timeout_ms: 20000,
-  });
+  }, { signal: managedLaunchController.signal });
   assert.equal(launchedHeadless.running, true, 'browser_launch did not start Chrome.');
   assert.equal(launchedHeadless.paired, false, 'browser_launch pair:false should not pair.');
+  assert.equal(launchedHeadless.transport, 'remote-debugging-pipe', 'browser_launch must use the ephemeral authenticated pipe broker.');
+  assert.match(String(launchedHeadless.endpoint ?? ''), /^http:\/\/127\.0\.0\.1:[0-9]+$/, 'browser_launch did not return its ephemeral broker endpoint.');
   const launchedStatus = await callTool('browser_launch', { action: 'status' });
   assert.equal(launchedStatus.running, true, 'browser_launch status lost the running instance.');
-  const stoppedLaunch = await callTool('browser_launch', { action: 'stop' });
+  const stoppedLaunch = await stopServerOwnedLaunch({ callTool });
+  managedLaunchCleanupRequired = false;
   assert.equal(stoppedLaunch.running, false, 'browser_launch stop did not stop Chrome.');
+  assert.equal(stoppedLaunch.stopped, true, 'browser_launch stop returned stopped:false or an ambiguous result.');
   console.log('PASS browser_launch starts, reports, and stops an isolated headless Chrome');
 }
 
-try {
   await main();
+  runOutcome = 'completed';
 } catch (error) {
-  console.error(`FAIL ${error.message}`);
-  console.error(`Server log:\n${serverStderr.slice(-4000)}`);
-  console.error(`Chrome log:\n${chromeLog.slice(-4000)}`);
-  process.exitCode = 1;
+  runOutcome = 'failed';
+  console.error(`FAIL ${redactLiveOutput(error.message)}`);
+  console.error(`Server log:\n${redactLiveOutput(serverLog.tail(4000))}`);
+  console.error(`Chrome log:\n${redactLiveOutput(chromeLog.tail(4000))}`);
+  if (!watchdog.fired) process.exitCode = 1;
 } finally {
-  try {
-    process.kill(-chrome.pid, 'SIGTERM');
-  } catch {
-    chrome.kill('SIGTERM');
-  }
-  try {
-    process.kill(-server.pid, 'SIGTERM');
-  } catch {
-    server.kill('SIGTERM');
-  }
-  await new Promise((resolve) => { siteServer.close(() => resolve()); });
-  await new Promise((resolve) => { crossServer.close(() => resolve()); });
-  try { wsServer.closeAllClients?.(); wsServer.close(); } catch {}
-  await sleep(300);
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    try {
-      if (!process.env.HERMES_LIVE_KEEP) try { rmSync(temp, { recursive: true, force: true }); } catch {}
-      break;
-    } catch (error) {
-      if (error.code !== 'ENOTEMPTY') throw error;
-      await sleep(100);
-    }
-  }
+  // This finally covers fixture creation, port binding, launch, server spawn,
+  // and main(), not just failures inside main().
+  await cleanup();
 }

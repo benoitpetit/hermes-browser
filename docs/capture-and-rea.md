@@ -22,7 +22,7 @@
 3. Run the REA pass (dry run first, then `--run`):
    ```bash
    node scripts/capture-rea-run.mjs <capture-dir> --out-dir <rea-dir>
-   node scripts/capture-rea-run.mjs <capture-dir> --out-dir <rea-dir> --run
+   node scripts/capture-rea-run.mjs <capture-dir> --out-dir <rea-dir> --run --confirm
    ```
 4. Produce the consolidated report:
    ```bash
@@ -62,10 +62,10 @@ node scripts/capture-rea-run.mjs <capture-dir> --out-dir <rea-dir>
 Real run:
 
 ```bash
-node scripts/capture-rea-run.mjs <capture-dir> --out-dir <rea-dir> --run
+node scripts/capture-rea-run.mjs <capture-dir> --out-dir <rea-dir> --run --confirm
 ```
 
-It runs `analyze-javascript-application` on `scripts/` and `inspect-web-network-capture` on `network.har`, captures stdout/stderr/hashes, and writes `summary.json` with status `complete`/`partial`. Use `--force` to replace a non-empty output directory, `REA_CLI` to override the pinned `npx -y rea-agents@6.7.0` command, and `--json` for machine-readable output. On failure, inspect the evidence/summary; a partial result is better than a silent success.
+It runs `analyze-javascript-application` on `scripts/` and `inspect-web-network-capture` on `network.har`, captures stdout/stderr/hashes, and writes `summary.json` with status `complete`/`partial`. Real execution requires `--run --confirm`; use `--force` to replace a non-empty output directory and `--json` for machine-readable output. REA executes only the exact local `rea-agents@7.2.0` production dependency: runtime `npx`, network-fetched code, and ambient `REA_CLI` overrides are not used. External run/report requires Node.js `^22.23.4 || ^24.22.1 || >=26.12.1`; unsupported runtimes return `REA_NODE_UNSUPPORTED`, and a core-only/missing installation returns `REA_DEPENDENCIES_MISSING` with reviewed-installer remediation. On failure, inspect the evidence/summary; a partial result is better than a silent success.
 
 Consolidated report:
 
@@ -100,5 +100,5 @@ Delete bundles/evidence when no longer needed; keep them local and do not commit
 - Bodies/source maps are opt-in; source maps are not redacted because they can contain original source.
 - HAR is evidence, not a replayable archive; network data may be sensitive.
 - Keep bundles/REA evidence local; do not commit them.
-- The REA pass may use npx/network; override the pinned CLI with `REA_CLI` if needed.
+- The REA pass is local/offline and pinned to `rea-agents@7.2.0`; it does not use runtime `npx`, network-fetched code, or `REA_CLI`. Install locked production dependencies with the reviewed installer (or `npm ci` in a source checkout) before run/report.
 - If a capture is partial, fix the specific section/limits and recapture rather than claiming the bundle is complete.

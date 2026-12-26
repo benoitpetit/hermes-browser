@@ -103,7 +103,7 @@ export function buildSetupStatus({
     nextSteps.push('No pairing token is configured yet. Ask Hermes to generate one, or run the setup/pairing command in the Hermes Browser project, then paste it into Extension options.');
   }
   if (!connected) {
-    nextSteps.push('Fastest path: run hermes-browser-setup in a terminal; it checks Chrome, asks before installing the bundled extension, copies the token, and waits for pairing.');
+    nextSteps.push('Fastest path: run hermes-browser-setup in a terminal; it checks Chrome, asks before installing the bundled extension, and waits for pairing. The pairing token is not displayed or copied by default: clipboard copy requires an explicit default-no approval, and the token is revealed only on demand via node scripts/setup-bridge.mjs --show-token. If you approved a copy, clear the clipboard after pairing.');
   }
 
   return {

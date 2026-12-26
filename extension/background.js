@@ -14,9 +14,6 @@ import {
   previewResponseBody,
   isResponseBodyPreviewTruncated,
   redactUrl,
-  redactBookmarkItem,
-  redactCookie,
-  redactHistoryItem,
   summarizeTab,
   reconcileSelectedTabId,
   chooseDefaultTabId,
@@ -27,7 +24,25 @@ import {
   mouseButtonBits,
   waitForTabUrl,
 } from './helpers.mjs';
-import { assertStorageKvConfirmed, buildStorageKvExpression } from './storage-kv.mjs';
+import {
+  assertSec13BatchConfirmed,
+  assertSec13PolicyConfirmed,
+  sec13BatchStepPolicy,
+  sec13BridgePolicy,
+  sec13DryRunPlan,
+} from './sec13-policy.mjs';
+import {
+  operationEnforcement,
+  resolveOperationTab,
+  assertUniqueTabIds,
+  requireValidTabIds,
+  createAttachedTabGuard,
+  ENFORCEMENT_BROWSER,
+} from './tab-policy.mjs';
+import { assertHttpOnlyUrl } from './url-policy.mjs';
+import { redactTitleText, redactTabRecord, sanitizeErrorText } from './metadata-policy.mjs';
+import { validateUploadRequest } from './upload-policy.mjs';
+import { computeBridgeProof, sendBridgeMessage } from './bridge-transport.mjs';
 import {
   clearRequestLog,
   createRequestLog,
@@ -35,7 +50,16 @@ import {
   recordRequest as recordLogRequest,
 } from './request-log.mjs';
 import { collectPage } from './page-controls.mjs';
-import { buildInterceptorSource } from './ws-interceptor.mjs';
+import {
+  buildInterceptorSource,
+  buildRestorationSource,
+  sanitizeWsEvent,
+  normalizeCdpWsEvent,
+  createWsCorroborator,
+  wsRecoveryKey,
+  buildWsRecoveryEntry,
+  parseWsRecoveryEntries,
+} from './ws-interceptor.mjs';
 import {
   resolveFrameControlTarget,
   scopeControlReferences,
@@ -52,6 +76,19 @@ import {
   visualShowExpression,
 } from './visual-overlay.mjs';
 import { withVisualAction as runVisualAction } from './visual-actions.mjs';
+import { createRuntimeTraceAlias } from './runtime-trace-alias.mjs';
+import { createEmulationHandler } from './emulation.mjs';
+import { createHistoryHandler } from './history.mjs';
+import { createNetworkConditionsHandler } from './network-conditions.mjs';
+import { createWindowHandler } from './windows.mjs';
+import { createBookmarkHandler } from './bookmarks.mjs';
+import { createSessionHandler } from './sessions.mjs';
+import { createPdfHandler } from './pdf.mjs';
+import { createDownloadHandler } from './downloads.mjs';
+import { createCookieHandler } from './cookies.mjs';
+import { createStorageKvHandler } from './storage-kv-handler.mjs';
+import { createNetworkInterceptHandler } from './network-intercept.mjs';
+import { boundResult } from './result-bounds.mjs';
 
 let bridgePort = DEFAULT_BRIDGE_PORT;
 let BRIDGE_URL = bridgeWebSocketUrl(bridgePort);
@@ -67,9 +104,64 @@ const interceptRules = new Map();
 const interceptEnabled = new Set();
 const wsIntercepts = new Map();
 const MAX_WS_EVENTS = 500;
-const traceSessions = new Map();
+const runtimeTraceAlias = createRuntimeTraceAlias({
+  sendCommand: (tabId, method, params) => chrome.debugger.sendCommand({ tabId }, method, params),
+  detach: (tabId) => chrome.debugger.detach({ tabId }),
+});
+const networkConditions = createNetworkConditionsHandler({
+  sendCommand: (tabId, method, params) => chrome.debugger.sendCommand({ tabId }, method, params),
+});
+const emulation = createEmulationHandler({
+  sendCommand: (tabId, method, params) => params === undefined
+    ? chrome.debugger.sendCommand({ tabId }, method)
+    : chrome.debugger.sendCommand({ tabId }, method, params),
+  getTab: (tabId) => chrome.tabs.get(tabId),
+  getAttachedTargetId: (tabId) => attachedTargets.get(tabId) ?? null,
+  resolveTargetId: (tabId) => resolvePageTargetId(tabId),
+  redactUrl,
+  redactTitleText,
+});
+const historyTools = createHistoryHandler({ history: chrome.history });
+const windowTools = createWindowHandler({ windows: chrome.windows });
+const bookmarkTools = createBookmarkHandler({ bookmarks: chrome.bookmarks });
+const sessionTools = createSessionHandler({ sessions: chrome.sessions });
+const pdfTools = createPdfHandler({
+  sendCommand: (tabId, method, params) => chrome.debugger.sendCommand({ tabId }, method, params),
+});
+const downloadTools = createDownloadHandler({ downloads: chrome.downloads });
+const cookieTools = createCookieHandler({
+  getTab: (tabId) => chrome.tabs.get(tabId),
+  sendCommand: (tabId, method, params) => chrome.debugger.sendCommand({ tabId }, method, params),
+  isolatedContext: (tabId) => isolatedContext(tabId),
+  evaluateInContext: (tabId, expression, contextId) => evaluateInContext(tabId, expression, contextId),
+});
+const storageKvTools = createStorageKvHandler({
+  getTab: (tabId) => chrome.tabs.get(tabId),
+  sendCommand: (tabId, method, params) => chrome.debugger.sendCommand({ tabId }, method, params),
+  isolatedContext: (tabId) => isolatedContext(tabId),
+});
+// The intercept state maps and lifecycle functions remain owned by this module
+// (shared with the fetch-paused handler, WS recovery, and detach cleanup); they
+// are passed by reference so the handler operates on the exact same state.
+const networkInterceptTools = createNetworkInterceptHandler({
+  resolveRoutedTabId: (method, params) => resolveRoutedTabId(method, params),
+  requireAttached: (tabId) => requireAttached(tabId),
+  wsIntercepts,
+  interceptRules,
+  interceptEnabled,
+  maxWsEvents: MAX_WS_EVENTS,
+  redactWsEvent: (event) => redactWsEvent(event),
+  normalizeInterceptRule: (rule, index) => normalizeInterceptRule(rule, index),
+  enableFetchInterception: (tabId) => enableFetchInterception(tabId),
+  disableFetchInterception: (tabId) => disableFetchInterception(tabId),
+  installWsInterceptor: (tabId, rules) => installWsInterceptor(tabId, rules),
+  uninstallWsInterceptor: (tabId) => uninstallWsInterceptor(tabId),
+});
 const controlRefs = new Map();
 const isolatedContexts = new Map();
+// Defense-in-depth bound on the isolated-world context cache (keyed by tabId;
+// entries are also invalidated on navigation and removed on detach).
+const MAX_ISOLATED_CONTEXTS = 200;
 const visualContexts = new Map();
 const dialogState = new Map();
 const consoleLogs = new Map();
@@ -80,10 +172,15 @@ let reconnectDelay = 1000;
 let connecting = false;
 let selectedTabId = null;
 let bridgeOnline = false;
+// SEC-13: true only after the server's auth_ok confirms the nonce+HMAC proof.
+// An open socket alone is NOT an authorized bridge, so status reporting must
+// not claim "online" before the handshake completes.
+let bridgeAuthenticated = false;
 let lastOfflineWarning = 0;
 
 function send(message) {
-  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+  if (socket?.readyState === WebSocket.OPEN) return sendBridgeMessage(socket, message);
+  return false;
 }
 
 const STREAM_METHODS = new Set([
@@ -215,43 +312,286 @@ async function disableFetchInterception(tabId) {
 
 const wsRules = (rules) => (Array.isArray(rules) ? rules.filter((rule) => ['auto', 'websocket', 'webtransport', 'both'].includes(rule.protocol)) : []);
 
-async function installWsInterceptor(tabId, rules) {
-  const ws = wsRules(rules);
-  if (ws.length === 0) {
-    await uninstallWsInterceptor(tabId);
-    return null;
+// A tab's page session, CDP resources, live registry entry, and recovery
+// storage are one lifecycle. Serialize changes per tab so a late restoration
+// cannot reinsert an old entry over a newer install or detach.
+const wsLifecycleTails = new Map();
+
+function enqueueWsLifecycle(tabId, operation) {
+  const previous = wsLifecycleTails.get(tabId) ?? Promise.resolve();
+  const run = previous.catch(() => {}).then(operation);
+  const tail = run.then(() => undefined, () => undefined);
+  wsLifecycleTails.set(tabId, tail);
+  return run.finally(() => {
+    if (wsLifecycleTails.get(tabId) === tail) wsLifecycleTails.delete(tabId);
+  });
+}
+
+function wsRecoveryState(entry) {
+  return {
+    bindingName: entry.bindingName,
+    scriptId: entry.scriptId,
+    sessionId: entry.sessionId,
+    events: [],
+    rules: [],
+    corroborator: createWsCorroborator(),
+  };
+}
+
+function sameWsRecoveryIdentity(state, entry) {
+  return Boolean(state && entry
+    && state.sessionId === entry.sessionId
+    && state.bindingName === entry.bindingName
+    && state.scriptId === entry.scriptId);
+}
+
+async function readWsRecovery(tabId) {
+  const key = wsRecoveryKey(tabId);
+  const stored = await chrome.storage.session.get(key);
+  if (!stored || stored[key] === undefined) return null;
+  const entry = parseWsRecoveryEntries({ [key]: stored[key] }).find((candidate) => candidate.tabId === tabId);
+  if (!entry) throw new Error('Invalid WebSocket interceptor recovery metadata.');
+  return entry;
+}
+
+function wsReplacementRefused(detail = 'restoration failed') {
+  return new Error(`Existing WebSocket interceptor ${detail}; replacement was refused to preserve recovery metadata.`);
+}
+
+async function prepareWsReplacement(tabId) {
+  const previousState = wsIntercepts.get(tabId) ?? null;
+  let persisted;
+  try {
+    persisted = await readWsRecovery(tabId);
+  } catch {
+    throw wsReplacementRefused('recovery metadata could not be verified');
   }
-  await uninstallWsInterceptor(tabId);
+  if (previousState && persisted && !sameWsRecoveryIdentity(previousState, persisted)) {
+    throw wsReplacementRefused('recovery identity does not match the live session');
+  }
+  if (!previousState && persisted) {
+    // A worker restart or failed detach can leave only the persisted entry.
+    // Try to clean that exact session before issuing any new side effect. On
+    // failure it remains recovery-only (not a false live map entry).
+    wsIntercepts.set(tabId, wsRecoveryState(persisted));
+    const restored = await uninstallWsInterceptorLocked(tabId, { strictCleanup: true });
+    if (restored !== true) throw wsReplacementRefused();
+    return;
+  }
+  if (previousState) {
+    // Unlike a standalone uninstall, a failed replacement must not remove the
+    // old binding/script and then reinsert a live map entry without them.
+    const restored = await uninstallWsInterceptorLocked(tabId, { preserveOnFailure: true, strictCleanup: true });
+    if (restored !== true) throw wsReplacementRefused();
+  }
+}
+
+async function installWsInterceptorLocked(tabId, rules) {
+  const ws = wsRules(rules);
+  await prepareWsReplacement(tabId);
+  if (ws.length === 0) return null;
   const bindingName = `hermes_ws_${tabId}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
   const sessionId = bindingName;
   const source = buildInterceptorSource({ bindingName, rules: ws, sessionId, maxEvents: MAX_WS_EVENTS });
   await chrome.debugger.sendCommand({ tabId }, 'Runtime.enable');
   await chrome.debugger.sendCommand({ tabId }, 'Runtime.addBinding', { name: bindingName });
-  const { scriptId } = await chrome.debugger.sendCommand({ tabId }, 'Page.addScriptToEvaluateOnNewDocument', { source });
-  await chrome.debugger.sendCommand({ tabId }, 'Runtime.evaluate', { expression: source, awaitPromise: false });
-  const state = { bindingName, scriptId, sessionId, events: [], rules: ws };
+  // CDP returns the new-document script's id as `identifier` (NOT `scriptId`);
+  // reading the wrong field leaves it empty, which silently disables both
+  // removal and worker-restart recovery (recovery entries require a non-empty
+  // script id). Accept `scriptId` only as a legacy fallback and fail loudly
+  // when neither is present.
+  let scriptId = '';
+  try {
+    const addedScript = await chrome.debugger.sendCommand({ tabId }, 'Page.addScriptToEvaluateOnNewDocument', { source });
+    scriptId = String(addedScript?.identifier ?? addedScript?.scriptId ?? '');
+    if (!scriptId) {
+      throw new Error('Page.addScriptToEvaluateOnNewDocument returned no script identifier; cannot install a removable interceptor.');
+    }
+    const evaluation = await chrome.debugger.sendCommand({ tabId }, 'Runtime.evaluate', { expression: source, awaitPromise: false });
+    if (evaluation?.exceptionDetails) {
+      throw new Error('WebSocket interceptor page evaluation failed with exceptionDetails; installation was rolled back.');
+    }
+  } catch (error) {
+    // Best-effort rollback of a partial install. Once the binding exists, any
+    // later failure (addScript, missing identifier, or the current-document
+    // evaluate) must not leave an orphaned binding or a new-document script
+    // that would keep wrapping future documents with no wsIntercepts state or
+    // recovery entry able to clean them up. Each rollback step is best-effort
+    // and the ORIGINAL error is rethrown unchanged. No in-memory state or
+    // recovery entry has been written yet, so nothing else needs cleanup.
+    if (scriptId) {
+      await chrome.debugger.sendCommand({ tabId }, 'Page.removeScriptToEvaluateOnNewDocument', { identifier: scriptId }).catch(() => {});
+    }
+    await chrome.debugger.sendCommand({ tabId }, 'Runtime.removeBinding', { name: bindingName }).catch(() => {});
+    throw error;
+  }
+  const state = { bindingName, scriptId, sessionId, events: [], rules: ws, corroborator: createWsCorroborator() };
   wsIntercepts.set(tabId, state);
+  // Persist only the non-secret metadata needed to restore the page if this
+  // worker restarts before a controlled cleanup runs.
+  try {
+    await chrome.storage.session.set({ [wsRecoveryKey(tabId)]: buildWsRecoveryEntry(tabId, state) });
+  } catch {
+    // Session storage unavailable; in-memory state still works.
+  }
   return { binding_name: bindingName, script_id: scriptId, session_id: sessionId, rules: ws };
 }
 
-async function uninstallWsInterceptor(tabId) {
+async function installWsInterceptor(tabId, rules) {
+  return enqueueWsLifecycle(tabId, () => installWsInterceptorLocked(tabId, rules));
+}
+
+async function uninstallWsInterceptorLocked(tabId, { preserveOnFailure = false, strictCleanup = false } = {}) {
   const state = wsIntercepts.get(tabId);
-  if (!state) return;
-  wsIntercepts.delete(tabId);
-  await chrome.debugger.sendCommand({ tabId }, 'Page.removeScriptToEvaluateOnNewDocument', { scriptId: state.scriptId }).catch(() => {});
+  if (!state) return true;
+  if (!preserveOnFailure) wsIntercepts.delete(tabId);
+  // Restore already-loaded pages (no navigation required) while the debugger
+  // session still exists, then remove the new-document script and binding so
+  // future documents start clean. Each step is best-effort: the tab may be
+  // navigating or gone.
+  let restored = false;
+  try {
+    const response = await chrome.debugger.sendCommand({ tabId }, 'Runtime.evaluate', {
+      expression: buildRestorationSource({ sessionId: state.sessionId }),
+      awaitPromise: false,
+    });
+    // CDP resolves Runtime.evaluate even when page JS returns false or throws.
+    // Only an explicit boolean true proves that this session was restored;
+    // otherwise retain the recovery entry so a later pass can retry safely.
+    restored = !response?.exceptionDetails && response?.result?.value === true;
+  } catch {
+    // No live debugger session (unexpected detach, dead target): keep the
+    // persisted recovery entry so a later recovery pass can retry.
+  }
+  // A replacement that cannot restore the old page keeps the complete old
+  // live session, including its event resources, for a later retry.
+  if (preserveOnFailure && !restored) return false;
+  if (preserveOnFailure) wsIntercepts.delete(tabId);
+  if (strictCleanup) {
+    // Replacement and recovery may publish/forget a session only after every
+    // old resource is gone. Any incomplete remainder stays recovery-only;
+    // standalone uninstall deliberately retains its separate best-effort contract.
+    let cleanupFailed = false;
+    try {
+      await chrome.debugger.sendCommand({ tabId }, 'Page.removeScriptToEvaluateOnNewDocument', { identifier: state.scriptId });
+    } catch {
+      cleanupFailed = true;
+    }
+    try {
+      await chrome.debugger.sendCommand({ tabId }, 'Runtime.removeBinding', { name: state.bindingName });
+    } catch {
+      cleanupFailed = true;
+    }
+    if (cleanupFailed) {
+      throw new Error('Existing WebSocket interceptor resource cleanup failed; replacement was refused to preserve recovery metadata.');
+    }
+    // Resource cleanup can be complete while page restoration is still
+    // unresolved. Keep the recovery identity so a later pass can retry it.
+    if (!restored) return false;
+    try {
+      await chrome.storage.session.remove(wsRecoveryKey(tabId));
+    } catch {
+      throw new Error('Existing WebSocket interceptor recovery cleanup failed; replacement was refused because the cleanup outcome is uncertain.');
+    }
+    return true;
+  }
+  // Standalone uninstall retains its established best-effort behavior. CDP
+  // names both the return field and the removal parameter `identifier`;
+  // passing `scriptId` here is rejected with Invalid parameters and would
+  // leave the new-document script installed for future documents.
+  await chrome.debugger.sendCommand({ tabId }, 'Page.removeScriptToEvaluateOnNewDocument', { identifier: state.scriptId }).catch(() => {});
   await chrome.debugger.sendCommand({ tabId }, 'Runtime.removeBinding', { name: state.bindingName }).catch(() => {});
+  if (restored) {
+    try {
+      await chrome.storage.session.remove(wsRecoveryKey(tabId));
+    } catch {
+      // Session storage unavailable; nothing else to clean up.
+    }
+  }
+  return restored;
+}
+
+async function uninstallWsInterceptor(tabId) {
+  return enqueueWsLifecycle(tabId, () => uninstallWsInterceptorLocked(tabId));
 }
 
 function handleWsBinding(tabId, params) {
   const state = wsIntercepts.get(tabId);
   if (!state || params?.name !== state.bindingName) return;
+  const event = sanitizeWsEvent(String(params?.payload ?? ''), state.sessionId);
+  if (!event) return;
+  // Page-binding payloads are page-attested, not browser-attested: any page
+  // script can call the binding directly with a well-formed payload. They
+  // always start trusted:false; only matching browser-generated CDP Network
+  // WebSocket evidence for this tab/session can corroborate them (REL-11).
+  const stored = { ...event, trusted: false, at: new Date().toISOString() };
+  state.events.push(stored);
+  if (state.events.length > MAX_WS_EVENTS) state.events.splice(0, state.events.length - MAX_WS_EVENTS);
+  const match = state.corroborator?.addBinding(stored);
+  if (match?.trusted) {
+    stored.trusted = true;
+    stored.cdp_request_id = match.requestId;
+  }
+}
+
+function handleWsCdpEvent(tabId, method, params) {
+  const state = wsIntercepts.get(tabId);
+  if (!state?.corroborator) return;
+  const evidence = normalizeCdpWsEvent(method, params);
+  if (!evidence) return;
+  for (const event of state.corroborator.addCdp(evidence)) {
+    event.trusted = true;
+    event.cdp_request_id = evidence.requestId;
+  }
+}
+
+async function dropWsRecovery(tabId) {
   try {
-    const event = JSON.parse(String(params.payload ?? '{}'));
-    if (!event || typeof event !== 'object') return;
-    state.events.push({ ...event, at: new Date().toISOString() });
-    if (state.events.length > MAX_WS_EVENTS) state.events.splice(0, state.events.length - MAX_WS_EVENTS);
+    await chrome.storage.session.remove(wsRecoveryKey(tabId));
   } catch {
-    // Ignore malformed binding payloads; the interceptor stays usable.
+    // Session storage unavailable; nothing else to clean up.
+  }
+}
+
+// Runs on worker restart via recoverAttachedTabs. Rebuilds just enough state
+// to perform the same idempotent cleanup for interceptor sessions that may
+// still be wrapped in a page, then forgets them. Entries whose tab disappeared
+// cannot be restored and are dropped; entries without a live debugger session
+// stay persisted for a later recovery pass.
+async function recoverWsInterceptors() {
+  let stored;
+  try {
+    stored = await chrome.storage.session.get(null);
+  } catch {
+    return;
+  }
+  for (const snapshot of parseWsRecoveryEntries(stored)) {
+    try {
+      await enqueueWsLifecycle(snapshot.tabId, async () => {
+        // Re-read after waiting for the tab queue: the snapshot may be stale
+        // because a replacement or detach completed while recovery waited.
+        const entry = await readWsRecovery(snapshot.tabId);
+        // The snapshot itself is the recovery authorization. If a replacement
+        // changed the entry while this operation waited, this pass must not
+        // adopt and tear down the newer session.
+        if (!entry || !sameWsRecoveryIdentity(snapshot, entry)) return;
+        const tabExists = await chrome.tabs.get(entry.tabId).then(() => true).catch(() => false);
+        if (!tabExists) {
+          await dropWsRecovery(entry.tabId);
+          return;
+        }
+        if (!attachedTabs.has(entry.tabId)) return;
+        const live = wsIntercepts.get(entry.tabId);
+        // Never tear down a newer live session because an old recovery
+        // snapshot happened to be read before it was installed.
+        if (live && !sameWsRecoveryIdentity(live, snapshot)) return;
+        if (!live) wsIntercepts.set(entry.tabId, wsRecoveryState(entry));
+        await uninstallWsInterceptorLocked(entry.tabId, { strictCleanup: true });
+      });
+    } catch {
+      // Malformed or unavailable recovery evidence stays persisted for a
+      // later pass; recovery must not turn it into a new side effect.
+    }
   }
 }
 
@@ -296,35 +636,6 @@ async function handleFetchPaused(tabId, params) {
   }
 }
 
-function summarizeCpuProfile(profile) {
-  const nodes = new Map((profile.nodes ?? []).map((node) => [node.id, node]));
-  const totals = new Map();
-  for (const node of profile.nodes ?? []) {
-    const frame = node.callFrame ?? {};
-    const key = `${String(frame.functionName || '(anonymous)')}\u0000${String(frame.url || '')}\u0000${String(frame.lineNumber ?? '')}`;
-    const entry = totals.get(key) ?? { function: String(frame.functionName || '(anonymous)').slice(0, 200), url: redactUrl(String(frame.url || '')).slice(0, 500), line: Number(frame.lineNumber ?? 0), hits: 0 };
-    entry.hits += Number(node.hitCount ?? 0);
-    totals.set(key, entry);
-  }
-  const top_functions = [...totals.values()].sort((a, b) => b.hits - a.hits).slice(0, 20);
-  return {
-    samples_count: Array.isArray(profile.samples) ? profile.samples.length : 0,
-    node_count: nodes.size,
-    top_functions,
-  };
-}
-
-function summarizeTraceEvents(events) {
-  const counts = new Map();
-  for (const event of events) {
-    const name = String(event?.name ?? '').slice(0, 120);
-    if (!name) continue;
-    counts.set(name, (counts.get(name) ?? 0) + 1);
-  }
-  const top_events = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20).map(([name, count]) => ({ name, count }));
-  return { event_count: events.length, top_events };
-}
-
 const SAVED_GROUPS_KEY = 'savedTabGroups';
 
 async function loadSavedTabGroups() {
@@ -355,15 +666,35 @@ async function recoverAttachedTabs() {
     const stored = await chrome.storage.session.get(['attachedTabIds', 'selectedTabId']);
     const remembered = new Set((stored.attachedTabIds ?? []).filter((id) => Number.isInteger(id) && id > 0));
     const targets = await chrome.debugger.getTargets();
-    const valid = new Set(targets.filter((target) => target.attached && target.type === 'page' && Number.isInteger(target.tabId) && remembered.has(target.tabId)).map((target) => target.tabId));
+    const candidates = new Set(targets.filter((target) => target.attached && target.type === 'page' && Number.isInteger(target.tabId) && remembered.has(target.tabId)).map((target) => target.tabId));
     attachedTabs.clear();
-    for (const tabId of valid) attachedTabs.set(tabId, true);
+    attachedTargets.clear();
+    const valid = new Set();
+    for (const tabId of candidates) {
+      try {
+        // debugger sessions and storage.session survive an MV3 worker restart,
+        // but the in-memory target map does not. Re-resolve every target on its
+        // OWN session; browser-wide order, URL, and title are never identity.
+        const targetId = await resolvePageTargetId(tabId);
+        attachedTabs.set(tabId, true);
+        attachedTargets.set(tabId, targetId);
+        valid.add(tabId);
+      } catch (error) {
+        // A recovered tab without an exact stable target id must not be exposed
+        // as attached: server-side CDP operations would otherwise fail later or
+        // risk operating without the identity preflight they require.
+        console.warn(`Hermes Browser: could not restore target identity for tab ${tabId}; detaching it.`, error);
+        await chrome.debugger.detach({ tabId }).catch(() => {});
+        await updateBadge(tabId, false);
+      }
+    }
     selectedTabId = reconcileSelectedTabId(stored.selectedTabId, valid);
     await saveAttachedTabs();
     for (const tabId of valid) {
       await updateBadge(tabId, true);
       await activateControlOverlay(tabId);
     }
+    await recoverWsInterceptors();
   } catch (error) {
     console.warn('Hermes Browser: could not restore attached tabs.', error);
   }
@@ -400,7 +731,10 @@ async function connectBridge() {
   }
   let candidate;
   try {
-    candidate = new WebSocket(BRIDGE_URL, ['hermes-browser-v1', `hb.${bridgeToken}`]);
+    // SEC-13: the subprotocol offer is NON-SECRET. The pairing token never
+    // appears in the subprotocol, the URL, or any frame; it only keys the
+    // single-use HMAC-SHA256 proof answered to the server's nonce challenge.
+    candidate = new WebSocket(BRIDGE_URL, ['hermes-browser-v1']);
   } catch {
     connecting = false;
     void setBridgeOnline(false);
@@ -408,39 +742,81 @@ async function connectBridge() {
     return;
   }
   socket = candidate;
-  candidate.addEventListener('open', async () => {
+  bridgeAuthenticated = false;
+  let authenticated = false;
+  let challengeAnswered = false;
+  candidate.addEventListener('open', () => {
     connecting = false;
     reconnectDelay = 1000;
-    const manifest = chrome.runtime.getManifest();
-    candidate.send(JSON.stringify({
-      type: 'hello',
-      extension: {
-        id: chrome.runtime.id,
-        name: String(manifest.name ?? ''),
-        version: String(manifest.version ?? ''),
-        manifestVersion: Number(manifest.manifest_version ?? 0),
-      },
-    }));
-    void setBridgeOnline(true);
-    await recoverAttachedTabs();
-    await broadcastAttachedTabs();
-    if (keepAliveTimer) clearInterval(keepAliveTimer);
-    keepAliveTimer = setInterval(() => {
-      if (candidate.readyState === WebSocket.OPEN) candidate.send(JSON.stringify({ type: 'ping' }));
-    }, 20_000);
+    // SEC-13: hello / online / keepAlive wait for the server's auth_ok (see
+    // the message handler); an open socket is NOT yet an authorized bridge.
   });
   candidate.addEventListener('message', (event) => {
     let message;
     try { message = JSON.parse(event.data); } catch { return; }
+    if (message?.type === 'auth_challenge') {
+      // Answer only the first well-formed challenge on this connection; a
+      // malformed or replayed challenge never produces proof material.
+      if (authenticated || challengeAnswered) return;
+      if (typeof message.nonce !== 'string' || !/^[0-9a-f]{64}$/.test(message.nonce)) return;
+      challengeAnswered = true;
+      void computeBridgeProof(bridgeToken, message.nonce).then(
+        (proof) => {
+          if (candidate.readyState !== WebSocket.OPEN || authenticated) return;
+          candidate.send(JSON.stringify({ type: 'auth_response', proof }));
+        },
+        () => candidate.close(),
+      );
+      return;
+    }
+    if (message?.type === 'auth_ok') {
+      if (authenticated) return;
+      authenticated = true;
+      bridgeAuthenticated = true;
+      void (async () => {
+        const manifest = chrome.runtime.getManifest();
+        candidate.send(JSON.stringify({
+          type: 'hello',
+          extension: {
+            id: chrome.runtime.id,
+            name: String(manifest.name ?? ''),
+            version: String(manifest.version ?? ''),
+            manifestVersion: Number(manifest.manifest_version ?? 0),
+          },
+        }));
+        void setBridgeOnline(true);
+        await recoverAttachedTabs();
+        await broadcastAttachedTabs();
+        // The socket may have closed or been superseded while recovery was in
+        // flight; never arm keepAlive for a dead or no-longer-current socket.
+        if (!authenticated || candidate.readyState !== WebSocket.OPEN || socket !== candidate) return;
+        if (keepAliveTimer) clearInterval(keepAliveTimer);
+        keepAliveTimer = setInterval(() => {
+          if (candidate.readyState === WebSocket.OPEN) candidate.send(JSON.stringify({ type: 'ping' }));
+        }, 20_000);
+      })().catch(() => candidate.close());
+      return;
+    }
     if (message?.type !== 'request' || typeof message.id !== 'string' || typeof message.method !== 'string') return;
     void handleRequest(message).then(
       (result) => send({ type: 'response', id: message.id, ok: true, result }),
-      (error) => send({ type: 'response', id: message.id, ok: false, error: error instanceof Error ? error.message : String(error) }),
+      (error) => send({
+        type: 'response',
+        id: message.id,
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+        // Structured error codes propagate only when they match the broker's
+        // accepted SCREAMING_SNAKE_CASE shape (src/bridge-broker.mjs); anything
+        // else stays a plain message so no internal code leaks by accident.
+        ...(typeof error?.code === 'string' && /^[A-Z0-9_]{1,80}$/.test(error.code) ? { code: error.code } : {}),
+      }),
     );
   });
   candidate.addEventListener('error', () => candidate.close());
   candidate.addEventListener('close', () => {
     connecting = false;
+    authenticated = false;
+    bridgeAuthenticated = false;
     if (socket === candidate) socket = null;
     if (keepAliveTimer) clearInterval(keepAliveTimer);
     void setBridgeOnline(false);
@@ -461,9 +837,9 @@ async function broadcastAttachedTabs() {
   for (const tabId of attachedTabs.keys()) {
     try {
       const page = await evaluate(tabId, '({ title: document.title, url: location.href })');
-      tabs.push({ id: tabId, title: String(page.title ?? '').slice(0, 300), url: redactUrl(String(page.url ?? '')).slice(0, 2000), selected: tabId === selectedTabId });
+      tabs.push({ id: tabId, title: redactTitleText(String(page.title ?? ''), 300), url: redactUrl(String(page.url ?? '')).slice(0, 2000), selected: tabId === selectedTabId, target_id: targetIdFor(tabId) });
     } catch {
-      tabs.push({ id: tabId, title: '', url: '', selected: tabId === selectedTabId });
+      tabs.push({ id: tabId, title: '', url: '', selected: tabId === selectedTabId, target_id: targetIdFor(tabId) });
     }
   }
   send({ type: 'attached_tabs', tabs });
@@ -523,7 +899,17 @@ async function attachActiveTab(tab, { select = true } = {}) {
     await chrome.debugger.detach(target).catch(() => {});
     attachResult = await chrome.debugger.attach(target, '1.3');
   }
-  const targetId = attachResult ? String(attachResult) : await resolvePageTargetId(tabId);
+  let targetId;
+  try {
+    // chrome.debugger.attach resolves void, so the stable target id is resolved
+    // explicitly and exactly (SEC-08). Failure here fails the attach closed.
+    targetId = attachResult ? String(attachResult) : await resolvePageTargetId(tabId);
+  } catch (error) {
+    // Fail closed: never leave an attached session that would report a wrong or
+    // absent stable target id (the server keys CDP connections off target_id).
+    await chrome.debugger.detach(target).catch(() => {});
+    throw error;
+  }
   if (targetId) attachedTargets.set(tabId, targetId);
   try {
     await chrome.debugger.sendCommand(target, 'Page.enable');
@@ -547,13 +933,21 @@ async function attachActiveTab(tab, { select = true } = {}) {
 }
 
 async function resolvePageTargetId(tabId) {
-  try {
-    const { targetInfos = [] } = await chrome.debugger.sendCommand({ tabId }, 'Target.getTargets');
-    const page = targetInfos.find((info) => info.type === 'page' && info.targetId);
-    return page ? String(page.targetId) : null;
-  } catch {
-    return null;
+  // SEC-08: chrome.debugger.attach returns void, so the stable target id must be
+  // resolved explicitly and EXACTLY. Use the SESSION-SCOPED Target.getTargetInfo
+  // (sent on this tab's own debugger session), which returns only the attached
+  // tab's current target. Never use the browser-wide Target.getTargets first-page
+  // pick — with multiple pages open it can select another tab's target — and
+  // never match by URL/title. A missing, ambiguous, non-page, or stale current
+  // target fails closed (throws) rather than guessing.
+  const { targetInfo } = await chrome.debugger.sendCommand({ tabId }, 'Target.getTargetInfo');
+  if (!targetInfo || typeof targetInfo.targetId !== 'string' || targetInfo.targetId.length === 0) {
+    throw new Error('Could not resolve a stable target id for the attached tab (missing or ambiguous current target); refusing to guess.');
   }
+  if (targetInfo.type !== 'page') {
+    throw new Error(`Attached target is not a page (type=${String(targetInfo.type ?? 'unknown')}); refusing to use a non-page target.`);
+  }
+  return String(targetInfo.targetId);
 }
 
 async function ensureAttached(tabId) {
@@ -566,9 +960,30 @@ async function ensureAttached(tabId) {
 
 async function detachTab(tabId) {
   if (!attachedTabs.has(tabId)) return;
-  await clearControlOverlay(tabId);
-  await chrome.debugger.detach({ tabId }).catch(() => {});
-  removeAttachedTab(tabId);
+  await enqueueWsLifecycle(tabId, async () => {
+    if (!attachedTabs.has(tabId)) return;
+    await clearControlOverlay(tabId);
+    // Restore WebSocket/WebTransport constructors in already-loaded pages before
+    // the debugger session (and with it the ability to evaluate) goes away.
+    if (wsIntercepts.has(tabId)) {
+      await uninstallWsInterceptorLocked(tabId);
+    } else {
+      // A prior failed detach may have left only recovery storage. Make a
+      // best-effort attempt before giving up the debugger session; if it
+      // fails, retain that entry for a later recovery pass.
+      try {
+        const entry = await readWsRecovery(tabId);
+        if (entry) {
+          wsIntercepts.set(tabId, wsRecoveryState(entry));
+          await uninstallWsInterceptorLocked(tabId);
+        }
+      } catch {
+        // Detach remains best-effort; never discard the recovery evidence.
+      }
+    }
+    await chrome.debugger.detach({ tabId }).catch(() => {});
+    removeAttachedTab(tabId);
+  });
 }
 
 function removeAttachedTab(tabId) {
@@ -580,12 +995,15 @@ function removeAttachedTab(tabId) {
   interceptRules.delete(tabId);
   interceptEnabled.delete(tabId);
   wsIntercepts.delete(tabId);
-  traceSessions.delete(tabId);
+  runtimeTraceAlias.remove(tabId);
   controlRefs.delete(tabId);
   isolatedContexts.delete(tabId);
   visualContexts.delete(tabId);
   dialogState.delete(tabId);
   consoleLogs.delete(tabId);
+  // Independent of CDP event-stream subscriptions: the server uses this to
+  // finalize polling and event watchers on both controlled and unexpected detach.
+  send({ type: 'browser_event', tab_id: tabId, method: 'Hermes.tabDetached', at: Date.now(), event: {} });
   void saveAttachedTabs();
   void updateBadge(tabId, false);
   void broadcastAttachedTabs();
@@ -598,22 +1016,46 @@ function requireAttached(tabId) {
   return tabId;
 }
 
-async function resolveTabId(requestedTabId) {
-  let tabId = Number.isInteger(requestedTabId) ? requestedTabId : selectedTabId;
-  if (!Number.isInteger(tabId)) {
-    const candidates = (await chrome.tabs.query({})).filter((tab) => {
-      try { normalizeBrowserUrl(tab.url); return true; } catch { return false; }
-    });
-    const active = candidates.find((tab) => tab.active);
-    if (active) tabId = active.id;
-    else if (candidates.length === 1) tabId = candidates[0].id;
-    else if (candidates.length > 1) throw new Error('Several browser tabs are available. Call browser_tabs and browser_select_tab with the intended tab_id.');
+// SEC-09 matrix-driven tab router (docs/correction-plan.md SEC-09). This is the
+// single enforcement point for arbitrary tab operations. Browser-level
+// operations resolve no tab and attach nothing. Every other operation requires
+// an already attached/approved tab and NEVER attaches on demand: unattached,
+// ambiguous (multiple attached, none selected), stale, or duplicate-ID states
+// fail closed via resolveOperationTab/assertUniqueTabIds. The narrow consent
+// paths (browser.select tab branch, browser.tabs.open, the toolbar action) are
+// the only code that may attach, and they do not route through here.
+async function resolveRoutedTabId(method, params = {}) {
+  const enforcement = operationEnforcement(method, params);
+  if (enforcement === ENFORCEMENT_BROWSER) {
+    return { enforcement, tabId: Number.isInteger(params.tab_id) ? params.tab_id : null, guard: null };
   }
-  if (!Number.isInteger(tabId)) throw new Error('No controllable browser tab is open. Call browser_tabs, then open a tab or choose a regular website tab.');
-  await ensureAttached(tabId);
-  selectedTabId = tabId;
-  await saveAttachedTabs();
-  return tabId;
+  const tabs = await chrome.tabs.query({});
+  const resolved = resolveOperationTab({
+    method,
+    params,
+    attachedTabIds: new Set(attachedTabs.keys()),
+    selectedTabId,
+    tabs,
+  });
+  // SEC-09 detach-during-action: return a live guard bound to the attachedTabs
+  // map so multi-step operations can re-validate attachment at each step
+  // boundary and fail closed if the tab is detached mid-action.
+  const guard = createAttachedTabGuard({ method, tabId: resolved.tabId, attachedTabIds: attachedTabs });
+  return { ...resolved, guard };
+}
+
+// SEC-09: assert every id in a list targets an attached/approved tab, with
+// duplicate-ID protection. Used by the multi-tab operations (close_many,
+// group/ungroup, discard/restore) that take explicit tab_ids.
+async function assertTabsAttached(tabIds, method) {
+  const tabs = await chrome.tabs.query({});
+  assertUniqueTabIds(tabs);
+  for (const tabId of tabIds) {
+    if (!attachedTabs.has(tabId)) {
+      throw new Error(`This tab is not attached yet. Call browser_tabs and browser_select_tab to attach it for control before ${method}.`);
+    }
+  }
+  return tabIds;
 }
 
 async function frameTreeInfo(tabId, requestedFrameId = null) {
@@ -642,6 +1084,13 @@ async function isolatedContext(tabId, requestedFrameId = null) {
     worldName: 'HermesBrowser',
     grantUniveralAccess: false,
   });
+  // Bound the isolated-world context cache (defense-in-depth). Entries are
+  // keyed by tabId and invalidated on navigation/detach, so this cap only
+  // guards against a pathological accumulation; evict the oldest when full.
+  if (!isolatedContexts.has(tabId) && isolatedContexts.size >= MAX_ISOLATED_CONTEXTS) {
+    const oldest = isolatedContexts.keys().next().value;
+    if (oldest !== undefined) isolatedContexts.delete(oldest);
+  }
   isolatedContexts.set(tabId, { frameId, contextId: world.executionContextId });
   return world.executionContextId;
 }
@@ -984,7 +1433,7 @@ async function waitForDocumentReady(tabId) {
 
 async function describeTab(tabId) {
   const page = await evaluate(tabId, '({ title: document.title, url: location.href })');
-  return { id: tabId, title: String(page?.title ?? '').slice(0, 300), url: redactUrl(String(page?.url ?? '')).slice(0, 2000), selected: tabId === selectedTabId };
+  return { id: tabId, title: redactTitleText(String(page?.title ?? ''), 300), url: redactUrl(String(page?.url ?? '')).slice(0, 2000), selected: tabId === selectedTabId, target_id: targetIdFor(tabId) };
 }
 
 function flattenFrames(node, depth = 0, parentId = null, rows = []) {
@@ -995,9 +1444,22 @@ function flattenFrames(node, depth = 0, parentId = null, rows = []) {
   return rows;
 }
 
+// PRIV-02: summarizeTab redacts URLs but leaves titles raw; titles are
+// page-controlled untrusted text, so every tab-shaped result passes through
+// the shared metadata policy (which also re-redacts URLs idempotently).
+function summarizeTabRedacted(tab, options) {
+  return redactTabRecord(summarizeTab(tab, options));
+}
+
+// SEC-08: stable CDP target id for a tab, when the extension has resolved it.
+// Additive metadata only; never used to select a tab by URL/title.
+function targetIdFor(tabId) {
+  return attachedTargets.get(tabId) ?? null;
+}
+
 async function getTabMetadata() {
   const tabs = await chrome.tabs.query({});
-  return tabs.map((tab) => summarizeTab(tab, { selectedTabId, attached: attachedTabs.has(tab.id) }));
+  return tabs.map((tab) => summarizeTabRedacted(tab, { selectedTabId, attached: attachedTabs.has(tab.id), targetId: targetIdFor(tab.id) }));
 }
 
 async function frameList(tabId) {
@@ -1397,12 +1859,6 @@ async function captureScreenshot(tabId, params = {}) {
   }
 }
 
-function boundResult(value, maxChars = 100000) {
-  const serialized = JSON.stringify(value ?? null);
-  if (serialized.length > maxChars) throw new Error(`Page result exceeds the ${maxChars}-character limit.`);
-  return value ?? null;
-}
-
 function recordTabRequest(tabId, requestId, patch) {
   let log = requestLogs.get(tabId);
   if (!log) {
@@ -1432,84 +1888,75 @@ async function handleRequest(message) {
   const params = message.params && typeof message.params === 'object' ? message.params : {};
   const method = message.method;
 
+  // SEC-13/REL-13 earliest boundary: an ephemeral watcher is memory-only.
+  // This structured rejection precedes confirmation, dry-run planning, tab
+  // inventory/attach, output-path resolution, state, and every Chrome API.
+  if (method === 'browser.watch.events_start' && params.persist === false && params.output_dir) {
+    const error = new Error('persist:false watchers are memory-only: output_dir requires persist:true (the default). Omit output_dir for an ephemeral watcher.');
+    error.code = 'EPHEMERAL_OUTPUT_DIR_FORBIDDEN';
+    error.category = 'tool';
+    error.recoveryRequired = false;
+    error.transient = false;
+    throw error;
+  }
+  if (params.dry_run !== undefined && typeof params.dry_run !== 'boolean') {
+    const error = new Error('dry_run must be a boolean.');
+    error.code = 'VALIDATION_ERROR';
+    error.category = 'tool';
+    throw error;
+  }
+
+  // browser_batch is itself an approved automation exception, but every
+  // nested target keeps its own policy. Validate and preflight the COMPLETE
+  // batch before tab resolution or the first transient step, preventing a
+  // later unconfirmed write from leaving earlier partial side effects.
+  if (method === 'browser.batch') {
+    const steps = validateBatchSteps(params);
+    if (params.dry_run === true) {
+      return {
+        ok: true,
+        dry_run: true,
+        tool: 'browser_batch',
+        action: null,
+        confirm: params.confirm ?? null,
+        confirm_required: false,
+        completed: 0,
+        total: steps.length,
+        planned: steps.map((step, index) => ({
+          index,
+          action: step.action,
+          planned: true,
+          confirm_required: sec13BatchStepPolicy(step, params.tab_id).confirmationRequired,
+        })),
+        note: 'No batch step was executed.',
+      };
+    }
+    assertSec13BatchConfirmed(steps, params.tab_id);
+  }
+
+  // Independent extension defense-in-depth. This is deliberately before all
+  // operation-specific branches and resolveRoutedTabId: denial/dry-run cannot
+  // perform inventory, attach, CDP, storage, process, token, or other writes.
+  const sec13Policy = sec13BridgePolicy(method, params);
+  if (params.dry_run === true && !sec13Policy.actionReadOnly) {
+    return sec13DryRunPlan(sec13Policy, params);
+  }
+  assertSec13PolicyConfirmed(sec13Policy, params);
+
   if (method === 'browser.watch.events_start') {
-    const tabId = await resolveTabId(params.tab_id);
+    const { tabId } = await resolveRoutedTabId(method, params);
     eventStreamTabs.add(tabId);
     return { tab_id: tabId, mode: 'events', streaming: true };
   }
   if (method === 'browser.watch.events_stop') {
-    const tabId = await resolveTabId(params.tab_id);
+    const { tabId } = await resolveRoutedTabId(method, params);
     eventStreamTabs.delete(tabId);
     return { tab_id: tabId, mode: 'events', streaming: false };
   }
 
   if (method === 'browser.trace') {
-    const tabId = await resolveTabId(params.tab_id);
-    const action = params.action ?? 'status';
-    if (action === 'status') {
-      const session = traceSessions.get(tabId);
-      if (!session) return { tab_id: tabId, active: false };
-      return { tab_id: tabId, active: true, mode: session.mode, started_at: session.startedAt, events: session.mode === 'trace' ? session.chunks.length : undefined };
-    }
-    if (action === 'start') {
-      if (traceSessions.has(tabId)) throw new Error('A trace is already active for this tab. Stop it before starting another.');
-      const mode = params.mode === 'trace' ? 'trace' : 'cpu';
-      const session = { mode, startedAt: Date.now(), chunks: [], complete: false, waiters: [] };
-      traceSessions.set(tabId, session);
-      try {
-        if (mode === 'cpu') {
-          await chrome.debugger.sendCommand({ tabId }, 'Profiler.enable');
-          const interval = Math.min(1000000, Math.max(100, Math.round(Number(params.sampling_interval_us ?? 1000))));
-          await chrome.debugger.sendCommand({ tabId }, 'Profiler.setSamplingInterval', { interval });
-          await chrome.debugger.sendCommand({ tabId }, 'Profiler.start');
-        } else {
-          const categories = String(params.categories ?? 'devtools.timeline,v8.execute').slice(0, 500);
-          session.categories = categories;
-          await chrome.debugger.sendCommand({ tabId }, 'Tracing.start', { categories, transferMode: 'ReportEvents' });
-        }
-      } catch (error) {
-        traceSessions.delete(tabId);
-        throw error;
-      }
-      return { tab_id: tabId, active: true, mode, started_at: session.startedAt };
-    }
-    if (action === 'stop') {
-      const session = traceSessions.get(tabId);
-      if (!session) throw new Error('No active trace for this tab. Start one with browser_trace action start.');
-      const durationMs = Date.now() - session.startedAt;
-      if (session.mode === 'cpu') {
-        try {
-          const { profile } = await chrome.debugger.sendCommand({ tabId }, 'Profiler.stop');
-          await chrome.debugger.sendCommand({ tabId }, 'Profiler.disable').catch(() => {});
-          const summary = summarizeCpuProfile(profile ?? {});
-          return { tab_id: tabId, mode: 'cpu', active: false, duration_ms: durationMs, ...summary };
-        } finally {
-          traceSessions.delete(tabId);
-        }
-      }
-      try {
-        await chrome.debugger.sendCommand({ tabId }, 'Tracing.end');
-        if (!session.complete) {
-          await new Promise((resolve) => {
-            const timer = setTimeout(resolve, 5000);
-            session.waiters.push(() => { clearTimeout(timer); resolve(); });
-          });
-        }
-        const summary = summarizeTraceEvents(session.chunks);
-        return {
-          tab_id: tabId,
-          mode: 'trace',
-          active: false,
-          duration_ms: durationMs,
-          completed: session.complete,
-          categories: session.categories,
-          ...summary,
-        };
-      } finally {
-        traceSessions.delete(tabId);
-      }
-    }
-    throw new Error('browser_trace action must be start, stop, or status.');
+    const { tabId } = await resolveRoutedTabId(method, params);
+    return runtimeTraceAlias.handle(tabId, params);
   }
 
   if (method === 'browser.extension') {
@@ -1526,15 +1973,15 @@ async function handleRequest(message) {
       };
     }
     if (action === 'open_page') {
-      if (params.consent !== true) throw new Error('browser_extension open_page requires consent: true.');
+      if (params.confirm !== true) throw new Error('browser_extension open_page requires confirm: true.');
       const url = `chrome://extensions/?id=${chrome.runtime.id}`;
       const tab = await chrome.tabs.create({ url, active: true });
       return { opened: true, tab_id: tab.id ?? null, url, manual_reload_required: true };
     }
     if (action === 'reload') {
-      if (params.consent !== true) throw new Error('browser_extension reload requires consent: true.');
+      if (params.confirm !== true) throw new Error('browser_extension reload requires confirm: true.');
       setTimeout(() => chrome.runtime.reload(), 500);
-      return { reloading: true, consent: true, note: 'The extension will reload and reconnect; active extension state resets.' };
+      return { reloading: true, confirm: true, note: 'The extension will reload and reconnect; active extension state resets.' };
     }
     throw new Error('browser_extension action must be status, open_page, or reload.');
   }
@@ -1546,9 +1993,13 @@ async function handleRequest(message) {
       return { groups: groups.map(summarizeSavedGroup) };
     }
     if (action === 'save') {
+      // Saving a group reads and persists every tab URL in it; gate the whole
+      // action on explicit consent so the group_id path cannot bypass attach/
+      // consent enforcement (adversarial review).
+      if (params.confirm !== true) throw new Error('browser.tab_groups save requires confirm: true.');
       let groupId = Number.isInteger(params.group_id) ? params.group_id : null;
       if (groupId === null) {
-        const tabId = await resolveTabId(params.tab_id);
+        const { tabId } = await resolveRoutedTabId(method, { ...params, action: 'save' });
         const tab = await chrome.tabs.get(tabId);
         if (!Number.isInteger(tab.groupId) || tab.groupId < 0) throw new Error('The selected tab is not in a tab group.');
         groupId = tab.groupId;
@@ -1619,74 +2070,20 @@ async function handleRequest(message) {
       if (!saved) throw new Error('Saved tab group not found.');
       const order = Array.isArray(params.tab_order) ? params.tab_order.filter((url) => typeof url === 'string') : [];
       if (!order.length) throw new Error('Provide tab_order with the saved tab URLs in the new order.');
-      saved.tabs = order.map((url) => (saved.tabs ?? []).find((entry) => entry.url === url) ?? { url, title: '' });
+      const existing = saved.tabs ?? [];
+      // Never inject arbitrary/active URLs into a saved group: every requested
+      // URL must already be one of the saved entries (adversarial review).
+      const unknown = order.filter((url) => !existing.some((entry) => entry.url === url));
+      if (unknown.length) throw new Error('tab_order contains URLs that are not part of the saved group.');
+      saved.tabs = order.map((url) => existing.find((entry) => entry.url === url));
       await writeSavedTabGroups(groups);
-      return { saved_id: saved.id, tab_urls: saved.tabs.map((entry) => entry.url) };
+      return { saved_id: saved.id, tab_urls: saved.tabs.map((entry) => redactUrl(String(entry.url ?? '')).slice(0, 4000)) };
     }
     throw new Error('browser_tab_groups action must be save, list, restore, delete, update, or reorder.');
   }
 
   if (method === 'browser.network_intercept') {
-    const tabId = await resolveTabId(params.tab_id);
-    const action = params.action;
-    if (action === 'list' || action === 'status') {
-      const interceptor = wsIntercepts.get(tabId);
-      return {
-        tab_id: tabId,
-        enabled: interceptEnabled.has(tabId),
-        rules: interceptRules.get(tabId) ?? [],
-        interceptor: interceptor
-          ? { installed: true, session_id: interceptor.sessionId, binding_name: interceptor.bindingName, script_id: interceptor.scriptId, event_count: interceptor.events.length, rules: interceptor.rules }
-          : { installed: false, event_count: 0, rules: [] },
-      };
-    }
-    if (action === 'events') {
-      await ensureAttached(tabId);
-      const interceptor = wsIntercepts.get(tabId);
-      const limit = Number.isInteger(params.limit) ? Math.min(MAX_WS_EVENTS, Math.max(1, params.limit)) : 100;
-      if (!interceptor) return { tab_id: tabId, count: 0, events: [] };
-      const events = (params.redact === false ? interceptor.events : interceptor.events.map(redactWsEvent)).slice(-limit);
-      return { tab_id: tabId, session_id: interceptor.sessionId, count: interceptor.events.length, events };
-    }
-    if (action === 'clear') {
-      interceptRules.delete(tabId);
-      await disableFetchInterception(tabId);
-      await uninstallWsInterceptor(tabId);
-      return { tab_id: tabId, enabled: false, rules: [], cleared: true, interceptor: { installed: false } };
-    }
-    if (action === 'remove') {
-      if (!params.rule_id) throw new Error('remove requires rule_id.');
-      const remaining = (interceptRules.get(tabId) ?? []).filter((rule) => rule.id !== String(params.rule_id));
-      interceptRules.set(tabId, remaining);
-      await ensureAttached(tabId);
-      if (remaining.length === 0) await disableFetchInterception(tabId);
-      const interceptor = await installWsInterceptor(tabId, remaining);
-      return {
-        tab_id: tabId,
-        enabled: interceptEnabled.has(tabId),
-        rules: remaining,
-        removed: String(params.rule_id),
-        interceptor: interceptor ? { installed: true, session_id: interceptor.session_id, event_count: 0 } : { installed: false, rule_count: 0 },
-      };
-    }
-    if (action === 'set') {
-      const rules = Array.isArray(params.rules) ? params.rules : [];
-      if (rules.length < 1 || rules.length > 20) throw new Error('Provide between 1 and 20 intercept rules.');
-      const normalized = rules.map((rule, index) => normalizeInterceptRule(rule, index));
-      interceptRules.set(tabId, normalized);
-      await ensureAttached(tabId);
-      await enableFetchInterception(tabId);
-      const interceptor = await installWsInterceptor(tabId, normalized);
-      return {
-        tab_id: tabId,
-        enabled: true,
-        rules: normalized,
-        interceptor: interceptor
-          ? { installed: true, session_id: interceptor.session_id, binding_name: interceptor.binding_name, script_id: interceptor.script_id, rule_count: interceptor.rules.length }
-          : { installed: false, rule_count: 0 },
-      };
-    }
-    throw new Error('browser_network_intercept action must be list, status, events, set, clear, or remove.');
+    return networkInterceptTools.run(method, params);
   }
 
   if (method === 'browser.tabs') {
@@ -1704,13 +2101,13 @@ async function handleRequest(message) {
     selectedTabId = tab.id;
     await waitForTabUrl({ tabId: tab.id, url, getTab: (id) => chrome.tabs.get(id), timeoutMs: 3000 });
     await attachActiveTab(tab);
-    return summarizeTab(await chrome.tabs.get(tab.id), { selectedTabId, attached: true });
+    return summarizeTabRedacted(await chrome.tabs.get(tab.id), { selectedTabId, attached: true, targetId: targetIdFor(tab.id) });
   }
   if (method === 'browser.tabs.group' || method === 'browser.tabs.ungroup') {
-    const tabIds = [...new Set((Array.isArray(params.tab_ids) ? params.tab_ids : []).filter((id) => Number.isInteger(id) && id > 0))];
-    if (!tabIds.length || tabIds.length > 100) throw new Error('Provide between 1 and 100 valid tab IDs.');
+    const tabIds = requireValidTabIds(params.tab_ids, { method });
     const openTabs = await Promise.all(tabIds.map((id) => chrome.tabs.get(id).catch(() => null)));
     if (openTabs.some((tab) => !tab)) throw new Error('One or more requested tabs no longer exist.');
+    await assertTabsAttached(tabIds, method);
     if (method === 'browser.tabs.ungroup') {
       await chrome.tabs.ungroup(tabIds);
       return { tab_ids: tabIds, ungrouped: true };
@@ -1723,30 +2120,35 @@ async function handleRequest(message) {
     return { tab_ids: tabIds, group_id: groupId };
   }
   if (method === 'browser.tabs.close') {
-    if (!Number.isInteger(params.tab_id)) throw new Error('Provide tab_id from browser_tabs.');
+    if (!Number.isInteger(params.tab_id) || params.tab_id < 1) throw new Error('Provide a positive integer tab_id from browser_tabs.');
+    // Fail closed on duplicate/ambiguous tab ids before closing anything.
+    assertUniqueTabIds(await chrome.tabs.query({}));
     await chrome.tabs.get(params.tab_id);
+    requireAttached(params.tab_id);
     await chrome.tabs.remove(params.tab_id);
     if (attachedTabs.has(params.tab_id)) removeAttachedTab(params.tab_id);
     return { tab_id: params.tab_id, closed: true };
   }
   if (method === 'browser.tabs.pin' || method === 'browser.tabs.unpin') {
-    const tabId = await resolveTabId(params.tab_id);
+    const { tabId } = await resolveRoutedTabId(method, params);
     const pinned = method === 'browser.tabs.pin';
     await chrome.tabs.update(tabId, { pinned });
     return { tab_id: tabId, pinned };
   }
   if (method === 'browser.tabs.duplicate') {
-    const tabId = await resolveTabId(params.tab_id);
+    const { tabId } = await resolveRoutedTabId(method, params);
     const duplicated = await chrome.tabs.duplicate(tabId);
-    await ensureAttached(duplicated.id);
+    // SEC-09: the source tab must be attached, but the new copy is NOT
+    // auto-attached (attach-on-demand is reserved for the select/open consent
+    // paths). Report its real attachment state and stable target id.
     return {
       tab_id: tabId,
       new_tab_id: duplicated.id,
-      tab: summarizeTab(await chrome.tabs.get(duplicated.id), { selectedTabId, attached: true }),
+      tab: summarizeTabRedacted(await chrome.tabs.get(duplicated.id), { selectedTabId, attached: attachedTabs.has(duplicated.id), targetId: attachedTargets.get(duplicated.id) ?? null }),
     };
   }
   if (method === 'browser.tabs.move') {
-    const tabId = await resolveTabId(params.tab_id);
+    const { tabId } = await resolveRoutedTabId(method, params);
     const move = {};
     if (params.window_id !== undefined) {
       if (!Number.isInteger(params.window_id) || params.window_id < 1) throw new Error('window_id must be a positive tab window id.');
@@ -1761,54 +2163,51 @@ async function handleRequest(message) {
     return { tab_id: tabId, window_id: moved.windowId, index: moved.index };
   }
   if (method === 'browser.tabs.close_many') {
-    const tabIds = [...new Set((Array.isArray(params.tab_ids) ? params.tab_ids : []).filter((id) => Number.isInteger(id) && id > 0))];
-    if (!tabIds.length || tabIds.length > 100) throw new Error('Provide between 1 and 100 unique tab IDs.');
+    const tabIds = requireValidTabIds(params.tab_ids, { method });
     const openTabs = await Promise.all(tabIds.map((id) => chrome.tabs.get(id).catch(() => null)));
     if (openTabs.some((tab) => !tab)) throw new Error('One or more requested tabs no longer exist.');
+    await assertTabsAttached(tabIds, method);
     await chrome.tabs.remove(tabIds);
     for (const tabId of tabIds) if (attachedTabs.has(tabId)) removeAttachedTab(tabId);
     return { closed: tabIds.length, tab_ids: tabIds };
   }
   if (method === 'browser.tabs.discard' || method === 'browser.tabs.restore') {
-    const tabIds = [...new Set((Array.isArray(params.tab_ids) ? params.tab_ids : (Number.isInteger(params.tab_id) ? [params.tab_id] : [])).filter((id) => Number.isInteger(id) && id > 0))];
-    if (!tabIds.length || tabIds.length > 100) throw new Error('Provide between 1 and 100 unique tab IDs.');
+    const rawIds = Array.isArray(params.tab_ids) ? params.tab_ids : (params.tab_id !== undefined && params.tab_id !== null ? [params.tab_id] : []);
+    const tabIds = requireValidTabIds(rawIds, { method });
     const existingTabs = await chrome.tabs.query({});
     const existingIds = new Set(existingTabs.map((tab) => tab.id));
     const missingIds = tabIds.filter((id) => !existingIds.has(id));
     if (missingIds.length) {
-      return { restored: 0, tab_ids: tabIds, missing_ids: missingIds };
+      return { restored: 0, discarded: 0, tab_ids: tabIds, missing_ids: missingIds };
     }
     if (method === 'browser.tabs.discard') {
-      const originals = tabIds.map((id) => {
-        const tab = existingTabs.find((entry) => entry.id === id);
-        return { id, url: tab?.url ?? '' };
-      });
+      // Arbitrary operation on live tabs: require attached/approved, then
+      // detach + discard. Use the stable id Chrome returns; never re-map by
+      // URL/title heuristics (adversarial review: URL mapping can pick wrong tab).
+      await assertTabsAttached(tabIds, method);
+      const discardedIds = [];
+      const replaced = [];
       for (const tabId of tabIds) {
         if (attachedTabs.has(tabId)) await detachTab(tabId);
+        const discarded = await chrome.tabs.discard(tabId).catch(() => null);
+        const discardedId = Number.isInteger(discarded?.id) ? discarded.id : tabId;
+        discardedIds.push(discardedId);
+        if (discardedId !== tabId) replaced.push({ from: tabId, to: discardedId });
       }
-      for (const tabId of tabIds) await chrome.tabs.discard(tabId);
-      // Chrome may replace a discarded tab with a new placeholder tab id; map by URL.
-      const after = await chrome.tabs.query({});
-      const replaced = [];
-      const survivingIds = originals.map((original) => {
-        if (after.some((tab) => tab.id === original.id)) return original.id;
-        const match = after.find((tab) => tab.url === original.url && tab.discarded);
-        if (match) {
-          replaced.push({ from: original.id, to: match.id });
-          return match.id;
-        }
-        return original.id;
-      });
-      return { discarded: tabIds.length, tab_ids: survivingIds, requested_tab_ids: tabIds, replaced };
+      return { discarded: discardedIds.length, tab_ids: discardedIds, requested_tab_ids: tabIds, replaced, attached: false, note: 'Discarded tabs are detached; re-select with browser_select_tab before control.' };
     }
-    await Promise.all(tabIds.map((tabId) => chrome.tabs.update(tabId, { active: true })));
+    // restore: re-activate DISCARDED tabs and return them UNATTACHED. Discarded
+    // tabs are detached, so restore neither requires nor performs an attach; the
+    // operator explicitly selects afterward (SEC-09 gates all later operations).
+    // Only currently-discarded tabs are restored; stable ids come from Chrome.
+    const restoredIds = [];
     for (const tabId of tabIds) {
-      if (!attachedTabs.has(tabId)) {
-        const tab = await chrome.tabs.get(tabId);
-        await attachActiveTab(tab, { select: false }).catch(() => {});
-      }
+      const tab = existingTabs.find((entry) => entry.id === tabId);
+      if (!tab || tab.discarded !== true) continue;
+      await chrome.tabs.update(tabId, { active: true }).catch(() => {});
+      restoredIds.push(tabId);
     }
-    return { restored: tabIds.length, tab_ids: tabIds };
+    return { restored: restoredIds.length, tab_ids: restoredIds, attached: false, note: 'Restored tabs are NOT attached; call browser_select_tab (confirm: true) to attach before control.' };
   }
   if (method === 'browser.tabs.search') {
     const query = String(params.query ?? '').trim().toLowerCase();
@@ -1817,7 +2216,7 @@ async function handleRequest(message) {
       if (params.incognito !== undefined && tab.incognito !== Boolean(params.incognito)) return false;
       return !query || String(tab.title ?? '').toLowerCase().includes(query) || String(tab.url ?? '').toLowerCase().includes(query);
     });
-    return { tabs: rows.slice(0, Math.min(100, Math.max(1, Number(params.limit) || 50))).map((tab) => summarizeTab(tab, { selectedTabId, attached: attachedTabs.has(tab.id) })) };
+    return { tabs: rows.slice(0, Math.min(100, Math.max(1, Number(params.limit) || 50))).map((tab) => summarizeTabRedacted(tab, { selectedTabId, attached: attachedTabs.has(tab.id), targetId: targetIdFor(tab.id) })) };
   }
   if (method === 'browser.downloads') {
     const rows = await chrome.downloads.search({ orderBy: ['-startTime'], limit: Math.min(100, Math.max(1, Number(params.limit) || 20)) });
@@ -1836,16 +2235,13 @@ async function handleRequest(message) {
     }));
   }
   if (method === 'browser.downloads_cancel') {
-    const cancelled = await chrome.downloads.cancel(Number(params.download_id));
-    return { download_id: params.download_id, cancelled: Boolean(cancelled) };
+    return downloadTools.cancel(params);
   }
   if (method === 'browser.downloads_show') {
-    await chrome.downloads.show(Number(params.download_id));
-    return { download_id: params.download_id, shown: true };
+    return downloadTools.show(params);
   }
   if (method === 'browser.downloads_clear') {
-    const removed = await chrome.downloads.erase({});
-    return { removed };
+    return downloadTools.clear(params);
   }
   if (method === 'browser.downloads.file') {
     const id = Number(params.download_id);
@@ -1871,7 +2267,8 @@ async function handleRequest(message) {
         download_id: String(id),
         paused: item?.paused === true,
         state: item?.state ?? null,
-        error: error instanceof Error ? error.message.slice(0, 200) : String(error).slice(0, 200),
+        // PRIV-02: Chrome download errors can embed absolute local paths.
+        error: sanitizeErrorText(error instanceof Error ? error.message : String(error), 200),
       };
     }
   }
@@ -1879,17 +2276,21 @@ async function handleRequest(message) {
   if (method === 'browser.select') {
     if (typeof params.ref === 'string') {
       const values = validateStringValues(params.values, { operation: 'browser.select', minLength: 1 });
-      const tabId = await resolveTabId(params.tab_id);
+      const { tabId } = await resolveRoutedTabId(method, params);
       return { tab_id: tabId, ...(await selectControl(tabId, String(params.ref), values, params.foreground === true)) };
     }
     if (!Number.isInteger(params.tab_id)) throw new Error('Provide tab_id from browser_tabs to select a tab.');
+    // SEC-09 consent path: attaching a tab on demand is the narrow select/attach
+    // flow and now requires explicit confirmation (coordinated with the server
+    // owner, who adds confirm to the browser_select_tab schema).
+    if (params.confirm !== true) throw new Error('browser.select requires confirm: true to attach a tab for control.');
     const tab = await chrome.tabs.get(params.tab_id);
     try { normalizeBrowserUrl(tab.url); } catch { throw new Error('This Chrome page cannot be selected for control. Choose a regular website or file tab.'); }
     await ensureAttached(params.tab_id);
     selectedTabId = params.tab_id;
     await saveAttachedTabs();
     await broadcastAttachedTabs();
-    return { tab_id: params.tab_id, selected: true };
+    return { tab_id: params.tab_id, selected: true, target_id: targetIdFor(params.tab_id) };
   }
 
   if (method === 'browser.detach') {
@@ -1900,7 +2301,12 @@ async function handleRequest(message) {
     if (!attachedTabs.has(tabId)) return { tab_id: tabId, attached: false };
   }
 
-  const tabId = await resolveTabId(params.tab_id);
+  // SEC-09: route tab resolution through the operation matrix. Browser-level
+  // operations resolve no tab and attach nothing; arbitrary tab operations
+  // require an already attached/approved tab and never attach on demand. The
+  // narrow consent paths (browser.select tab branch, browser.tabs.open) returned
+  // above and are the only code that may attach.
+  const { tabId, guard } = await resolveRoutedTabId(method, params);
   switch (method) {
     case 'browser.activate':
     case 'browser.tabs.focus': {
@@ -1917,20 +2323,8 @@ async function handleRequest(message) {
       await detachTab(tabId);
       return { tab_id: tabId, attached: false };
     }
-    case 'browser.pdf': {
-      const result = await chrome.debugger.sendCommand({ tabId }, 'Page.printToPDF', {
-        print_background: Boolean(params.print_background ?? true),
-        scale: Number(params.scale ?? 1),
-        ...(params.page_range ? { page_range: params.page_range } : {}),
-        ...(params.margin_top != null ? { margin_top: Number(params.margin_top) } : {}),
-        ...(params.margin_bottom != null ? { margin_bottom: Number(params.margin_bottom) } : {}),
-        ...(params.margin_left != null ? { margin_left: Number(params.margin_left) } : {}),
-        ...(params.margin_right != null ? { margin_right: Number(params.margin_right) } : {}),
-        ...(params.paper_width != null ? { paper_width: Number(params.paper_width) } : {}),
-        ...(params.paper_height != null ? { paper_height: Number(params.paper_height) } : {}),
-      });
-      return { base64: result.data, tab_id: tabId };
-    }
+    case 'browser.pdf':
+      return pdfTools.render(tabId, params);
     case 'browser.snapshot':
       return pageSnapshot(tabId, params.full === true, params.frame_id ?? null, params.max_chars ?? 0);
     case 'browser.frames':
@@ -2086,10 +2480,8 @@ async function handleRequest(message) {
     case 'browser.type':
       return { tab_id: tabId, ...(await fillControl(tabId, String(params.ref ?? ''), params.text, Object.hasOwn(params, 'clear') ? params.clear : true, params.foreground === true)) };
     case 'browser.upload': {
-      const tabId = await resolveTabId(params.tab_id);
-      const files = Array.isArray(params.files) ? params.files.map(String) : [];
-      if (!files.length) throw new Error('Provide at least one local file path for browser_upload.');
-      if (files.some((file) => file.length > 4000)) throw new Error('A file path exceeds the 4,000-character limit.');
+      const files = validateUploadRequest(params);
+      // tabId was resolved (and attach-enforced) by the matrix router above.
       const target = await targetMetrics(tabId, String(params.ref ?? ''));
       if (target.meta.tag !== 'input' || target.meta.type.toLowerCase() !== 'file') throw new Error('The reference does not identify a file input.');
       const uploaded = await withPreparedAction({
@@ -2231,6 +2623,9 @@ async function handleRequest(message) {
       for (let index = 0; index < steps.length; index += 1) {
         const step = steps[index];
         try {
+          // SEC-09 detach-during-action: re-validate attachment at each step
+          // boundary so a mid-batch detach fails the operation closed.
+          guard?.assertActive();
           let result;
           if (step.action === 'navigate') {
             const url = normalizeBrowserUrl(step.url);
@@ -2247,6 +2642,7 @@ async function handleRequest(message) {
           else if (step.action === 'hover') { const target = await targetMetrics(tabId, step.ref); const activated = await withPreparedAction({ tabId, foreground, frameId: target.frameId, rect: target.rect, action: 'hover', params: {}, refresh: async () => ({ rect: (await targetMetrics(tabId, step.ref)).rect }), run: async (currentRect, params, foreground) => { const activated = await ensureInputFocus(tabId, foreground); await chrome.debugger.sendCommand({tabId}, 'Input.dispatchMouseEvent', {type:'mouseMoved',x:currentRect.x+currentRect.width/2,y:currentRect.y+currentRect.height/2}); return activated; } }); result = {hovered:step.ref,activated}; }
           else if (step.action === 'select') result = await selectControl(tabId, step.ref, step.values, foreground);
           else if (step.action === 'check') result = await setChecked(tabId, step.ref, step.checked, foreground);
+          else if (step.action === 'downloads_clear') { if (step.all !== true) throw new Error('browser_batch downloads_clear requires all: true.'); const removed = await chrome.downloads.erase({}); result = { cleared: true, removed }; }
           else if (step.action === 'back' || step.action === 'forward') { const history = await chrome.debugger.sendCommand({tabId}, 'Page.getNavigationHistory'); const entry = history.entries[history.currentIndex + (step.action === 'back' ? -1 : 1)]; if (!entry) throw new Error('No history entry.'); await chrome.debugger.sendCommand({tabId}, 'Page.navigateToHistoryEntry', {entryId:entry.id}); controlRefs.delete(tabId); isolatedContexts.delete(tabId); result={navigated:true,url:redactUrl(entry.url)}; }
           else if (step.action === 'reload') { await chrome.debugger.sendCommand({tabId}, 'Page.reload', {ignoreCache:false}); result={reloaded:true}; }
           else throw new Error(`Unsupported batch action: ${step.action}`);
@@ -2257,418 +2653,46 @@ async function handleRequest(message) {
       }
       return { tab_id: tabId, completed: results.length, results };
     }
-    case 'browser.emulate': {
-      const metrics = {};
-      if (params.width != null) metrics.width = Math.max(1, Math.min(10000, Math.round(Number(params.width))));
-      if (params.height != null) metrics.height = Math.max(1, Math.min(10000, Math.round(Number(params.height))));
-      if (params.device_scale_factor != null) metrics.deviceScaleFactor = Math.max(0.1, Math.min(8, Number(params.device_scale_factor)));
-      if (params.mobile != null) metrics.mobile = Boolean(params.mobile);
-      if (params.screen_width != null) metrics.screenWidth = Math.max(1, Math.min(10000, Math.round(Number(params.screen_width))));
-      if (params.screen_height != null) metrics.screenHeight = Math.max(1, Math.min(10000, Math.round(Number(params.screen_height))));
-      if (params.position != null) metrics.position = { x: Number(params.position.x ?? 0), y: Number(params.position.y ?? 0) };
-      const hasEmulation = Object.keys(metrics).length > 0 || params.touch
-        || params.user_agent != null || params.accept_language != null || params.platform != null
-        || params.locale != null || params.timezone != null || params.geolocation != null
-        || params.script_execution != null || params.idle != null || params.features != null;
-      if (!hasEmulation) throw new Error('browser_emulate requires an emulation option: viewport/metrics/touch or user agent/platform, locale, timezone, geolocation, script execution, idle, or features.');
-      let result = {};
-      if (Object.keys(metrics).length > 0) result = await chrome.debugger.sendCommand({ tabId }, 'Emulation.setDeviceMetricsOverride', metrics);
-      if (params.touch) {
-        await chrome.debugger.sendCommand({ tabId }, 'Emulation.setTouchEmulationEnabled', {
-          enabled: true,
-          maxTouchPoints: Math.max(1, Math.min(20, Number(params.max_touch_points ?? 5))),
-        });
-      }
-      const emulated = { ...metrics, touch: Boolean(params.touch) };
-      const warnings = [];
-      if (params.user_agent != null || params.accept_language != null || params.platform != null) {
-        await chrome.debugger.sendCommand({ tabId }, 'Emulation.setUserAgentOverride', {
-          userAgent: params.user_agent ?? '',
-          acceptLanguage: params.accept_language ?? '',
-          platform: params.platform ?? '',
-        });
-        emulated.user_agent = params.user_agent ?? null;
-        emulated.accept_language = params.accept_language ?? null;
-        emulated.platform = params.platform ?? null;
-      }
-      if (params.locale != null) {
-        try {
-          await chrome.debugger.sendCommand({ tabId }, 'Emulation.setLocaleOverride', { locale: params.locale });
-          emulated.locale = params.locale;
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          if (!/trusted clients/i.test(message)) throw error;
-          warnings.push(`Locale override is not available to this Chrome build (${message}); navigator.language follows accept_language when provided.`);
-          if (params.accept_language != null) emulated.locale = params.locale;
-        }
-      }
-      if (params.timezone != null) {
-        try {
-          await chrome.debugger.sendCommand({ tabId }, 'Emulation.setTimezoneOverride', { timezoneId: params.timezone });
-          emulated.timezone = params.timezone;
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          if (!/trusted clients/i.test(message)) throw error;
-          warnings.push(`Timezone override is not available to this Chrome build (${message}); the system timezone applies.`);
-        }
-      }
-      if (params.geolocation != null) {
-        const geolocation = params.geolocation;
-        try {
-          await chrome.debugger.sendCommand({ tabId }, 'Emulation.setGeolocationOverride', {
-            latitude: geolocation.latitude,
-            longitude: geolocation.longitude,
-            accuracy: geolocation.accuracy ?? 0,
-          });
-          emulated.geolocation = { latitude: geolocation.latitude, longitude: geolocation.longitude, accuracy: geolocation.accuracy ?? 0 };
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          if (!/trusted clients/i.test(message)) throw error;
-          warnings.push(`Geolocation override is not available to this Chrome build (${message}); requested values were not applied.`);
-        }
-      }
-      if (params.script_execution != null) {
-        await chrome.debugger.sendCommand({ tabId }, 'Emulation.setScriptExecutionDisabled', { value: !params.script_execution });
-        emulated.script_execution = params.script_execution;
-      }
-      if (params.idle != null) {
-        const idle = params.idle;
-        const override = {};
-        if (idle.active != null) override.isUserActive = idle.active;
-        if (idle.screen_unlocked != null) override.isScreenUnlocked = idle.screen_unlocked;
-        try {
-          await chrome.debugger.sendCommand({ tabId }, 'Emulation.setIdleOverride', override);
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          if (!/trusted clients/i.test(message)) throw error;
-          warnings.push(`Idle override is not available to this Chrome build (${message}); requested values were not applied.`);
-        }
-        emulated.idle = { active: idle.active ?? null, screen_unlocked: idle.screen_unlocked ?? null };
-      }
-      if (params.features) {
-        const requested = ['webrtc', 'webgpu', 'webxr'].filter((key) => params.features[key] === true);
-        if (requested.length > 0) {
-          warnings.push(`WebRTC/WebGPU/WebXR are browser/process features, not per-tab CDP emulation; requested but not applied: ${requested.join(', ')}. Use browser_launch/Chrome flags if they are required.`);
-        }
-      }
-      let tab_info = {};
-      try {
-        const tab = await chrome.tabs.get(tabId);
-        tab_info = { url: tab.url, title: tab.title };
-      } catch {
-        // The tab may already be closed; the emulation result is still valid.
-      }
-      let target_id = attachedTargets.get(tabId) ?? null;
-      if (!target_id) target_id = await resolvePageTargetId(tabId);
-      return { tab_id: tabId, target_id, emulated, warnings, ...tab_info, ...(result ?? {}) };
-    }
-    case 'browser.clear_emulation': {
-      const cleared_items = [];
-      await chrome.debugger.sendCommand({ tabId }, 'Emulation.clearDeviceMetricsOverride');
-      cleared_items.push('metrics');
-      await chrome.debugger.sendCommand({ tabId }, 'Emulation.setTouchEmulationEnabled', { enabled: false });
-      cleared_items.push('touch');
-      await chrome.debugger.sendCommand({ tabId }, 'Emulation.setScriptExecutionDisabled', { value: false });
-      cleared_items.push('script_execution');
-      try {
-        await chrome.debugger.sendCommand({ tabId }, 'Emulation.clearIdleOverride');
-        cleared_items.push('idle');
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (!/trusted clients/i.test(message)) throw error;
-      }
-      try {
-        await chrome.debugger.sendCommand({ tabId }, 'Emulation.clearGeolocationOverride');
-        cleared_items.push('geolocation');
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (!/trusted clients/i.test(message)) throw error;
-      }
-      try {
-        await chrome.debugger.sendCommand({ tabId }, 'Emulation.setLocaleOverride', { locale: '' });
-        cleared_items.push('locale');
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (!/trusted clients/i.test(message)) throw error;
-      }
-      try {
-        await chrome.debugger.sendCommand({ tabId }, 'Emulation.setTimezoneOverride', { timezoneId: '' });
-        cleared_items.push('timezone');
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (!/trusted clients/i.test(message)) throw error;
-      }
-      await chrome.debugger.sendCommand({ tabId }, 'Emulation.setUserAgentOverride', { userAgent: '', acceptLanguage: '', platform: '' });
-      cleared_items.push('user_agent');
-      return { tab_id: tabId, cleared: true, cleared_items };
-    }
-    case 'browser.network_conditions': {
-      const conditions = {
-        offline: Boolean(params.offline),
-        latency: Math.max(0, Math.min(120000, Number(params.latency_ms ?? 0))),
-        downloadThroughput: Math.max(-1, Math.min(100000000, Number(params.download_throughput_bps ?? -1))),
-        uploadThroughput: Math.max(-1, Math.min(100000000, Number(params.upload_throughput_bps ?? -1))),
-      };
-      const result = await chrome.debugger.sendCommand({ tabId }, 'Network.emulateNetworkConditions', conditions);
-      return {
-        tab_id: tabId,
-        offline: conditions.offline,
-        latency_ms: conditions.latency,
-        download_throughput_bps: conditions.downloadThroughput,
-        upload_throughput_bps: conditions.uploadThroughput,
-        ...(result ?? {}),
-      };
-    }
-    case 'browser.clear_network_conditions': {
-      await chrome.debugger.sendCommand({ tabId }, 'Network.emulateNetworkConditions', {
-        offline: false,
-        latency: 0,
-        downloadThroughput: -1,
-        uploadThroughput: -1,
-      });
-      return { tab_id: tabId, cleared: true };
-    }
-    case 'browser.cookies_list': {
-      const tab = await chrome.tabs.get(tabId);
-      const cookies = await chrome.debugger.sendCommand({ tabId }, 'Network.getCookies', { urls: tab.url ? [tab.url] : [] });
-      const stored = Array.isArray(cookies) ? cookies : [];
-      const result = stored.length === 0 && tab.url && /^https?:/i.test(tab.url)
-        ? (await chrome.debugger.sendCommand({ tabId }, 'Runtime.evaluate', { expression: 'document.cookie', returnByValue: true })).result?.value?.split(';')
-          .map((part) => part.trim())
-          .filter(Boolean)
-          .map((part) => {
-            const index = part.indexOf('=');
-            return { name: index === -1 ? part : part.slice(0, index), value: index === -1 ? '' : part.slice(index + 1), domain: new URL(tab.url).hostname, path: '/', httpOnly: false, secure: new URL(tab.url).protocol === 'https:' };
-          })
-        : stored;
-      const filtered = result.filter((cookie) => (
-        (!params.domain || cookie.domain === params.domain)
-        && (!params.path || cookie.path === params.path)
-        && (!params.name || cookie.name === params.name)
-      ));
-      return { tab_id: tabId, cookies: (params.redact === false ? filtered : filtered.map(redactCookie)) };
-    }
-    case 'browser.cookies_set': {
-      const cookie = params.cookie ?? {};
-      const result = await chrome.debugger.sendCommand({ tabId }, 'Storage.setCookies', { cookies: [cookie] });
-      return {
-        tab_id: tabId,
-        set: true,
-        name: String(cookie.name ?? ''),
-        domain: String(cookie.domain ?? ''),
-        path: String(cookie.path ?? '/'),
-        ...(result ?? {}),
-      };
-    }
-    case 'browser.cookies_clear': {
-      if (params.origin) {
-        await chrome.debugger.sendCommand({ tabId }, 'Storage.clearDataForOrigin', { origin: params.origin, storageTypes: 'cookies' });
-        return { tab_id: tabId, origin: params.origin, cleared: true };
-      }
-      if (params.domain) {
-        const domain = String(params.domain);
-        for (const scheme of ['https', 'http']) {
-          await chrome.debugger.sendCommand({ tabId }, 'Storage.clearDataForOrigin', { origin: `${scheme}://${domain}`, storageTypes: 'cookies' }).catch(() => {});
-        }
-        return { tab_id: tabId, domain, cleared: true };
-      }
-      if (params.all === true) {
-        await chrome.debugger.sendCommand({ tabId }, 'Storage.clearCookies', {});
-        return { tab_id: tabId, cleared: true, all: true };
-      }
-      throw new Error('browser_cookies_clear requires all: true, origin, or domain.');
-    }
-    case 'browser.storage_kv': {
-      assertStorageKvConfirmed(params.action, params.confirm);
-      const tabId = await resolveTabId(params.tab_id);
-      const tab = await chrome.tabs.get(tabId);
-      if (!/^https?:/i.test(tab.url ?? '')) throw new Error('browser.storage_kv requires a tab on an http(s) origin.');
-      const origin = new URL(tab.url).origin;
-      if (params.origin && params.origin !== origin) throw new Error('browser.storage_kv origin does not match the tab URL.');
-      const result = await chrome.debugger.sendCommand({ tabId }, 'Runtime.evaluate', {
-        expression: buildStorageKvExpression({
-          storage: params.storage ?? 'local_storage',
-          action: params.action,
-          store: params.store,
-          key: params.key,
-          value: params.value,
-          limit: params.limit ?? 100,
-          maxChars: params.max_chars ?? 20000,
-          redact: params.redact !== false,
-        }),
-        awaitPromise: true,
-        returnByValue: true,
-        userGesture: true,
-      });
-      if (result?.exceptionDetails) {
-        throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? 'storage KV evaluation failed.');
-      }
-      const value = result?.result?.value;
-      if (value && value.ok === false) throw new Error(value.error ?? 'storage KV failed.');
-      return { tab_id: tabId, origin, ...value };
-    }
-    case 'browser.windows_list': {
-      const windows = await chrome.windows.getAll({ populate: false });
-      return {
-        windows: windows.map((window) => ({
-          window_id: window.id,
-          focused: Boolean(window.focused),
-          incognito: Boolean(window.incognito),
-          state: window.state ?? 'normal',
-          type: window.type ?? 'normal',
-          left: window.left ?? null,
-          top: window.top ?? null,
-          width: window.width ?? null,
-          height: window.height ?? null,
-        })),
-      };
-    }
-    case 'browser.windows_open': {
-      const created = await chrome.windows.create({
-        url: params.url ?? 'about:blank',
-        incognito: Boolean(params.incognito),
-        ...(params.width != null ? { width: Math.max(1, Math.min(10000, Math.round(Number(params.width)))) } : {}),
-        ...(params.height != null ? { height: Math.max(1, Math.min(10000, Math.round(Number(params.height)))) } : {}),
-        ...(params.left != null ? { left: Math.max(0, Math.min(10000, Math.round(Number(params.left)))) } : {}),
-        ...(params.top != null ? { top: Math.max(0, Math.min(10000, Math.round(Number(params.top)))) } : {}),
-        ...(params.state ? { state: params.state } : {}),
-      });
-      return { window_id: created.id, window: created };
-    }
-    case 'browser.windows_focus': {
-      const window = await chrome.windows.update(params.window_id, { focused: true });
-      return { window_id: window.id ?? params.window_id, focused: true };
-    }
-    case 'browser.windows_close': {
-      await chrome.windows.remove(params.window_id);
-      return { window_id: params.window_id, closed: true };
-    }
-    case 'browser.windows_set_bounds': {
-      const window = await chrome.windows.update(params.window_id, {
-        ...(params.width != null ? { width: Math.max(1, Math.min(10000, Math.round(Number(params.width)))) } : {}),
-        ...(params.height != null ? { height: Math.max(1, Math.min(10000, Math.round(Number(params.height)))) } : {}),
-        ...(params.left != null ? { left: Math.max(0, Math.min(10000, Math.round(Number(params.left)))) } : {}),
-        ...(params.top != null ? { top: Math.max(0, Math.min(10000, Math.round(Number(params.top)))) } : {}),
-        ...(params.state ? { state: params.state } : {}),
-      });
-      return { window_id: window.id ?? params.window_id, window: { ...window, state: window.state ?? params.state ?? 'normal' } };
-    }
-    case 'browser.sessions': {
-      const action = params.action ?? 'list';
-      if (action === 'list') {
-        const maxResults = Math.min(25, Math.max(1, Number(params.max_results) || 10));
-        const closed = await chrome.sessions.getRecentlyClosed({ maxResults });
-        const sessions = [];
-        for (const entry of closed) {
-          if (entry.tab) {
-            sessions.push({
-              kind: 'tab',
-              session_id: entry.tab.sessionId,
-              title: String(entry.tab.title ?? '').slice(0, 300),
-              url: redactUrl(String(entry.tab.url ?? '')).slice(0, 2000),
-              window_id: Number.isInteger(entry.tab.windowId) ? entry.tab.windowId : null,
-            });
-          } else if (entry.window) {
-            sessions.push({
-              kind: 'window',
-              session_id: entry.window.sessionId,
-              tabs: (entry.window.tabs ?? []).slice(0, 50).map((tab) => ({
-                title: String(tab.title ?? '').slice(0, 300),
-                url: redactUrl(String(tab.url ?? '')).slice(0, 2000),
-              })),
-            });
-          }
-        }
-        return { sessions };
-      }
-      if (action === 'restore') {
-        const sessionId = String(params.session_id ?? '');
-        if (!sessionId) throw new Error('Provide session_id from browser_sessions list.');
-        const restored = await chrome.sessions.restore(sessionId);
-        const tab = restored?.tab ?? null;
-        const window = restored?.window ?? null;
-        return {
-          session_id: sessionId,
-          restored: true,
-          tab_id: tab?.id ?? null,
-          window_id: window?.id ?? null,
-          opened: tab ? 1 : (window?.tabs?.length ?? 0),
-        };
-      }
-      throw new Error('browser_sessions action must be list or restore.');
-    }
-    case 'browser.bookmarks_list': {
-      const redact = params.redact !== false;
-      if (params.query) {
-        const bookmarks = await chrome.bookmarks.search(params.query);
-        return { bookmarks: redact ? bookmarks.map(redactBookmarkItem) : bookmarks };
-      }
-      const tree = await chrome.bookmarks.getTree();
-      const bookmarks = [];
-      const walk = (nodes, parentId = null) => {
-        for (const node of nodes) {
-          bookmarks.push({
-            id: node.id,
-            title: node.title ?? '',
-            url: node.url ?? null,
-            parent_id: node.parentId ?? parentId,
-            type: node.url ? 'bookmark' : 'folder',
-          });
-          if (Array.isArray(node.children)) walk(node.children, node.id);
-        }
-      };
-      walk(tree);
-      return { bookmarks: redact ? bookmarks.map(redactBookmarkItem) : bookmarks };
-    }
-    case 'browser.bookmarks_create': {
-      const node = await chrome.bookmarks.create({
-        title: params.title,
-        ...(params.url ? { url: params.url } : {}),
-        ...(params.parentId ? { parentId: params.parentId } : {}),
-      });
-      return { id: node.id, title: node.title ?? '', url: node.url ?? null, parent_id: node.parentId ?? null };
-    }
-    case 'browser.bookmarks_remove': {
-      if (params.recursive) await chrome.bookmarks.removeTree(params.id);
-      else await chrome.bookmarks.remove(params.id);
-      return { id: params.id, removed: true, recursive: Boolean(params.recursive) };
-    }
-    case 'browser.history_list': {
-      const history = await chrome.history.search({
-        ...(params.query ? { text: params.query } : {}),
-        ...(params.startTime != null ? { startTime: Number(params.startTime) } : {}),
-        ...(params.endTime != null ? { endTime: Number(params.endTime) } : {}),
-        maxResults: Math.max(1, Math.min(1000, Number(params.maxResults ?? 100))),
-      });
-      const redact = params.redact !== false;
-      return { history: history.map((item) => redact ? redactHistoryItem({
-        id: item.id,
-        url: item.url,
-        title: item.title ?? '',
-        visit_count: item.visitCount ?? 0,
-        last_visit_time: item.lastVisitTime ?? 0,
-      }) : {
-        id: item.id,
-        url: item.url,
-        title: item.title ?? '',
-        visit_count: item.visitCount ?? 0,
-        last_visit_time: item.lastVisitTime ?? 0,
-      }) };
-    }
-    case 'browser.history_add': {
-      const url = normalizeBrowserUrl(params.url);
-      await chrome.history.addUrl({ url });
-      return { url: redactUrl(url), added: true };
-    }
-    case 'browser.history_delete': {
-      if (params.url) await chrome.history.deleteUrl({ url: params.url });
-      else await chrome.history.deleteRange({ startTime: Number(params.startTime), endTime: Number(params.endTime) });
-      return {
-        deleted: true,
-        url: params.url ?? null,
-        range: params.url ? null : { startTime: Number(params.startTime), endTime: Number(params.endTime) },
-      };
-    }
+    case 'browser.emulate':
+      return emulation.emulate(tabId, params);
+    case 'browser.clear_emulation':
+      return emulation.clearEmulation(tabId);
+    case 'browser.network_conditions':
+      return networkConditions.setConditions(tabId, params);
+    case 'browser.clear_network_conditions':
+      return networkConditions.clearConditions(tabId);
+    case 'browser.cookies_list':
+      return cookieTools.list(tabId, params);
+    case 'browser.cookies_set':
+      return cookieTools.set(tabId, params);
+    case 'browser.cookies_clear':
+      return cookieTools.clear(tabId, params);
+    case 'browser.storage_kv':
+      return storageKvTools.run(tabId, params);
+    case 'browser.windows_list':
+      return windowTools.list(params);
+    case 'browser.windows_open':
+      return windowTools.open(params);
+    case 'browser.windows_focus':
+      return windowTools.focus(params);
+    case 'browser.windows_close':
+      return windowTools.close(params);
+    case 'browser.windows_set_bounds':
+      return windowTools.setBounds(params);
+    case 'browser.sessions':
+      return sessionTools.run(params);
+    case 'browser.bookmarks_list':
+      return bookmarkTools.list(params);
+    case 'browser.bookmarks_create':
+      return bookmarkTools.create(params);
+    case 'browser.bookmarks_remove':
+      return bookmarkTools.remove(params);
+    case 'browser.history_list':
+      return historyTools.list(params);
+    case 'browser.history_add':
+      return historyTools.add(params);
+    case 'browser.history_delete':
+      return historyTools.delete(params);
     default:
       throw new Error(`Unknown command: ${method}`);
   }
@@ -2710,7 +2734,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.type === 'hermes-browser-status') {
     void chrome.storage.local.get('bridgeToken').then(({ bridgeToken }) => {
       sendResponse({
-        online: socket?.readyState === WebSocket.OPEN,
+        online: bridgeAuthenticated && socket?.readyState === WebSocket.OPEN,
         paired: typeof bridgeToken === 'string' && /^[a-f0-9]{64}$/.test(bridgeToken),
         attachedTabs: [...attachedTabs.keys()],
       });
@@ -2727,12 +2751,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 chrome.debugger.onDetach.addListener((source) => {
-  if (Number.isInteger(source.tabId)) removeAttachedTab(source.tabId);
+  if (Number.isInteger(source.tabId)) {
+    // Join the same per-tab lifecycle queue as replacement and controlled
+    // detach; when no session or target remains, recovery storage stays for a
+    // later pass and no stale operation can reinsert live state afterwards.
+    void enqueueWsLifecycle(source.tabId, async () => {
+      try {
+        await uninstallWsInterceptorLocked(source.tabId);
+      } finally {
+        removeAttachedTab(source.tabId);
+      }
+    });
+  }
 });
 
 chrome.debugger.onEvent.addListener((source, method, params = {}) => {
   const tabId = source.tabId;
   if (!Number.isInteger(tabId) || !attachedTabs.has(tabId)) return;
+  if (runtimeTraceAlias.onEvent(tabId, method, params)) return;
   if (method === 'Runtime.bindingCalled') {
     handleWsBinding(tabId, params);
     return;
@@ -2741,24 +2777,10 @@ chrome.debugger.onEvent.addListener((source, method, params = {}) => {
     void handleFetchPaused(tabId, params);
     return;
   }
-  if (method === 'Tracing.dataCollected') {
-    const session = traceSessions.get(tabId);
-    if (session?.mode === 'trace') {
-      for (const item of params.value ?? []) {
-        if (session.chunks.length >= 50000) break;
-        session.chunks.push(item);
-      }
-    }
-    return;
-  }
-  if (method === 'Tracing.tracingComplete') {
-    const session = traceSessions.get(tabId);
-    if (session?.mode === 'trace') {
-      session.complete = true;
-      const waiters = session.waiters.splice(0);
-      for (const resolve of waiters) resolve();
-    }
-    return;
+  if (method.startsWith('Network.webSocket')) {
+    // Browser-generated WebSocket evidence, used only to corroborate page
+    // binding events (REL-11); a payload alone is never trusted.
+    handleWsCdpEvent(tabId, method, params);
   }
   if (method === 'Page.frameNavigated' && !params.frame?.parentId) {
     isolatedContexts.delete(tabId);
@@ -2815,6 +2837,7 @@ chrome.debugger.onEvent.addListener((source, method, params = {}) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  void dropWsRecovery(tabId);
   if (attachedTabs.has(tabId)) removeAttachedTab(tabId);
   else if (selectedTabId === tabId) {
     selectedTabId = null;

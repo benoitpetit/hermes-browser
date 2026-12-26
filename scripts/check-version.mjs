@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { validateChangelogOrder } from './changelog.mjs';
+import { assertReleaseVersionAllowed, validateReleaseMetadata } from './release-metadata.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readJson = (file) => JSON.parse(readFileSync(path.join(root, file), 'utf8'));
@@ -24,6 +26,32 @@ const semver = /^\d+\.\d+\.\d+$/;
 const problems = [];
 if (!existsSync(lockPath)) problems.push('package-lock.json is missing');
 
+// P7: the runtime artifact identity carrier (src/artifact-version.mjs) is
+// verified when present — its family must match the package name and its
+// version joins the consistency set below. Absence is not separately flagged
+// here: the build fails on the missing module import, and minimal release
+// tooling fixtures may not include src/.
+let artifactSource = null;
+try {
+  artifactSource = readText('src/artifact-version.mjs');
+} catch {
+  artifactSource = null;
+}
+if (artifactSource !== null) {
+  // Anchored at line start so the documented literal formats in the module
+  // header comment are never mistaken for the real export lines.
+  const familyMatch = artifactSource.match(/^export const ARTIFACT_FAMILY = '([^']*)'/m);
+  const versionMatch = artifactSource.match(/^export const ARTIFACT_VERSION = '([^']*)'/m);
+  if (!familyMatch || !versionMatch) {
+    problems.push('src/artifact-version.mjs does not declare the ARTIFACT_FAMILY/ARTIFACT_VERSION export literals');
+  } else {
+    if (familyMatch[1] !== pkg.name) {
+      problems.push(`artifact family ${familyMatch[1]} does not match package name ${pkg.name}`);
+    }
+    versions['artifact version'] = versionMatch[1];
+  }
+}
+
 for (const [name, version] of Object.entries(versions)) {
   if (!semver.test(version)) problems.push(`${name} version is not major.minor.patch: ${version}`);
 }
@@ -35,6 +63,12 @@ if (plugin.name !== pkg.name) {
 }
 
 const version = pkg.version;
+try {
+  assertReleaseVersionAllowed(root, version);
+} catch (error) {
+  problems.push(error instanceof Error ? error.message : String(error));
+}
+problems.push(...validateReleaseMetadata(root));
 const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const serverSource = readText('server/server.mjs');
 const standaloneSource = readText('server/standalone.cjs');
@@ -45,6 +79,7 @@ if (!serverVersionPattern.test(standaloneSource)) problems.push(`server/standalo
 if (!skill.includes(version)) problems.push(`skills/hermes-browser/SKILL.md does not mention ${version}`);
 if (process.argv.includes('--changelog')) {
   const changelog = readText('CHANGELOG.md');
+  problems.push(...validateChangelogOrder(changelog, { requireBodyFor: version }));
   if (!new RegExp(`^## \\[${escaped}\\]`, 'm').test(changelog)) {
     problems.push(`CHANGELOG.md has no "## [${version}]" section`);
   }
@@ -56,5 +91,7 @@ if (problems.length > 0) {
   process.exit(1);
 }
 
-console.log(`Versions OK: ${version} (package.json, plugin.json, extension/manifest.json, server/server.mjs, server/standalone.cjs, docs/schemas/tools.schema.json, package-lock.json, skill)`);
+const carriers = ['package.json', 'plugin.json', 'extension/manifest.json', 'server/server.mjs', 'server/standalone.cjs', 'docs/schemas/tools.schema.json', 'package-lock.json', 'skill'];
+if (artifactSource !== null) carriers.push('src/artifact-version.mjs');
+console.log(`Versions OK: ${version} (${carriers.join(', ')})`);
 if (process.argv.includes('--changelog')) console.log('CHANGELOG: version section present');

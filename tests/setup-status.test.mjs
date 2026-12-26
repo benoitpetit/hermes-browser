@@ -103,6 +103,41 @@ test('setup status reports a connected bridge', () => {
   assert.match(result.nextSteps.join(' '), /is connected/i);
 });
 
+test('disconnected nextSteps never claim automatic token copy and mention explicit reveal/approval', () => {
+  // The setup wizard (src/setup-wizard.mjs) does not display or copy the token
+  // by default: clipboard copy needs an explicit default-no approval, the token
+  // is revealed only on demand via --show-token, and any approved copy is
+  // cleared after pairing. Disconnected guidance must reflect that reality.
+  const disconnectedConfigs = [
+    { tokenConfigured: false, detected: false },
+    { tokenConfigured: false, detected: true },
+    { tokenConfigured: true, detected: false },
+    { tokenConfigured: true, detected: true },
+  ];
+  for (const { tokenConfigured, detected } of disconnectedConfigs) {
+    const label = `tokenConfigured=${tokenConfigured} detected=${detected}`;
+    const result = buildSetupStatus({
+      broker: { status: () => ({ connected: false, attachedTabs: [] }) },
+      extensionDir: '/repo/extension',
+      tokenConfigured,
+      roots: [],
+      detectExtension: () => ({ detected, profiles: [], rootsScanned: 0, note: 'synthetic' }),
+    });
+    assert.equal(result.ready, false, label);
+    const steps = result.nextSteps.join('\n');
+    // Never claim the wizard copies the token automatically or without approval.
+    assert.doesNotMatch(steps, /copies the token/i, label);
+    assert.doesNotMatch(steps, /automatically cop/i, label);
+    assert.doesNotMatch(steps, /cop(i|y|ies|ied)\s+(the\s+|your\s+)?(pairing\s+)?token\b[^.]*\b(automatically|for you|without\s+(asking|approval|confirmation|prompt))/i, label);
+    // Must state the token is not displayed/copied by default.
+    assert.match(steps, /not\s+(displayed|copied)\b[^.]*\bby default|by default\b[^.]*\bnot\s+(displayed|copied)/i, label);
+    // Must mention the explicit on-demand reveal path.
+    assert.match(steps, /--show-token/, label);
+    // Must frame any clipboard copy as requiring explicit (default-no) approval.
+    assert.match(steps, /default-no|explicit(ly)?\s+(default-no\s+)?(approval|confirmation|consent)|requires?\s+an?\s+explicit/i, label);
+  }
+});
+
 test('pairing token path and detection honor environment and home overrides', () => {
   const home = tempHome();
   const tokenFile = path.join(home, '.hermes', 'hermes-browser', 'bridge-token');

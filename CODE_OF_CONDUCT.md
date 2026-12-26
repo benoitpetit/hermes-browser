@@ -60,9 +60,9 @@ representative at an online or offline event.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the project maintainers privately through GitHub private
-vulnerability reporting at
-https://github.com/benoitpetit/hermes-browser/security/advisories/new or by
-contacting the repository owner through GitHub. All complaints will be reviewed
+vulnerability reporting at `https://github.com/<owner>/<repo>/security/advisories/new`
+(replace the placeholders with the authorized private repository and authenticate)
+or by contacting the repository owner through GitHub. All complaints will be reviewed
 and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the

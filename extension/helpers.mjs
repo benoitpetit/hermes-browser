@@ -193,12 +193,23 @@ export function validateBatchSteps(params) {
     } else if (action === 'check') {
       requireString(step, 'ref', 'browser_batch check step', { minLength: 1, maxLength: 40 });
       requireValue(step, 'checked', 'boolean', 'browser_batch check step');
+    } else if (action === 'downloads_clear') {
+      if (step.all !== true) throw new TypeError('browser_batch downloads_clear requires all: true.');
+      if (Object.hasOwn(step, 'confirm') && typeof step.confirm !== 'boolean') throw new TypeError('confirm must be a boolean for browser_batch downloads_clear.');
     } else if (!['back', 'forward', 'reload'].includes(action)) throw new TypeError(`Unsupported batch action: ${action}`);
   }
   return steps;
 }
 
 export function resolveAttachedTabId(requestedTabId, attachedTabIds, selectedTabId) {
+  // Fail closed on a PROVIDED but malformed tab_id (string, float, boolean,
+  // negative, zero, NaN). Only undefined/null mean "not provided" and may fall
+  // back to the selected attached tab; anything else must not silently resolve
+  // to a different tab.
+  const provided = requestedTabId !== undefined && requestedTabId !== null;
+  if (provided && (!Number.isInteger(requestedTabId) || requestedTabId < 1)) {
+    throw new Error('tab_id must be a positive integer from browser_tabs.');
+  }
   if (Number.isInteger(requestedTabId)) {
     if (!attachedTabIds.has(requestedTabId)) {
       throw new Error('This tab is not attached. Click the Hermes Browser toolbar icon in Chrome, then try again.');
@@ -236,12 +247,12 @@ export function isWritableField(meta = {}, { allowSensitive = false } = {}) {
     || (tag === 'input' && (TEXT_INPUT_TYPES.has(type) || (type === 'password' && allowSensitive === true)));
 }
 
-function redactHeaders(headers) {
+export function redactHeaders(headers) {
   if (!headers || typeof headers !== 'object' || Array.isArray(headers)) return {};
   const entries = Object.entries(headers).map(([name, value]) => ({
     name: String(name).slice(0, 120),
     value,
-    sensitive: SENSITIVE_HEADER.test(name) || /(?:token|secret|password|api[-_]?key|auth)/i.test(name),
+    sensitive: SENSITIVE_HEADER.test(name) || isSecretParameter(name),
   }));
   const prioritized = [...entries.filter((entry) => entry.sensitive), ...entries.filter((entry) => !entry.sensitive)].slice(0, 12);
   return Object.fromEntries(prioritized.map(({ name, value, sensitive }) => [
@@ -251,9 +262,26 @@ function redactHeaders(headers) {
 }
 
 function isSecretParameter(key) {
-  let decoded = key;
-  try { decoded = decodeURIComponent(key.replaceAll('+', ' ')); } catch {}
+  let decoded = String(key);
+  try { decoded = decodeURIComponent(decoded.replaceAll('+', ' ')); } catch { return true; }
   return SECRET_PARAMETER.test(decoded);
+}
+
+function looksLikeBareSecret(value) {
+  const text = String(value ?? '').trim();
+  return text.length >= 16
+    && text.length <= 512
+    && /^[A-Za-z0-9._~+/%-]+$/.test(text)
+    && new Set(text).size >= 8
+    && (/\d/.test(text) || !/[-_]/.test(text));
+}
+
+function redactBareTokens(value) {
+  return String(value).split(/(\s+)/).map((part) => {
+    const match = /^([^A-Za-z0-9]*)([A-Za-z0-9._~+/%-]{16,})([^A-Za-z0-9]*)$/.exec(part);
+    if (!match || !looksLikeBareSecret(match[2])) return part;
+    return `${match[1]}[REDACTED]${match[3]}`;
+  }).join('');
 }
 
 function redactParameterList(value) {
@@ -266,10 +294,19 @@ function redactParameterList(value) {
 
 export function redactUrl(value) {
   const input = String(value ?? '');
+  if (!input) return '';
   try {
-    const url = new URL(input);
-    for (const [key] of url.searchParams) {
-      if (isSecretParameter(key)) url.searchParams.set(key, '[REDACTED]');
+    // Validate percent encoding before URL parsing; malformed input must never
+    // be returned unchanged under the guise of best-effort redaction.
+    decodeURIComponent(input.replaceAll('+', ' '));
+    const hasScheme = /^[a-z][a-z\d+.-]*:/i.test(input);
+    if (!hasScheme && /[\s\u0000-\u001f]/.test(input)) throw new TypeError('Invalid relative URL.');
+    const relative = !hasScheme;
+    const url = relative ? new URL(input, 'https://relative.invalid/') : new URL(input);
+    for (const [key, child] of url.searchParams) {
+      if (isSecretParameter(key) || looksLikeBareSecret(key) || looksLikeBareSecret(child)) {
+        url.searchParams.set(key, '[REDACTED]');
+      }
     }
     if (url.username) url.username = '[REDACTED]';
     if (url.password) url.password = '[REDACTED]';
@@ -281,11 +318,17 @@ export function redactUrl(value) {
         url.hash = `${hash.slice(0, queryIndex + 1)}${redactParameterList(hash.slice(queryIndex + 1))}`;
       } else if (hash.includes('=')) {
         url.hash = redactParameterList(hash);
+      } else if (looksLikeBareSecret(hash)) {
+        url.hash = '[REDACTED]';
       }
     }
-    return url.toString();
+    let output = url.toString();
+    if (relative && input.startsWith('//')) output = `//${url.host}${url.pathname}${url.search}${url.hash}`;
+    else if (relative && input.startsWith('/')) output = `${url.pathname}${url.search}${url.hash}`;
+    else if (relative) output = `${url.pathname.replace(/^\//, '')}${url.search}${url.hash}`;
+    return output.slice(0, 4000);
   } catch {
-    return input;
+    return '[UNPARSEABLE URL OMITTED]';
   }
 }
 
@@ -307,7 +350,7 @@ export function redactCookie(cookie) {
   return { ...cookie, value: '[REDACTED]' };
 }
 
-export function summarizeTab(tab = {}, { selectedTabId = null, attached = false } = {}) {
+export function summarizeTab(tab = {}, { selectedTabId = null, attached = false, targetId = null } = {}) {
   const url = String(tab.url ?? '');
   let controllable = false;
   try {
@@ -324,6 +367,10 @@ export function summarizeTab(tab = {}, { selectedTabId = null, attached = false 
     selected: Number.isInteger(tab.id) && tab.id === selectedTabId,
     attached: attached === true,
     controllable,
+    // SEC-08: additive stable CDP target id when the extension knows it. Added
+    // only when present so existing consumers that ignore unknown fields and
+    // the prior field set are unaffected.
+    ...(typeof targetId === 'string' && targetId ? { target_id: targetId } : {}),
   };
 }
 
@@ -352,11 +399,15 @@ export function normalizeKeyChord(value, explicitModifiers = []) {
   return { key, modifiers };
 }
 
-function redactInlineSecrets(value) {
-  return String(value)
+export function redactInlineSecrets(value) {
+  const input = String(value);
+  if (looksLikeBareSecret(input)) return '[REDACTED]';
+  return redactBareTokens(input
     .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, 'Bearer [REDACTED]')
+    .replace(/\b(?:ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/g, '[REDACTED]')
+    .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[REDACTED]')
     .replace(/\b((?:credit[-_ ]?card(?:[-_ ]?number)?|cc[-_ ]?number|card[-_ ]?number)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|\d+(?:[ \t-]+\d+)+|[^\s&;,}]+)/gi, '$1[REDACTED]')
-    .replace(/\b((?:access[-_]?token|refresh[-_]?token|id[-_]?token|api[-_]?key|client[-_]?secret|password|passphrase|secret|authorization|auth|cookie|set[-_]?cookie|session(?:[-_]?id)?|credential|otp|one[-_]?time[-_]?code|cvv|cvc|security[-_ ]?code|pin)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s&;,}]+)/gi, '$1[REDACTED]');
+    .replace(/\b((?:access[-_]?token|refresh[-_]?token|id[-_]?token|api[-_]?key|client[-_]?secret|password|passphrase|secret|authorization|auth|cookie|set[-_]?cookie|session(?:[-_]?id)?|credential|otp|one[-_]?time[-_]?code|cvv|cvc|security[-_ ]?code|pin)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s&;,}]+)/gi, '$1[REDACTED]'));
 }
 
 export function redactBodyText(body, mimeType = '', maxChars = 20000) {

@@ -1,13 +1,15 @@
-import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promoteChangelog as promoteChangelogContent } from './changelog.mjs';
+import { assertReleaseVersionAllowed } from './release-metadata.mjs';
+import { toolExecFileSync } from './tool-executable.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (file) => readFileSync(path.join(root, file), 'utf8');
 const write = (file, text) => writeFileSync(path.join(root, file), text);
-const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
-const run = (file, args) => execFileSync(file, args, { cwd: root, stdio: 'inherit' });
+const git = (...args) => toolExecFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+const run = (file, args) => toolExecFileSync(file, args, { cwd: root, stdio: 'inherit' });
 
 const versions = () => {
   const pkg = JSON.parse(read('package.json'));
@@ -37,20 +39,7 @@ const bump = (current, command) => {
 };
 
 const promoteChangelog = (current, next) => {
-  const content = read('CHANGELOG.md');
-  const marker = '## [Unreleased]';
-  const start = content.indexOf(marker);
-  if (start < 0) throw new Error('CHANGELOG.md has no [Unreleased] section');
-  const afterMarker = start + marker.length;
-  const nextSection = content.indexOf('\n## [', afterMarker);
-  const bodyEnd = nextSection < 0 ? content.length : nextSection;
-  const body = content.slice(afterMarker, bodyEnd).trim();
-  if (!/^\s*-/m.test(body)) {
-    throw new Error('add at least one changelog bullet under [Unreleased] before releasing');
-  }
-  const replacement = `## [${next}]\n\n${body}\n\n## [Unreleased]\n`;
-  const updated = content.slice(0, start) + replacement + (nextSection < 0 ? '' : content.slice(nextSection));
-  write('CHANGELOG.md', updated);
+  write('CHANGELOG.md', promoteChangelogContent(read('CHANGELOG.md'), next));
 };
 
 const updateServerAndSkillVersions = (current, next) => {
@@ -71,11 +60,44 @@ const updateServerAndSkillVersions = (current, next) => {
   }
 };
 
+// P7: src/artifact-version.mjs carries the runtime artifact family/version
+// handshake compiled into the standalone bundle and both workers, so it must
+// be bumped with every release. When the carrier is absent (minimal release
+// tooling fixtures) there is nothing to rewrite — the build fails on the
+// missing module import.
+const updateArtifactVersion = (current, next) => {
+  const file = 'src/artifact-version.mjs';
+  let source;
+  try {
+    source = read(file);
+  } catch {
+    return;
+  }
+  const currentText = `ARTIFACT_VERSION = '${current}'`;
+  const count = source.split(currentText).length - 1;
+  if (count !== 1) {
+    throw new Error(`expected one artifact version in ${file}, found ${count}`);
+  }
+  if (!dryRun) {
+    write(file, source.replace(currentText, `ARTIFACT_VERSION = '${next}'`));
+  }
+};
+
 const cmd = process.argv[2] ?? 'check';
 const dryRun = process.argv.includes('--dry-run');
 
+const assertAllowedOrExit = (version) => {
+  try {
+    assertReleaseVersionAllowed(root, version);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  }
+};
+
 if (cmd === 'check') {
   const { version } = assertVersions();
+  assertAllowedOrExit(version);
   run(process.execPath, [
     'scripts/check-version.mjs',
     ...(process.argv.includes('--changelog') ? ['--changelog'] : []),
@@ -100,7 +122,9 @@ if (!['patch', 'minor', 'major'].includes(cmd)) {
 
 const { pkg, plugin, manifest, version } = assertVersions();
 const next = bump(version, cmd);
+assertAllowedOrExit(next);
 updateServerAndSkillVersions(version, next);
+updateArtifactVersion(version, next);
 const files = [
   ['package.json', pkg],
   ['plugin.json', plugin],
@@ -118,7 +142,7 @@ for (const [file, data] of files) {
 
 if (dryRun) {
   console.log(`Dry run: ${version} -> ${next}`);
-  console.log('Would update package.json, plugin.json, extension/manifest.json, server/server.mjs, package-lock.json, the skill, and CHANGELOG.md; then rebuild server/standalone.cjs and regenerate docs/schemas/tools.schema.json.');
+  console.log('Would update package.json, plugin.json, extension/manifest.json, server/server.mjs, src/artifact-version.mjs, package-lock.json, the skill, and CHANGELOG.md; then rebuild server/standalone.cjs and both worker siblings and regenerate docs/schemas/tools.schema.json.');
 } else {
   promoteChangelog(version, next);
   run('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund']);

@@ -1,12 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { copyToClipboard, detectBrowser, suggestBrowserInstall } from '../src/setup-browser.mjs';
 import { parseWizardOptions, runSetupWizard } from '../src/setup-wizard.mjs';
+import { registerIsolation, stripHermesEnv } from './test-isolation.mjs';
+
+// runSetupWizard/runSetup read HERMES_BROWSER_EXTENSION_ID (and these tests build
+// the per-call env by spreading process.env) directly from process.env, which a
+// per-call env copy cannot override. node --test runs each file in its own process,
+// so strip ambient Hermes variables from this process once: the default extension id
+// and the token flow stay deterministic and no real Hermes home/token is ever read.
+{
+  const clean = stripHermesEnv(process.env);
+  for (const key of Object.keys(process.env)) if (!(key in clean)) delete process.env[key];
+}
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -25,6 +34,12 @@ function extensionState(detected) {
     rootsScanned: 1,
     note: detected ? 'registered' : 'not found',
   };
+}
+
+// Each interactive-wizard test runs against a synthetic home directory (with a
+// sanitized env) so no real Hermes home, token, or browser profile is read/written.
+function wizardIsolation(t) {
+  return registerIsolation(t, { prefix: 'hermes-wizard-' });
 }
 
 test('detectBrowser prefers Chrome and falls back to Chromium', () => {
@@ -79,14 +94,15 @@ test('suggestBrowserInstall proposes platform-specific installs or downloads', (
   assert.equal(suggestBrowserInstall({ platform: 'win32' }).kind, 'download');
 });
 
-test('wizard loads the extension, reuses the token, and opens options', async () => {
+test('wizard loads the extension, reuses the token, and opens options', async (t) => {
+  const iso = wizardIsolation(t);
   const lines = [];
   let extensionCalls = 0;
   const result = await runSetupWizard({
     pluginRoot: process.cwd(),
     extensionDir: '/tmp/hermes-extension',
     env: { ...process.env, HERMES_BROWSER_TOKEN: 'a'.repeat(64) },
-    homeDirectory: '/tmp/hermes-home',
+    homeDirectory: iso.homeDirectory,
     detectBrowser: () => ({ installed: true, name: 'Google Chrome', executable: '/usr/bin/google-chrome' }),
     detectExtension: () => {
       extensionCalls += 1;
@@ -94,6 +110,7 @@ test('wizard loads the extension, reuses the token, and opens options', async ()
     },
     bridgeCheck: async () => true,
     loadToken: async () => 'b'.repeat(64),
+    showToken: true,
     openUrl: async ({ url }) => {
       lines.push(`OPEN ${url}`);
       return true;
@@ -124,7 +141,8 @@ test('copyToClipboard uses a platform helper and reports success', () => {
   assert.equal(copyToClipboard({ text: 'abc', platform: 'win32', spawn: () => ({ status: 0 }) }), true);
 });
 
-test('wizard copies the extension path and token and waits for connection', async () => {
+test('wizard copies the token only after explicit confirmation and waits for connection', async (t) => {
+  const iso = wizardIsolation(t);
   const lines = [];
   const copied = [];
   let extensionCalls = 0;
@@ -132,7 +150,7 @@ test('wizard copies the extension path and token and waits for connection', asyn
     pluginRoot: process.cwd(),
     extensionDir: '/tmp/hermes-extension',
     env: { ...process.env, HERMES_BROWSER_TOKEN: 'a'.repeat(64) },
-    homeDirectory: '/tmp/hermes-home',
+    homeDirectory: iso.homeDirectory,
     detectBrowser: () => ({ installed: true, name: 'Google Chrome', executable: '/usr/bin/google-chrome' }),
     detectExtension: () => {
       extensionCalls += 1;
@@ -144,25 +162,27 @@ test('wizard copies the extension path and token and waits for connection', asyn
     openUrl: async ({ url }) => { lines.push(`OPEN ${url}`); return true; },
     waitForConnection: true,
     waitForConnected: async () => true,
-    ask: answers(['y', '']),
+    ask: answers(['y', '', 'y']),
     log: (line) => lines.push(line),
   });
   assert.equal(result.exitCode, 0);
   assert.equal(result.connected, true);
-  assert.deepEqual(copied, ['/tmp/hermes-extension', 'b'.repeat(64)]);
-  assert.ok(lines.some((line) => line.includes('Extension folder path copied')));
+  assert.deepEqual(copied, ['b'.repeat(64)]);
+  assert.equal(copied.includes('/tmp/hermes-extension'), false);
   assert.ok(lines.some((line) => line.includes('Pairing token copied')));
+  assert.equal(lines.includes('b'.repeat(64)), false, 'clipboard approval must not implicitly display the token');
   assert.ok(lines.some((line) => line.includes('Extension connected')));
 });
 
-test('wizard can install a missing browser before continuing', async () => {
+test('wizard can install a missing browser before continuing', async (t) => {
+  const iso = wizardIsolation(t);
   const lines = [];
   let browserCalls = 0;
   const result = await runSetupWizard({
     pluginRoot: process.cwd(),
     extensionDir: '/tmp/hermes-extension',
     env: { ...process.env, HERMES_BROWSER_TOKEN: 'c'.repeat(64) },
-    homeDirectory: '/tmp/hermes-home',
+    homeDirectory: iso.homeDirectory,
     detectBrowser: () => {
       browserCalls += 1;
       return browserCalls === 1
@@ -191,14 +211,15 @@ test('wizard can install a missing browser before continuing', async () => {
   assert.ok(lines.some((line) => line.includes('chrome-extension://fljmlgmegdhccacggimenpjgpghifmoh/options.html')));
 });
 
-test('wizard refuses to install or continue when the bridge is unavailable', async () => {
+test('wizard refuses to install or continue when the bridge is unavailable', async (t) => {
+  const iso = wizardIsolation(t);
   const lines = [];
   let bridgeCalls = 0;
   const result = await runSetupWizard({
     pluginRoot: process.cwd(),
     extensionDir: '/tmp/hermes-extension',
     env: { ...process.env, HERMES_BROWSER_TOKEN: 'e'.repeat(64) },
-    homeDirectory: '/tmp/hermes-home',
+    homeDirectory: iso.homeDirectory,
     detectBrowser: () => ({ installed: true, name: 'Google Chrome', executable: '/usr/bin/google-chrome' }),
     detectExtension: () => extensionState(true),
     bridgeCheck: async () => {
@@ -220,12 +241,13 @@ test('wizard refuses to install or continue when the bridge is unavailable', asy
   assert.ok(lines.some((line) => line.includes('bridge is not listening')));
 });
 
-test('wizard can be restricted from installing or opening', async () => {
+test('wizard can be restricted from installing or opening', async (t) => {
+  const iso = wizardIsolation(t);
   const result = await runSetupWizard({
     pluginRoot: process.cwd(),
     extensionDir: '/tmp/hermes-extension',
     env: { ...process.env, HERMES_BROWSER_TOKEN: 'f'.repeat(64) },
-    homeDirectory: '/tmp/hermes-home',
+    homeDirectory: iso.homeDirectory,
     detectBrowser: () => ({ installed: false }),
     suggestInstall: () => ({ kind: 'download', url: 'https://example.com/chrome' }),
     allowInstall: false,
@@ -240,7 +262,7 @@ test('wizard can be restricted from installing or opening', async () => {
     pluginRoot: process.cwd(),
     extensionDir: '/tmp/hermes-extension',
     env: { ...process.env, HERMES_BROWSER_TOKEN: 'f'.repeat(64) },
-    homeDirectory: '/tmp/hermes-home',
+    homeDirectory: iso.homeDirectory,
     detectBrowser: () => ({ installed: true, name: 'Google Chrome', executable: '/usr/bin/google-chrome' }),
     detectExtension: () => extensionState(true),
     bridgeCheck: async () => true,
@@ -270,14 +292,15 @@ test('wizard help and options parse', () => {
   assert.match(help, /--no-install/);
 });
 
-test('wizard rotates a non-private token when confirmed', async () => {
+test('wizard rotates a non-private token when confirmed', async (t) => {
+  const iso = wizardIsolation(t);
   const lines = [];
   let rotated = false;
   const result = await runSetupWizard({
     pluginRoot: process.cwd(),
     extensionDir: '/tmp/hermes-extension',
-    env: { ...process.env, HERMES_BROWSER_TOKEN_FILE: '/tmp/hermes-nonprivate-token' },
-    homeDirectory: '/tmp/hermes-home',
+    env: { ...process.env, HERMES_BROWSER_TOKEN_FILE: path.join(iso.root, 'nonprivate-token') },
+    homeDirectory: iso.homeDirectory,
     detectBrowser: () => ({ installed: true, name: 'Google Chrome', executable: '/usr/bin/google-chrome' }),
     detectExtension: () => extensionState(true),
     bridgeCheck: async () => true,
@@ -286,6 +309,7 @@ test('wizard rotates a non-private token when confirmed', async () => {
       rotated = true;
     },
     loadToken: async () => 'f'.repeat(64),
+    showToken: true,
     openUrl: async () => true,
     ask: answers(['y']),
     log: (line) => lines.push(line),
@@ -298,32 +322,30 @@ test('wizard rotates a non-private token when confirmed', async () => {
   assert.ok(lines.some((line) => line.includes('chrome-extension://fljmlgmegdhccacggimenpjgpghifmoh/options.html')));
 });
 
-test('wizard creates a private token in a temporary home', async () => {
-  const home = await mkdtemp(path.join(tmpdir(), 'hermes-wizard-'));
-  try {
-    const result = await runSetupWizard({
-      pluginRoot: process.cwd(),
-      extensionDir: path.join(process.cwd(), 'extension'),
-      env: { ...process.env, HERMES_BROWSER_TOKEN_FILE: path.join(home, 'bridge-token') },
-      homeDirectory: home,
-      detectBrowser: () => ({ installed: true, name: 'Google Chrome', executable: '/usr/bin/google-chrome' }),
-      detectExtension: () => extensionState(true),
-      bridgeCheck: async () => true,
-      loadToken: async ({ env, homeDirectory: homeDir }) => {
-        const { loadOrCreatePairingToken } = await import('../src/bridge-auth.mjs');
-        return loadOrCreatePairingToken({ env, homeDirectory: homeDir });
-      },
-      statToken: async (file) => await import('node:fs/promises').then(({ stat }) => stat(file)),
-      openUrl: async () => true,
-      ask: async () => {
-        throw new Error('No prompt should be shown when everything is ready.');
-      },
-      log: () => {},
-    });
-    assert.equal(result.exitCode, 0);
-    const { readFile } = await import('node:fs/promises');
-    assert.match((await readFile(path.join(home, 'bridge-token'), 'utf8')).trim(), /^[0-9a-f]{64}$/);
-  } finally {
-    await rm(home, { recursive: true, force: true });
-  }
+test('wizard creates a private token in a temporary home', async (t) => {
+  const iso = wizardIsolation(t);
+  const home = iso.homeDirectory;
+  const tokenFile = path.join(home, 'bridge-token');
+  const result = await runSetupWizard({
+    pluginRoot: process.cwd(),
+    extensionDir: path.join(process.cwd(), 'extension'),
+    env: { ...process.env, HERMES_BROWSER_TOKEN_FILE: tokenFile },
+    homeDirectory: home,
+    detectBrowser: () => ({ installed: true, name: 'Google Chrome', executable: '/usr/bin/google-chrome' }),
+    detectExtension: () => extensionState(true),
+    bridgeCheck: async () => true,
+    loadToken: async ({ env, homeDirectory: homeDir }) => {
+      const { loadOrCreatePairingToken } = await import('../src/bridge-auth.mjs');
+      return loadOrCreatePairingToken({ env, homeDirectory: homeDir });
+    },
+    statToken: async (file) => await import('node:fs/promises').then(({ stat }) => stat(file)),
+    openUrl: async () => true,
+    ask: async () => {
+      throw new Error('No prompt should be shown when everything is ready.');
+    },
+    log: () => {},
+  });
+  assert.equal(result.exitCode, 0);
+  const { readFile } = await import('node:fs/promises');
+  assert.match((await readFile(tokenFile, 'utf8')).trim(), /^[0-9a-f]{64}$/);
 });

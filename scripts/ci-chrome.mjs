@@ -1,20 +1,28 @@
 #!/usr/bin/env node
 // Select a Chrome/Chromium build that can actually drive this extension in CI.
-// A binary that answers on the DevTools port is not enough: some builds do not
-// load unpacked extensions (branded Chrome) or never expose the port, so the
-// extension's options page must open and expose the pairing form. The first
-// usable build wins and its path is printed on stdout; every probe is logged on
-// stderr on failure.
-import { spawn } from 'node:child_process';
+// A binary that answers on a DevTools port is not enough: some builds do not
+// load unpacked extensions (branded Chrome) or never expose the pipe, so the
+// extension's options page must open through the ephemeral authenticated
+// broker and expose the pairing form. The first usable build wins and its
+// path is printed on stdout; every probe is logged on stderr on failure.
+//
+// All probes launch through scripts/chrome-launch.mjs (remote-debugging-pipe
+// plus the per-launch credential broker). Fixed DevTools ports and
+// unauthenticated CDP endpoints are deliberately unsupported. Before any
+// credential is presented, the client verifies the public broker proof from
+// src/cdp-broker-protocol.mjs and negotiates the hermes-cdp-v1 subprotocol,
+// so a native or foreign DevTools endpoint can never receive the credential.
 import { createHash } from 'node:crypto';
 import { accessSync, constants as fsConstants, readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
-import { buildChromeArgs, DEFAULT_EXTENSION_ID } from './chrome-launch.mjs';
+import { cdpAuthHeaders, fetchCdpBrokerProof, isLoopbackHostname } from '../src/cdp-broker.mjs';
+import { CDP_BROKER_PROTOCOL } from '../src/cdp-broker-protocol.mjs';
+import { DEFAULT_EXTENSION_ID, launchChrome } from './chrome-launch.mjs';
+import { proveChromeSandboxWithRetry } from './chrome-sandbox.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const defaultExtension = path.resolve(here, '../extension');
@@ -31,51 +39,44 @@ export function extensionIdFromManifest(manifest) {
     .join('');
 }
 
-export function parseCandidates(raw = process.env.CHROME_CANDIDATES ?? '', extra = process.env.CHROME_PATH ?? '') {
-  const configured = `${extra}\n${raw}`.split(/[:\s]+/).map((entry) => entry.trim()).filter(Boolean);
+export function parseCandidates(raw = process.env.CHROME_CANDIDATES ?? '', extra = process.env.CHROME_PATH ?? '', delimiter = path.delimiter) {
+  if (typeof delimiter !== 'string' || delimiter.length === 0) throw new TypeError('A candidate path delimiter is required.');
+  const configured = [extra, raw]
+    .filter((value) => typeof value === 'string' && value.trim().length > 0)
+    .join(delimiter)
+    .split(delimiter)
+    .flatMap((entry) => entry.split(/\r?\n/))
+    .map((entry) => entry.trim())
+    .filter(Boolean);
   if (configured.length > 0) return [...new Set(configured)];
   const defaults = ['google-chrome', 'chromium', 'google-chrome-stable', 'chromium-browser', 'chrome'];
   return [...new Set(defaults)];
 }
 
-export function resolveCandidate(candidate) {
-  const looksLikePath = path.isAbsolute(candidate) || candidate.includes('/') || candidate.includes('\\');
-  const directories = looksLikePath ? [path.dirname(candidate)] : (process.env.PATH ?? '').split(path.delimiter);
-  const name = looksLikePath ? path.basename(candidate) : candidate;
+export function resolveCandidate(candidate, {
+  platform = process.platform,
+  env = process.env,
+  accessImpl = accessSync,
+  pathImpl = platform === 'win32' ? path.win32 : path.posix,
+} = {}) {
+  if (typeof candidate !== 'string' || !candidate) return null;
+  const looksLikePath = pathImpl.isAbsolute(candidate) || candidate.includes('/') || candidate.includes('\\');
+  const directories = looksLikePath
+    ? [pathImpl.dirname(candidate)]
+    : String(env.PATH ?? '').split(pathImpl.delimiter).filter(Boolean);
+  const name = looksLikePath ? pathImpl.basename(candidate) : candidate;
+  const names = platform === 'win32' && !/\.(?:exe|cmd|bat)$/i.test(name)
+    ? [`${name}.exe`, `${name}.cmd`, name]
+    : [name];
   for (const directory of directories) {
-    const entry = path.join(directory, name);
-    try {
-      accessSync(entry, fsConstants.X_OK);
-      return entry;
-    } catch {
-      // try the next directory
-    }
-  }
-  return null;
-}
-
-async function freePort() {
-  const server = createServer();
-  const port = await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
-  return port;
-}
-
-async function openExtensionTarget(debugPort, url) {
-  const endpoint = `http://127.0.0.1:${debugPort}/json/new?${encodeURIComponent(url)}`;
-  for (const method of ['PUT', 'GET']) {
-    try {
-      const response = await fetch(endpoint, { method });
-      if (!response.ok) continue;
-      const target = await response.json();
-      if (target?.webSocketDebuggerUrl) return target;
-    } catch {
-      // try the next method
+    for (const candidateName of names) {
+      const entry = pathImpl.join(directory, candidateName);
+      try {
+        accessImpl(entry, platform === 'win32' ? fsConstants.F_OK : fsConstants.X_OK);
+        return entry;
+      } catch {
+        // Try the next extension and then the next PATH directory.
+      }
     }
   }
   return null;
@@ -90,61 +91,192 @@ function readExtensionId(extensionDir) {
   }
 }
 
-async function waitForOptionsReady(webSocketUrl, timeoutMs) {
-  const expression = "!!document.getElementById('token') && !!document.getElementById('pairing-form')";
-  const socket = new WebSocket(webSocketUrl);
-  let nextId = 0;
+function redact(text, credential) {
+  let value = text instanceof Error ? text.message : String(text);
+  if (credential) value = value.split(credential).join('[redacted-cdp-credential]');
+  return value;
+}
+
+/**
+ * Verify the public, non-secret broker proof BEFORE any credential is sent.
+ * Shared by the SEC-08 composition roots (ci-chrome, launch-chrome,
+ * capture-real-site). Delegates to the broker owner's canonical gate
+ * (fetchCdpBrokerProof from src/cdp-broker.mjs, implementing the contract in
+ * src/cdp-broker-protocol.mjs) so every root shares one implementation. Fails
+ * closed on a missing, foreign, or wrong-version proof so a native DevTools
+ * endpoint never receives a credential.
+ */
+export async function verifyBrokerProof(endpoint, options = {}) {
+  return fetchCdpBrokerProof(endpoint, options);
+}
+
+function validateBrokerSocketUrl(endpoint, value) {
+  let expected;
+  let parsed;
   try {
-    await new Promise((resolve, reject) => {
-      socket.once('open', resolve);
-      socket.once('error', reject);
-    });
-    socket.on('error', () => {});
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      const ready = await new Promise((resolve) => {
-        const id = ++nextId;
-        const timer = setTimeout(() => resolve(false), 2000);
-        socket.once('message', (raw) => {
-          const message = JSON.parse(raw.toString());
-          if (message.id !== id) return;
-          clearTimeout(timer);
-          resolve(message.result?.result?.value === true);
-        });
-        socket.send(JSON.stringify({
-          id,
-          method: 'Runtime.evaluate',
-          params: { expression, awaitPromise: true, returnByValue: true },
-        }));
-      });
-      if (ready) return true;
-      await sleep(200);
-    }
-    return false;
+    expected = new URL(endpoint);
+    parsed = new URL(value);
   } catch {
-    return false;
-  } finally {
-    socket.close();
+    throw new Error('broker returned an invalid WebSocket URL');
+  }
+  const hostname = parsed.hostname.startsWith('[') ? parsed.hostname.slice(1, -1) : parsed.hostname;
+  const expectedProtocol = expected.protocol === 'https:' ? 'wss:' : 'ws:';
+  if (parsed.protocol !== expectedProtocol || !isLoopbackHostname(hostname)
+    || parsed.host !== expected.host || parsed.username || parsed.password
+    || parsed.search || parsed.hash) {
+    throw new Error('broker returned a non-broker WebSocket URL');
+  }
+  return parsed.toString();
+}
+
+async function openExtensionTarget(endpoint, credential, url, fetchImpl) {
+  const response = await fetchImpl(`${endpoint}/json/new?${encodeURIComponent(url)}`, {
+    method: 'PUT',
+    headers: cdpAuthHeaders(credential),
+    signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) return null;
+  const target = await response.json();
+  if (!target?.webSocketDebuggerUrl) return null;
+  return { ...target, webSocketDebuggerUrl: validateBrokerSocketUrl(endpoint, target.webSocketDebuggerUrl) };
+}
+
+async function closeTarget(endpoint, credential, targetId, fetchImpl) {
+  try {
+    await fetchImpl(`${endpoint}/json/close/${encodeURIComponent(targetId)}`, {
+      headers: cdpAuthHeaders(credential),
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch {
+    // best effort
   }
 }
 
-async function checkExtension(debugPort, extensionId, timeoutMs) {
+async function waitForTargetValue(webSocketUrl, credential, timeoutMs, WebSocketImpl, expression, accept, description) {
+  // Offer the broker subprotocol so a native DevTools socket is identified.
+  const socket = new WebSocketImpl(webSocketUrl, [CDP_BROKER_PROTOCOL], { headers: cdpAuthHeaders(credential) });
+  socket.on('error', () => {});
+  let nextId = 0;
+  const pending = new Map();
+  socket.on('message', (raw) => {
+    let message;
+    try { message = JSON.parse(raw.toString()); } catch { return; }
+    if (!message.id || !pending.has(message.id)) return;
+    const { resolve, timer } = pending.get(message.id);
+    clearTimeout(timer);
+    pending.delete(message.id);
+    resolve(message.result?.result?.value);
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`${description} socket timeout`)), timeoutMs);
+      socket.once('open', () => { clearTimeout(timer); resolve(); });
+      socket.once('error', (error) => { clearTimeout(timer); reject(error); });
+    });
+    if (socket.protocol !== CDP_BROKER_PROTOCOL) {
+      throw new Error(`broker WebSocket subprotocol mismatch (got ${socket.protocol || 'none'}); refusing to continue.`);
+    }
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const value = await new Promise((resolve) => {
+        const id = ++nextId;
+        const timer = setTimeout(() => { pending.delete(id); resolve(undefined); }, 2000);
+        pending.set(id, { resolve, timer });
+        try {
+          socket.send(JSON.stringify({
+            id,
+            method: 'Runtime.evaluate',
+            params: { expression, awaitPromise: true, returnByValue: true },
+          }));
+        } catch {
+          clearTimeout(timer);
+          pending.delete(id);
+          resolve(undefined);
+        }
+      });
+      if (accept(value)) return { ok: true, value };
+      await sleep(200);
+    }
+    return { ok: false, value: undefined };
+  } finally {
+    for (const entry of pending.values()) clearTimeout(entry.timer);
+    pending.clear();
+    try { socket.close(); } catch {}
+  }
+}
+
+async function waitForOptionsReady(webSocketUrl, credential, timeoutMs, WebSocketImpl) {
+  const expression = "!!document.getElementById('token') && !!document.getElementById('pairing-form')";
+  const result = await waitForTargetValue(
+    webSocketUrl,
+    credential,
+    timeoutMs,
+    WebSocketImpl,
+    expression,
+    (value) => value === true,
+    'options page',
+  );
+  return result.ok;
+}
+
+export async function readLaunchedChromeSandboxPage(launched, { fetchImpl, WebSocketImpl }) {
+  const { endpoint, credential } = launched;
+  await verifyBrokerProof(endpoint, { fetchImpl });
+  const target = await openExtensionTarget(endpoint, credential, 'chrome://sandbox', fetchImpl);
+  if (!target) throw new Error('could not open chrome://sandbox through the authenticated broker');
+  try {
+    const targetUrl = String(target.url ?? '');
+    if (targetUrl !== 'chrome://sandbox' && !targetUrl.startsWith('chrome://sandbox/')) {
+      throw new Error('the browser did not open the trusted chrome://sandbox WebUI');
+    }
+    const result = await waitForTargetValue(
+      target.webSocketDebuggerUrl,
+      credential,
+      5000,
+      WebSocketImpl,
+      'document.readyState === "complete" ? (document.body?.innerText ?? "") : ""',
+      (value) => typeof value === 'string' && value.length > 0,
+      'chrome://sandbox',
+    );
+    if (!result.ok) throw new Error('chrome://sandbox attestation did not become ready');
+    return result.value;
+  } finally {
+    await closeTarget(endpoint, credential, target.id ?? target.targetId, fetchImpl);
+  }
+}
+
+async function checkExtension(launched, extensionId, timeoutMs, { fetchImpl, WebSocketImpl }) {
+  const { endpoint, credential } = launched;
+  // Proof first: no credential is presented until the endpoint proves it is
+  // the Hermes authenticating broker.
+  await verifyBrokerProof(endpoint, { fetchImpl });
   const extensionUrl = `chrome-extension://${extensionId}/options.html`;
   const deadline = Date.now() + timeoutMs;
   let reason = 'extension options page not ready';
   while (Date.now() < deadline) {
-    const target = await openExtensionTarget(debugPort, extensionUrl);
-    if (!target) {
-      reason = 'could not open the extension options page';
-    } else if (!(target.url ?? '').startsWith(`chrome-extension://${extensionId}/`)) {
-      reason = `the extension is not loaded (options page is ${target.url})`;
-      await fetch(`http://127.0.0.1:${debugPort}/json/close/${target.id}`).catch(() => {});
-    } else if (!(await waitForOptionsReady(target.webSocketDebuggerUrl, 3000))) {
-      reason = 'the extension options page did not expose the pairing form';
-      await fetch(`http://127.0.0.1:${debugPort}/json/close/${target.id}`).catch(() => {});
-    } else {
-      await fetch(`http://127.0.0.1:${debugPort}/json/close/${target.id}`).catch(() => {});
-      return { ok: true };
+    let target = null;
+    try {
+      target = await openExtensionTarget(endpoint, credential, extensionUrl, fetchImpl);
+      if (!target) reason = 'could not open the extension options page';
+    } catch (error) {
+      reason = redact(error, credential);
+    }
+    if (target) {
+      if (!(target.url ?? '').startsWith(`chrome-extension://${extensionId}/`)) {
+        reason = `the extension is not loaded (options page is ${target.url})`;
+        await closeTarget(endpoint, credential, target.id ?? target.targetId, fetchImpl);
+      } else {
+        try {
+          if (await waitForOptionsReady(target.webSocketDebuggerUrl, credential, 3000, WebSocketImpl)) {
+            await closeTarget(endpoint, credential, target.id ?? target.targetId, fetchImpl);
+            return { ok: true };
+          }
+          reason = 'the extension options page did not expose the pairing form';
+        } catch (error) {
+          reason = redact(error, credential);
+        }
+        await closeTarget(endpoint, credential, target.id ?? target.targetId, fetchImpl);
+      }
     }
     await sleep(250);
   }
@@ -155,78 +287,74 @@ export async function probeChrome(options = {}) {
   const {
     chromePath,
     extension = defaultExtension,
-    extensionId = readExtensionId(defaultExtension),
-    debugPort = null,
+    extensionId = readExtensionId(extension),
     timeoutMs = defaultTimeoutMs,
     extensionCheckMs = defaultExtensionCheckMs,
+    env = process.env,
+    launchImpl = launchChrome,
+    fetchImpl = globalThis.fetch,
+    WebSocketImpl = WebSocket,
+    credentialFactory,
+    platform = process.platform,
+    sandboxProofImpl = proveChromeSandboxWithRetry,
+    sandboxProofTimeoutMs = defaultTimeoutMs,
+    sandboxProofRetryDelayMs = 250,
+    procRoot = '/proc',
+    readFileImpl,
+    maxProcesses,
   } = options;
-  const port = debugPort ?? await freePort();
+  if (options.debugPort !== null && options.debugPort !== undefined) {
+    throw new Error('Fixed debugPort is disabled; the probe uses the ephemeral authenticated pipe broker.');
+  }
   const profile = await mkdtemp(path.join(tmpdir(), 'hermes-ci-chrome-'));
-  const extraArgs = (process.env.CHROME_EXTRA_ARGS ?? '').split(/\s+/).filter(Boolean);
-  const child = spawn(
-    chromePath,
-    [...buildChromeArgs({ profile, extension, debugPort: port, headless: true, url: 'about:blank' }), ...extraArgs],
-    { detached: true, stdio: ['ignore', 'pipe', 'pipe'] },
-  );
-
-  let output = '';
-  const append = (chunk) => {
-    output = `${output}${chunk}`.slice(-20000);
-  };
-  child.stdout.setEncoding('utf8');
-  child.stdout.on('data', append);
-  child.stderr.setEncoding('utf8');
-  child.stderr.on('data', append);
-
-  const stop = async () => {
-    if (child.exitCode === null) {
-      try {
-        process.kill(-child.pid, 'SIGTERM');
-      } catch {
-        try { child.kill('SIGTERM'); } catch { /* already gone */ }
-      }
-      await Promise.race([new Promise((resolve) => child.once('exit', resolve)), sleep(3000)]);
-      if (child.exitCode === null) {
-        try {
-          process.kill(-child.pid, 'SIGKILL');
-        } catch {
-          try { child.kill('SIGKILL'); } catch { /* already gone */ }
-        }
-      }
+  let launched = null;
+  try {
+    launched = await launchImpl({
+      chromePath,
+      profile,
+      extension,
+      headless: true,
+      url: 'about:blank',
+      timeoutMs,
+      env,
+      fetchImpl,
+      platform,
+      ...(credentialFactory ? { credentialFactory } : {}),
+    });
+    await launched.waitForDevTools();
+    const check = await checkExtension(launched, extensionId, extensionCheckMs, { fetchImpl, WebSocketImpl });
+    if (!check.ok) {
+      return { ok: false, reason: redact(check.reason, launched.credential), output: launched.getLog?.().slice(-2000) };
     }
-    await rm(profile, { recursive: true, force: true });
-  };
-
-  const failure = async (reason) => {
-    await stop();
-    return { ok: false, reason, output: output.slice(-2000) };
-  };
-
-  let lastError = 'unknown';
-  let cdpReady = false;
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline && !cdpReady) {
-    if (child.exitCode !== null) break;
-    try {
-      const response = await fetch(`http://127.0.0.1:${port}/json/version`);
-      if (response.ok) cdpReady = true;
-      else lastError = `HTTP ${response.status}`;
-    } catch (error) {
-      lastError = error.message;
+    const sandboxProof = await sandboxProofImpl({
+      platform,
+      rootPid: launched.child?.pid,
+      timeoutMs: sandboxProofTimeoutMs,
+      retryDelayMs: sandboxProofRetryDelayMs,
+      procRoot,
+      readFileImpl,
+      maxProcesses,
+      sandboxPageImpl: () => readLaunchedChromeSandboxPage(launched, { fetchImpl, WebSocketImpl }),
+    });
+    if (sandboxProof?.ok !== true || typeof sandboxProof.method !== 'string') {
+      throw new Error('Chrome active sandbox proof returned no valid evidence.');
     }
-    if (!cdpReady) await sleep(200);
+    return {
+      ok: true,
+      endpoint: launched.endpoint,
+      transport: launched.transport ?? 'remote-debugging-pipe',
+      sandboxProof: { ok: true, method: sandboxProof.method },
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      reason: redact(error, launched?.credential),
+      output: launched?.getLog?.().slice(-2000),
+    };
+  } finally {
+    if (launched) await launched.stop().catch(() => {});
+    await rm(profile, { recursive: true, force: true }).catch(() => {});
   }
-  if (!cdpReady) {
-    const reason = child.exitCode !== null
-      ? `Chrome exited before DevTools was ready (code ${child.exitCode})`
-      : `DevTools did not start (${lastError})`;
-    return failure(reason);
-  }
-
-  const extensionCheck = await checkExtension(port, extensionId, extensionCheckMs);
-  if (!extensionCheck.ok) return failure(extensionCheck.reason);
-  await stop();
-  return { ok: true, debugPort: port };
 }
 
 async function main() {
@@ -240,6 +368,7 @@ async function main() {
     const started = Date.now();
     const result = await probeChrome({ chromePath: resolved });
     if (result.ok) {
+      process.stderr.write(`ci-chrome: active sandbox proof=${result.sandboxProof.method}\n`);
       process.stdout.write(`${resolved}\n`);
       return;
     }

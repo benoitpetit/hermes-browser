@@ -1,33 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createBrowserTools } from '../src/browser-tools.mjs';
+import { createStateStore } from '../src/state-store.mjs';
+import { registerIsolation } from './test-isolation.mjs';
+import { loadBackground } from './extension-background-harness.mjs';
 
 async function fixture(t) {
-  const home = await mkdtemp(path.join(tmpdir(), 'hermes-dry-run-tools-'));
-  t.after(() => rm(home, { recursive: true, force: true }));
-  const env = { ...process.env };
-  delete env.HERMES_BROWSER_STATE_KEY;
+  const iso = registerIsolation(t, { prefix: 'hermes-dry-run-tools-' });
   const broker = {
     agentTabIds: new Set(),
     calls: [],
     status: () => ({ connected: true, attachedTabs: [{ id: 1 }] }),
     request(method, params) {
       this.calls.push({ method, params });
+      if (method === 'browser.tabs') {
+        // SEC-09 inventory fixture: tab 1 is attached and selected.
+        return Promise.resolve([{ id: 1, attached: true, selected: true, url: 'https://example.test/', title: 'Example', target_id: 'TARGET-1' }]);
+      }
       return Promise.resolve({ ok: true, method, params });
     },
   };
-  const tools = createBrowserTools(broker, {
-    homeDirectory: home,
-    env,
-    stateDir: path.join(home, 'state'),
-    auditDir: path.join(home, 'audit'),
-    tokenConfigured: false,
-  });
-  return { tools, broker };
+  const tools = iso.trackTools(createBrowserTools(broker, iso.toolOptions()));
+  return { tools, broker, iso };
 }
+
+// Broker calls excluding the read-only SEC-09 tab-inventory fetches.
+const operationCalls = (broker) => broker.calls.filter((call) => call.method !== 'browser.tabs');
 
 test('browser_batch dry_run plans steps without executing or echoing text/values', async (t) => {
   const { tools, broker } = await fixture(t);
@@ -111,20 +111,25 @@ test('destructive tools dry_run return a plan and never call the broker', async 
   assert.equal(purge.target.scope, 'all');
 });
 
-test('destructive tools still execute without dry_run and reject unsupported dry_run actions', async (t) => {
+test('destructive tools require confirmation for real execution and truthfully plan supported dry_run actions', async (t) => {
   const { tools, broker } = await fixture(t);
-  const before = broker.calls.length;
-  await tools.get('browser_tabs_close').handler({ tab_id: 1 });
-  assert.equal(broker.calls.length, before + 1, 'destructive tool must execute without dry_run');
+  const before = operationCalls(broker).length;
+  await assert.rejects(
+    () => tools.get('browser_tabs_close').handler({ tab_id: 1 }),
+    (error) => error.code === 'CONFIRM_REQUIRED',
+  );
+  assert.equal(operationCalls(broker).length, before, 'unconfirmed real execution has zero broker side effects');
+  await tools.get('browser_tabs_close').handler({ tab_id: 1, confirm: true });
+  assert.equal(operationCalls(broker).length, before + 1, 'confirmed destructive tool executes without dry_run');
 
   await assert.rejects(
     () => tools.get('browser_storage').handler({ action: 'quota', tab_id: 1, dry_run: true }),
     /supports clear\/set\/delete, cache eviction, or SW update\/unregister\/skip_waiting only/,
   );
-  await assert.rejects(
-    () => tools.get('browser_record').handler({ action: 'start', tab_id: 1, dry_run: true }),
-    /supports replay or delete only/,
-  );
+  const startPlan = await tools.get('browser_record').handler({ action: 'start', tab_id: 1, dry_run: true });
+  assert.equal(startPlan.dry_run, true);
+  assert.equal(startPlan.confirm_required, true);
+  assert.equal(operationCalls(broker).length, before + 1, 'record start dry-run adds no broker side effect');
 });
 
 test('browser_storage dry-run rejects unsupported list/read operations instead of silently running them', async (t) => {
@@ -141,15 +146,17 @@ test('browser_storage dry-run rejects unsupported list/read operations instead o
 
 test('browser_record replay dry_run still plans and delete dry_run plans without executing', async (t) => {
   const { tools, broker } = await fixture(t);
-  const started = await tools.get('browser_record').handler({ action: 'start', tab_id: 1, name: 'dry' });
+  const started = await tools.get('browser_record').handler({ action: 'start', tab_id: 1, name: 'dry', confirm: true });
   await tools.get('browser_press').handler({ tab_id: 1, key: 'Enter' });
-  const stopped = await tools.get('browser_record').handler({ action: 'stop', recording_id: started.recording_id });
+  const stopped = await tools.get('browser_record').handler({ action: 'stop', recording_id: started.recording_id, confirm: true });
   assert.equal(stopped.steps_count, 1);
 
   const replay = await tools.get('browser_record').handler({ action: 'replay', recording_id: started.recording_id, dry_run: true });
   assert.equal(replay.ok, true);
   assert.equal(replay.dryRun, true);
   assert.equal(replay.completed, 0);
+  assert.equal(replay.confirm_required, true);
+  assert.equal(replay.results[0].confirm_required, false, 'the recorded transient press keeps its exception');
 
   const before = broker.calls.length;
   const remove = await tools.get('browser_record').handler({ action: 'delete', recording_id: started.recording_id, dry_run: true });
@@ -159,13 +166,94 @@ test('browser_record replay dry_run still plans and delete dry_run plans without
   assert.equal(broker.calls.length, before);
 });
 
-test('dry-run plans are audited without leaking secrets', async (t) => {
-  const { tools } = await fixture(t);
-  await tools.get('browser_tabs_close').handler({ tab_id: 1, dry_run: true });
+test('dry-run plans skip audit writes without leaking secrets', async (t) => {
+  const { tools, iso } = await fixture(t);
+  await tools.ready;
+  const files = ['audit.jsonl', 'audit-head.json'].map((name) => path.join(iso.auditDir, name));
+  const readOptional = async (file) => {
+    try { return await readFile(file); } catch (error) {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    }
+  };
+  const before = await Promise.all(files.map(readOptional));
+
+  const closePlan = await tools.get('browser_tabs_close').handler({ tab_id: 1, dry_run: true });
+  assert.equal(closePlan.confirm_required, true);
+  const secretPlan = await tools.get('browser_history_delete').handler({
+    url: 'https://example.com/old?token=secret-token',
+    dry_run: true,
+  });
+  assert.equal(secretPlan.confirm_required, true);
+  assert.ok(!JSON.stringify(secretPlan).includes('secret-token'), 'dry-run plans redact secret-bearing URLs');
+
   const listing = await tools.get('browser_audit_log').handler({ action: 'list', limit: 50 });
-  const entry = listing.entries.find((candidate) => candidate.tool === 'browser_tabs_close');
-  assert.ok(entry, 'audit log should record the dry-run plan');
-  assert.equal(entry.params.dry_run, true);
-  assert.equal(entry.result.dry_run, true);
-  assert.equal(entry.result.tool, 'browser_tabs_close');
+  assert.equal(listing.entries.some((candidate) => ['browser_tabs_close', 'browser_history_delete'].includes(candidate.tool)), false, 'dry-run plans are not operational audit events');
+  assert.deepEqual(await Promise.all(files.map(readOptional)), before, 'planning and inspection leave audit bytes unchanged');
+});
+
+test('SEC-02/SEC-13 extension downloads_clear requires all:true and confirm before erasing', async () => {
+  const env = await loadBackground();
+  const erases = [];
+  env.chrome.downloads.erase = async (query) => {
+    erases.push(query);
+    return [1];
+  };
+
+  await assert.rejects(
+    () => env.request('browser.downloads_clear', { all: true }),
+    (error) => error?.code === 'CONFIRM_REQUIRED',
+  );
+  await assert.rejects(
+    () => env.request('browser.downloads_clear', { confirm: true }),
+    /all: true/,
+    'confirmed calls still reach the original all:true validation',
+  );
+  assert.equal(erases.length, 0);
+  await env.request('browser.downloads_clear', { all: true, confirm: true });
+  assert.equal(erases.length, 1);
+  assert.equal(Object.keys(erases[0]).length, 0);
+});
+
+test('SEC-02/REL-10 restored recordings preserve invalid raw entries and quarantine replay', async (t) => {
+  const iso = registerIsolation(t, { prefix: 'hermes-sec02-restored-recording-' });
+  const stateDir = iso.stateDir;
+  const env = iso.env;
+  const state = createStateStore({ dir: stateDir, env });
+  try {
+    await state.ready;
+    await state.recordings.write([
+      { id: 'rec_good', tab_id: 1, steps: [{ action: 'browser_press', params: { key: 'Enter' } }], startedAt: 1, stoppedAt: 2 },
+      { id: 'rec_bad', tab_id: 1, steps: [{ action: 'browser_press', params: {} }], startedAt: 1, stoppedAt: 2 },
+    ]);
+  } finally {
+    await state.close();
+  }
+  const originalBytes = await readFile(path.join(stateDir, 'recordings.json'));
+  const broker = {
+    agentTabIds: new Set(),
+    calls: [],
+    status: () => ({ connected: true, attachedTabs: [{ id: 1 }] }),
+    request(method, params) {
+      this.calls.push({ method, params });
+      return Promise.resolve({ method, params });
+    },
+  };
+  const tools = iso.trackTools(createBrowserTools(broker, iso.toolOptions({ audit: false })));
+
+  const listed = await tools.get('browser_record').handler({ action: 'list' });
+  assert.deepEqual(listed.recordings.map((recording) => recording.recording_id), ['rec_good']);
+  const status = await tools.get('browser_status').handler();
+  assert.equal(status.consumers.recorder.quarantined_records, 1);
+  assert.equal(status.consumers.recorder.recovery_required, true);
+  await assert.rejects(
+    () => tools.get('browser_record').handler({ action: 'replay', recording_id: 'rec_good', dry_run: true }),
+    (error) => error.code === 'STATE_RECOVERY_REQUIRED',
+  );
+  await assert.rejects(
+    () => tools.get('browser_record').handler({ action: 'replay', recording_id: 'rec_bad', dry_run: true }),
+    (error) => error.code === 'NOT_FOUND',
+  );
+  assert.equal(broker.calls.length, 0);
+  assert.deepEqual(await readFile(path.join(stateDir, 'recordings.json')), originalBytes, 'quarantine must not rewrite raw recordings');
 });

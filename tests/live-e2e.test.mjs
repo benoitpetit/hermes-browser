@@ -1,28 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { bridgeHasControl, runScrollToWithTimeoutRecovery } from '../scripts/live-e2e-helpers.mjs';
+import {
+  bridgeHasControl,
+  createTabAttachmentTracker,
+  isTimeoutRetrySafeTool,
+  runScrollToWithTimeoutRecovery,
+} from '../scripts/live-e2e-helpers.mjs';
 
-const source = readFileSync(new URL('../scripts/live-e2e.mjs', import.meta.url), 'utf8');
-
-test('live E2E cleanup follows a recovered comprehensive tab', () => {
-  const recovery = source.match(/const refreshComprehensive = async \(\) => \{[\s\S]*?\n  \};/)?.[0] ?? '';
-  assert.match(recovery, /comprehensiveTab = tab;\s*comprehensiveTabId = comprehensiveTab\.id;/);
-  assert.match(source, /let comprehensiveTabId = comprehensiveTab\.id;/);
-  assert.match(source, /browser_select_tab', \{ tab_id: comprehensiveTabId \}\)/);
+test('timeout retry policy admits reads and rejects stateful actions', () => {
+  for (const name of ['browser_status', 'browser_snapshot', 'browser_network_list', 'browser_console']) {
+    assert.equal(isTimeoutRetrySafeTool(name), true, `${name} is a read-only recovery candidate`);
+  }
+  for (const name of ['browser_tabs_open', 'browser_click', 'browser_fill', 'browser_select', 'browser_select_tab', 'browser_press', 'browser_drag', 'browser_screenshot', 'browser_scroll_to']) {
+    assert.equal(isTimeoutRetrySafeTool(name), false, `${name} must not be blindly retried`);
+  }
 });
 
-test('live E2E retries timeouts only for read-only tools', () => {
-  const retryable = source.match(/const timeoutRetrySafeTools = new Set\(\[([\s\S]*?)\]\);/)?.[1] ?? '';
-  const callTool = source.match(/async function callTool\(name, args = \{\}\) \{([\s\S]*?)\n\}/)?.[1] ?? '';
-
-  assert.ok(retryable.includes("'browser_snapshot'"), 'read-only snapshot calls may recover from a timeout');
-  assert.match(callTool, /timeoutRetrySafeTools\.has\(name\)/);
-  assert.match(source, /await runScrollToWithTimeoutRecovery\(\{/);
-  assert.match(source, /verifyPostcondition: async \(\) => \{/);
-  for (const name of ['browser_tabs_open', 'browser_click', 'browser_fill', 'browser_select', 'browser_press', 'browser_drag', 'browser_screenshot', 'browser_scroll_to']) {
-    assert.doesNotMatch(retryable, new RegExp(`['"]${name}['"]`), `${name} must not be blindly retried`);
-  }
+test('confirmed select is required before a restored or duplicated tab can be used', () => {
+  const tracker = createTabAttachmentTracker();
+  assert.throws(() => tracker.select(42), /confirm/i);
+  assert.equal(tracker.attached.has(42), false, 'unconfirmed select must not attach');
+  assert.throws(() => tracker.assertAttached(42), /not attached/i);
+  tracker.select(42, { confirm: true });
+  assert.equal(tracker.assertAttached(42), 42);
+  tracker.detach(42);
+  assert.throws(() => tracker.assertAttached(42), /not attached/i);
 });
 
 test('bridge readiness unwraps MCP tool-call content before checking status and tabs', () => {

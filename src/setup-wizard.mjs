@@ -24,12 +24,17 @@ Usage:
 
 Checks Chrome/Chromium (installing only after confirmation), asks whether to
 install the bundled Hermes Browser extension, creates or reuses the local
-pairing token, copies the extension folder/token to the clipboard, opens the
-options page, and can wait until the extension connects.
+pairing token, and opens the options page. The token is not displayed or copied
+by default. Clipboard copy requires an explicit default-no prompt response.
 
 Options:
   --no-install   Propose browser installation but do not run an installer.
   --no-open      Check and prepare everything, but do not open Extension options.
+
+To pair without clipboard access, run this in a private terminal and paste the
+revealed token into Extension options:
+  node scripts/setup-bridge.mjs --show-token
+Clear the clipboard after pairing if you explicitly approved a clipboard copy.
 
 For automation, JSON, or non-interactive checks use:
   node scripts/setup-bridge.mjs --check
@@ -68,6 +73,12 @@ function describeProfile(profile) {
   return profile?.profile ?? profile?.path ?? 'a browser profile';
 }
 
+function safeTokenError(error, token = null) {
+  let message = error instanceof Error ? error.message : String(error);
+  if (token) message = message.split(token).join('[redacted token]');
+  return message.replace(/\b[a-f0-9]{64}\b/gi, '[redacted token]');
+}
+
 export async function runSetupWizard({
   pluginRoot,
   extensionDir,
@@ -88,7 +99,8 @@ export async function runSetupWizard({
   log = console.log,
   allowInstall = true,
   openOptions = true,
-  showToken = true,
+  showToken = false,
+  copyToken = false,
   copyText = null,
   waitForConnection = false,
   waitForConnected = waitForBridgeConnection,
@@ -141,10 +153,7 @@ export async function runSetupWizard({
       log('Installation skipped. Load the extension later with chrome://extensions → Load unpacked, then run hermes-browser-setup again.');
       return { exitCode: 1, browser, extension, token: null, tokenPath: null, openedOptions: false, connected: false };
     }
-    if (copyText) {
-      const copied = await copyText({ text: extensionDir });
-      if (copied) log('Extension folder path copied to the clipboard.');
-    }
+    // Folder paths are printed for manual selection but never copied implicitly.
     const opened = await openUrl({ url: 'chrome://extensions', browser });
     if (!opened) log('Could not open chrome://extensions; open it manually.');
     log(`1) Enable Developer mode. 2) Click Load unpacked. 3) Paste or select: ${extensionDir}`);
@@ -194,7 +203,7 @@ export async function runSetupWizard({
         rotateToken({ env, homeDirectory });
         rotatedToken = true;
       } catch (error) {
-        log(`Could not rotate the token: ${error instanceof Error ? error.message : String(error)}`);
+        log(`Could not rotate the token: ${safeTokenError(error)}`);
         return { exitCode: 2, browser, extension, token: null, tokenPath, openedOptions: false };
       }
     }
@@ -204,35 +213,81 @@ export async function runSetupWizard({
   try {
     token = await loadToken({ env, homeDirectory });
   } catch (error) {
-    log(`Could not obtain a pairing token: ${error instanceof Error ? error.message : String(error)}`);
+    log(`Could not obtain a pairing token: ${safeTokenError(error)}`);
     log('Run node scripts/setup-bridge.mjs --rotate-token --show-token or ask Hermes to rotate the token, then try again.');
     return { exitCode: 2, browser, extension, token: null, tokenPath, openedOptions: false };
   }
-  log(rotatedToken ? 'Pairing token: rotated' : tokenConfiguredBefore ? 'Pairing token: reused' : 'Pairing token: created');
-  const tokenCopied = copyText ? await copyText({ text: token }) : false;
-  if (showToken) log(token);
-  else log(`Token file: ${tokenPath ?? 'environment'} (not displayed).`);
-  if (tokenCopied) log('Pairing token copied to the clipboard.');
-
-  let openedOptions = false;
-  if (openOptions) {
-    const url = extensionOptionsUrl(extensionId);
-    openedOptions = await openUrl({ url, browser });
-    if (openedOptions) log(`Opened Extension options: ${url}`);
-    else log(`Open this page manually: ${url}`);
-    log('In Extension options: paste the token (Ctrl+V), click Save pairing.');
-    if (waitForConnection) {
-      log(`Waiting for the extension to connect on 127.0.0.1:${port} ...`);
-      const connected = await waitForConnected({ port, timeoutMs: connectionTimeoutMs });
-      if (connected) {
-        log('Extension connected. Setup complete.');
-        return { exitCode: 0, browser, extension, token, tokenPath, openedOptions, connected: true };
+  const finish = (result) => {
+    // Do not retain live token material in caller-visible results. Explicit
+    // showToken remains a log/reveal path, not a reason to retain a second copy.
+    token = null;
+    return { ...result, token: null };
+  };
+  let tokenCopied = false;
+  let clipboardMayContainToken = false;
+  const clearClipboardForError = async () => {
+    if (!clipboardMayContainToken) return '';
+    try {
+      // copyToClipboard intentionally rejects an empty string. A single blank
+      // replaces the approved token without retaining any token material.
+      const cleared = await copyText({ text: ' ' });
+      if (cleared === true) {
+        clipboardMayContainToken = false;
+        return ' Clipboard was cleared.';
       }
-      log('The extension is not connected yet. Check that the bridge is running, the token is saved in Options, then run browser_status in Hermes.');
-      return { exitCode: 1, browser, extension, token, tokenPath, openedOptions, connected: false };
+    } catch {
     }
-  }
+    return ' Clear the clipboard manually.';
+  };
+  try {
+    log(rotatedToken ? 'Pairing token: rotated' : tokenConfiguredBefore ? 'Pairing token: reused' : 'Pairing token: created');
+    if (typeof copyText === 'function') {
+      // The unowned interactive launcher supplies copyText unconditionally, so
+      // this default-no gesture is the CLI opt-in. Administrative API callers
+      // can set copyToken: true to skip only the prompt; copyText is still required.
+      const approved = copyToken === true || /^(y|yes)$/i.test(await ask('Copy the pairing token to the clipboard? [y/N] '));
+      if (approved) {
+        clipboardMayContainToken = true;
+        try {
+          tokenCopied = await copyText({ text: token });
+        } catch {
+          log(`Clipboard copy failed; no token was displayed.${await clearClipboardForError()}`);
+        }
+      }
+    }
+    if (showToken === true) log(token);
+    else {
+      log(`Token file: ${tokenPath ?? 'environment'} (not displayed).`);
+      log('To reveal the token explicitly, run node scripts/setup-bridge.mjs --show-token in a private terminal, then paste it into Extension options.');
+    }
+    if (tokenCopied) log('Pairing token copied after explicit approval. Clear the clipboard after pairing.');
+    else if (copyToken === true && typeof copyText !== 'function') log('Clipboard copy was requested, but no clipboard helper is available; use --show-token explicitly.');
 
-  log('Next: confirm with browser_setup/browser_status/browser_tabs in Hermes.');
-  return { exitCode: 0, browser, extension, token, tokenPath, openedOptions, connected: null };
+    let openedOptions = false;
+    if (openOptions) {
+      const url = extensionOptionsUrl(extensionId);
+      openedOptions = await openUrl({ url, browser });
+      if (openedOptions) log(`Opened Extension options: ${url}`);
+      else log(`Open this page manually: ${url}`);
+      log('In Extension options: paste the token (Ctrl+V), click Save pairing. If you approved clipboard copy, clear the clipboard after saving.');
+      if (waitForConnection) {
+        log(`Waiting for the extension to connect on 127.0.0.1:${port} ...`);
+        const connected = await waitForConnected({ port, timeoutMs: connectionTimeoutMs });
+        if (connected) {
+          log('Extension connected. Setup complete.');
+          return finish({ exitCode: 0, browser, extension, tokenPath, openedOptions, connected: true });
+        }
+        log(`The extension is not connected yet. Check that the bridge is running, the token is saved in Options, then run browser_status in Hermes.${await clearClipboardForError()}`);
+        return finish({ exitCode: 1, browser, extension, tokenPath, openedOptions, connected: false });
+      }
+    }
+
+    log('Next: confirm with browser_setup/browser_status/browser_tabs in Hermes.');
+    return finish({ exitCode: 0, browser, extension, tokenPath, openedOptions, connected: null });
+  } catch (error) {
+    const detail = safeTokenError(error, token).trim().replace(/\.+$/, '');
+    const clipboardNote = await clearClipboardForError();
+    token = null;
+    throw new Error(`Setup failed; transient token material was cleared${detail ? `: ${detail}` : ''}.${clipboardNote}`);
+  }
 }

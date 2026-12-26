@@ -29,7 +29,7 @@ test('captured URLs redact common secret query parameters but retain ordinary pa
     redactUrl('https://example.com/search?q=hello&access_token=secret&lang=fr#section'),
     'https://example.com/search?q=hello&access_token=%5BREDACTED%5D&lang=fr#section',
   );
-  assert.equal(redactUrl('not a url'), 'not a url');
+  assert.equal(redactUrl('not a url'), '[UNPARSEABLE URL OMITTED]');
   assert.equal(redactUrl('https://example.com/cb#access_token=secret&state=1'), 'https://example.com/cb#access_token=%5BREDACTED%5D&state=1');
   assert.equal(redactUrl(undefined), '');
 });
@@ -39,11 +39,13 @@ test('captured headers redact credentials and cookies case-insensitively', () =>
     Authorization: 'Bearer secret',
     Cookie: 'sid=secret',
     'X-Api-Key': 'secret',
+    'X-Session-Id': 'session-secret',
     Accept: 'application/json',
   }), {
     Authorization: '[REDACTED]',
     Cookie: '[REDACTED]',
     'X-Api-Key': '[REDACTED]',
+    'X-Session-Id': '[REDACTED]',
     Accept: 'application/json',
   });
 });

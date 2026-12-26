@@ -1,0 +1,39 @@
+{
+  "schema": "hermes-browser-vendored-inventory/v1",
+  "components": [
+    {
+      "name": "axe-core",
+      "version": "4.14.1",
+      "type": "library",
+      "purl": "pkg:npm/axe-core@4.14.1",
+      "license": "MPL-2.0",
+      "origin": {
+        "repository": "https://github.com/dequelabs/axe-core",
+        "tag": "v4.14.1",
+        "commit": "c3f48c6357ceafa6677492091adbf89a72cad527",
+        "npmTarball": "https://registry.npmjs.org/axe-core/-/axe-core-4.14.1.tgz",
+        "npmIntegrity": "sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ=="
+      },
+      "files": [
+        {
+          "path": "vendor/axe-core.LICENSE.txt",
+          "sha256": "af175b9d96ee93c21a036152e1b905b0b95304d4ae8c2c921c7609100ba8df7e",
+          "role": "license",
+          "notice": "Mozilla Public License 2.0, copied byte-for-byte from the official axe-core 4.14.1 npm artifact."
+        },
+        {
+          "path": "vendor/axe-core.min.js",
+          "sha256": "29348999450cdf2849a8e70b7912fc2da85a849da39c0d0d5394f51d4a9ed95c",
+          "role": "executable",
+          "notice": "Official axe v4.14.1 header and MPL-2.0 source-form notice retained."
+        }
+      ],
+      "notices": [
+        "vendor/axe-core.LICENSE.txt",
+        "vendor/axe-core.min.js (embedded MPL-2.0 header)"
+      ],
+      "localModifications": "none; byte-identical to the official npm axe-core 4.14.1 axe.min.js artifact (653780 bytes, compared 2026-12-25).",
+      "updatePath": "Manually review each official dequelabs/axe-core release and npm tarball; repeat the byte comparison and license review, then update the vendored files, inventory version, origin, and SHA-256 values together. Never auto-update silently."
+    }
+  ]
+}

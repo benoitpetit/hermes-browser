@@ -1,7 +1,4 @@
-export { redactUrl } from '../extension/helpers.mjs';
-
-const SECRET_NAME = /(?:pass(?:word)?|token|secret|api[-_]?key|authorization|cookie|session|auth|credential|otp|code)/i;
-const SENSITIVE_HEADERS = /^(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token)$/i;
+export { redactUrl, redactBodyText, redactHeaders } from '../extension/helpers.mjs';
 
 export function isExtensionOrigin(origin, extensionId) {
   return typeof origin === 'string'
@@ -17,14 +14,6 @@ export function assertAttachedTab(tabId, attachedTabs) {
     throw new Error(`Tab ${tabId} is not attached by the user.`);
   }
   return tabId;
-}
-
-export function redactHeaders(headers) {
-  if (!headers || typeof headers !== 'object' || Array.isArray(headers)) return {};
-  return Object.fromEntries(Object.entries(headers).map(([name, value]) => [
-    name,
-    SENSITIVE_HEADERS.test(name) || SECRET_NAME.test(name) ? '[REDACTED]' : value,
-  ]));
 }
 
 export class RingBuffer {

@@ -21,10 +21,14 @@ export class BridgeBroker extends EventEmitter {
   #disconnectedAt = null;
   #counters = { connections: 0, messages: 0, commands: 0, events: 0 };
 
-  constructor({ defaultTimeoutMs = 15_000, heartbeatTimeoutMs = 45_000 } = {}) {
+  constructor({ defaultTimeoutMs = 15_000, heartbeatTimeoutMs = 45_000, maxPendingRequests = 1000 } = {}) {
     super();
+    if (!Number.isInteger(maxPendingRequests) || maxPendingRequests < 1) {
+      throw new TypeError('maxPendingRequests must be a positive integer.');
+    }
     this.defaultTimeoutMs = defaultTimeoutMs;
     this.heartbeatTimeoutMs = heartbeatTimeoutMs;
+    this.maxPendingRequests = maxPendingRequests;
     this.agentTabIds = new Set();
   }
 
@@ -48,7 +52,6 @@ export class BridgeBroker extends EventEmitter {
     socket.on('message', (raw) => {
       if (this.#socket !== socket) return;
       this.#lastSeenAt = Date.now();
-      this.#armHeartbeat(socket);
       this.#onMessage(raw);
     });
     socket.on('close', () => this.#dropSocket(socket, 'The browser extension disconnected.'));
@@ -60,13 +63,36 @@ export class BridgeBroker extends EventEmitter {
 
   #armHeartbeat(socket) {
     if (this.#heartbeatTimer) clearTimeout(this.#heartbeatTimer);
+    this.#heartbeatTimer = null;
     if (!this.heartbeatTimeoutMs || this.heartbeatTimeoutMs <= 0) return;
     this.#heartbeatTimer = setTimeout(() => {
+      this.#heartbeatTimer = null;
       if (this.#socket !== socket) return;
-      try { socket.close(1013, 'Browser extension heartbeat timed out.'); } catch { /* already closed */ }
-      this.#dropSocket(socket, 'The browser extension stopped responding.');
+      void this.#probeHeartbeat(socket);
     }, this.heartbeatTimeoutMs);
     this.#heartbeatTimer.unref?.();
+  }
+
+  async #probeHeartbeat(socket) {
+    try {
+      // REL-05: a real extension command must settle before the next heartbeat
+      // window. Unsolicited events may update diagnostics but cannot keep an
+      // unresponsive extension alive indefinitely.
+      await this.#request('browser.tabs', {}, this.heartbeatTimeoutMs, 1);
+      if (this.#socket === socket) this.#armHeartbeat(socket);
+    } catch (error) {
+      if (this.#socket !== socket) return;
+      if (error?.code === 'BRIDGE_BACKPRESSURE') {
+        // F1: the pending map is full of unrelated commands. Skip this probe
+        // and requeue the next one instead of dropping the socket: those
+        // commands settle by their own timeouts, and once the map drains the
+        // probe goes through and liveness detection resumes.
+        this.#armHeartbeat(socket);
+        return;
+      }
+      try { socket.close(1013, 'Browser extension heartbeat timed out.'); } catch { /* already closed */ }
+      this.#dropSocket(socket, 'The browser extension stopped responding to heartbeat commands.');
+    }
   }
 
   status() {
@@ -77,6 +103,8 @@ export class BridgeBroker extends EventEmitter {
       lastSeenAt: this.#lastSeenAt,
       disconnectReason: this.#disconnectReason,
       disconnectedAt: this.#disconnectedAt,
+      pendingRequests: this.#pending.size,
+      maxPendingRequests: this.maxPendingRequests,
       counters: { ...this.#counters },
     };
   }
@@ -97,27 +125,73 @@ export class BridgeBroker extends EventEmitter {
     return { ...this.#counters };
   }
 
-  request(method, params = {}, timeoutMs = this.defaultTimeoutMs) {
+  // REL-12: an optional AbortSignal settles the local pending entry early.
+  // The extension protocol has no cancel frame, so the command may still run
+  // browser-side; callers that cannot abort must report that honestly (see
+  // src/workflow.mjs stillRunning) rather than claiming cancellation.
+  request(method, params = {}, timeoutMs = this.defaultTimeoutMs, options = {}) {
+    return this.#request(method, params, timeoutMs, 100, options?.signal ?? null);
+  }
+
+  #request(method, params, timeoutMs, minimumTimeoutMs, signal = null) {
+    // Only a real EventTarget can carry an abort listener; anything else is
+    // treated as "no signal" rather than throwing at registration time.
+    if (signal && typeof signal.addEventListener !== 'function') signal = null;
+    if (signal?.aborted) {
+      return Promise.reject(new BridgeError(`Browser command aborted: ${method}`, 'BRIDGE_ABORTED'));
+    }
     if (!this.#socket || this.#socket.readyState === 3) {
       return Promise.reject(new BridgeError('Chrome extension is not connected. Open Chrome and enable the extension.', 'BRIDGE_UNAVAILABLE'));
     }
+    if (this.#pending.size >= this.maxPendingRequests) {
+      return Promise.reject(new BridgeError(
+        `Browser command backlog reached ${this.maxPendingRequests}; retry after pending commands settle.`,
+        'BRIDGE_BACKPRESSURE',
+      ));
+    }
     const id = randomUUID();
     this.#counters.commands += 1;
-    const timeout = Number.isFinite(timeoutMs) ? Math.max(100, timeoutMs) : this.defaultTimeoutMs;
+    const timeout = Number.isFinite(timeoutMs) ? Math.max(minimumTimeoutMs, timeoutMs) : this.defaultTimeoutMs;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.#pending.delete(id);
+        this.#settlePending(id);
         reject(new BridgeError(`Browser command timed out: ${method}`, 'BRIDGE_TIMEOUT'));
       }, timeout);
-      this.#pending.set(id, { resolve, reject, timer, method });
+      const onAbort = () => {
+        this.#settlePending(id);
+        reject(new BridgeError(`Browser command aborted: ${method}`, 'BRIDGE_ABORTED'));
+      };
+      this.#pending.set(id, { resolve, reject, timer, method, signal, onAbort });
+      if (signal) {
+        signal.addEventListener('abort', onAbort, { once: true });
+        if (signal.aborted) {
+          // Aborted between the entry check and listener registration.
+          onAbort();
+          return;
+        }
+      }
       try {
         this.#socket.send(JSON.stringify({ type: 'request', id, method, params }));
       } catch {
-        clearTimeout(timer);
-        this.#pending.delete(id);
+        this.#settlePending(id);
         reject(new BridgeError('Could not send command to the Chrome extension.', 'BRIDGE_DISCONNECTED'));
       }
     });
+  }
+
+  // Single cleanup funnel for every settlement path (response, timeout,
+  // abort, disconnect, send failure): clear the timer, remove the abort
+  // listener, and drop the pending entry. Late responses for a settled id
+  // find no entry and are ignored safely.
+  #settlePending(id) {
+    const pending = this.#pending.get(id);
+    if (!pending) return null;
+    clearTimeout(pending.timer);
+    if (pending.signal && pending.onAbort) {
+      pending.signal.removeEventListener('abort', pending.onAbort);
+    }
+    this.#pending.delete(id);
+    return pending;
   }
 
   #onMessage(raw) {
@@ -158,12 +232,15 @@ export class BridgeBroker extends EventEmitter {
       return;
     }
     if (message.type !== 'response' || typeof message.id !== 'string') return;
-    const pending = this.#pending.get(message.id);
+    const pending = this.#settlePending(message.id);
     if (!pending) return;
-    clearTimeout(pending.timer);
-    this.#pending.delete(message.id);
     if (message.ok === true) pending.resolve(message.result);
-    else pending.reject(new BridgeError(String(message.error ?? `Browser command failed: ${pending.method}`), 'BROWSER_COMMAND_FAILED'));
+    else {
+      const code = typeof message.code === 'string' && /^[A-Z0-9_]{1,80}$/.test(message.code)
+        ? message.code
+        : 'BROWSER_COMMAND_FAILED';
+      pending.reject(new BridgeError(String(message.error ?? `Browser command failed: ${pending.method}`), code));
+    }
   }
 
   #dropSocket(socket, reason) {
@@ -174,10 +251,9 @@ export class BridgeBroker extends EventEmitter {
     this.#attachedTabs = [];
     this.#disconnectReason = reason;
     this.#disconnectedAt = Date.now();
-    for (const [id, pending] of this.#pending) {
-      clearTimeout(pending.timer);
-      pending.reject(new BridgeError(reason, 'BRIDGE_DISCONNECTED'));
-      this.#pending.delete(id);
+    for (const id of [...this.#pending.keys()]) {
+      const pending = this.#settlePending(id);
+      pending?.reject(new BridgeError(reason, 'BRIDGE_DISCONNECTED'));
     }
     this.emit('status', this.status());
   }

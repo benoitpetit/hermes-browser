@@ -1,0 +1,12 @@
+version: 2
+# CI-04: keep npm dependencies and GitHub Actions pins fresh. Dependabot only
+# opens pull requests; reviews and merges stay manual (no auto-merge configured).
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly

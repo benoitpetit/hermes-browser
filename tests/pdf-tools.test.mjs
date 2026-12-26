@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createBrowserTools } from '../src/browser-tools.mjs';
+import { registerIsolation } from './test-isolation.mjs';
 
 function fakeBroker() {
   return {
@@ -18,9 +18,12 @@ function fakeBroker() {
 }
 
 test('browser_pdf_merge, split, bookmarks and attachments process real PDFs', async (t) => {
-  const tools = createBrowserTools(fakeBroker());
-  const dir = await mkdtemp(path.join(tmpdir(), 'hermes-pdf-tools-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const iso = registerIsolation(t, { prefix: 'hermes-pdf-tools-' });
+  const dir = iso.root;
+  const tools = iso.trackTools(createBrowserTools(fakeBroker(), iso.toolOptions({
+    audit: false,
+    env: { HERMES_BROWSER_INPUT_ROOT: dir, HERMES_BROWSER_OUTPUT_ROOT: dir },
+  })));
   const { PDFDocument } = await import('pdf-lib');
   const makePdf = async (name) => {
     const doc = await PDFDocument.create();
@@ -32,20 +35,21 @@ test('browser_pdf_merge, split, bookmarks and attachments process real PDFs', as
   const first = await makePdf('first.pdf');
   const second = await makePdf('second.pdf');
 
-  await assert.rejects(() => tools.get('browser_pdf_merge').handler({ files: [], output: path.join(dir, 'out.pdf') }), /file/);
+  await assert.rejects(() => tools.get('browser_pdf_merge').handler({ files: [], output: path.join(dir, 'out.pdf'), confirm: true }), /file/);
 
-  const merged = await tools.get('browser_pdf_merge').handler({ files: [first, second], output: path.join(dir, 'out.pdf') });
+  const merged = await tools.get('browser_pdf_merge').handler({ files: [first, second], output: path.join(dir, 'out.pdf'), confirm: true });
   assert.equal(merged.files, 2);
   assert.ok(merged.bytes > 0);
   assert.ok(merged.pages >= 2, 'merge should preserve both pages');
 
-  const split = await tools.get('browser_pdf_split').handler({ pdf: path.join(dir, 'out.pdf'), ranges: ['1', '2'], output_dir: path.join(dir, 'split') });
+  const split = await tools.get('browser_pdf_split').handler({ pdf: path.join(dir, 'out.pdf'), ranges: ['1', '2'], output_dir: path.join(dir, 'split'), confirm: true });
   assert.equal(split.files.length, 2);
   assert.ok(split.files.every((file) => file.pages === 1));
 
   const bookmarked = await tools.get('browser_pdf_bookmarks').handler({
     pdf: path.join(dir, 'out.pdf'),
     output: path.join(dir, 'bookmarked.pdf'),
+    confirm: true,
     outline: [{ title: 'One', page: 1, children: [{ title: 'Two', page: 2 }] }],
   });
   assert.equal(bookmarked.outline, 2);
@@ -62,12 +66,14 @@ test('browser_pdf_merge, split, bookmarks and attachments process real PDFs', as
   await assert.rejects(() => tools.get('browser_pdf_bookmarks').handler({
     pdf: path.join(dir, 'out.pdf'),
     output: path.join(dir, 'bad-bookmarks.pdf'),
+    confirm: true,
     outline: [{ title: 'Out of range', page: 99 }],
   }), /outside the document/);
 
   const attached = await tools.get('browser_pdf_attachments').handler({
     pdf: path.join(dir, 'out.pdf'),
     output: path.join(dir, 'attached.pdf'),
+    confirm: true,
     attachments: [{ name: 'note.txt', path: first }],
   });
   assert.equal(attached.attachments, 1);

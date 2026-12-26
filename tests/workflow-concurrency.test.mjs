@@ -1,10 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { createWorkflowRunner } from '../src/workflow.mjs';
 import { createBrowserTools } from '../src/browser-tools.mjs';
+import { z } from 'zod';
+import { registerIsolation } from './test-isolation.mjs';
 
 function deferred() {
   let resolve;
@@ -24,26 +23,42 @@ async function waitFor(predicate, timeoutMs = 1000) {
   }
 }
 
+async function settle(promise) {
+  try {
+    return { value: await promise };
+  } catch (error) {
+    return { error };
+  }
+}
+
+function assertFailedNestedCall(outcome) {
+  assert.ok(outcome.error || outcome.value?.ok === false, `nested call should fail closed: ${JSON.stringify(outcome)}`);
+}
+
+function attachedTab(id, selected = false) {
+  return {
+    id,
+    attached: true,
+    selected,
+    target_id: `synthetic-workflow-target-${id}`,
+    url: `https://example.test/tab-${id}`,
+    title: `Synthetic tab ${id}`,
+  };
+}
+
 async function toolFixture(t) {
-  const home = await mkdtemp(path.join(tmpdir(), 'hermes-workflow-dry-'));
-  t.after(() => rm(home, { recursive: true, force: true }));
-  const env = { ...process.env };
-  delete env.HERMES_BROWSER_STATE_KEY;
+  const iso = registerIsolation(t, { prefix: 'hermes-workflow-dry-' });
   const broker = {
     agentTabIds: new Set(),
     calls: [],
-    status: () => ({ connected: true, attachedTabs: [{ id: 1 }] }),
+    status: () => ({ connected: true, attachedTabs: [attachedTab(1, true)] }),
     request(method, params) {
       this.calls.push({ method, params });
+      if (method === 'browser.tabs') return Promise.resolve([attachedTab(1, true)]);
       return Promise.resolve({ method, params });
     },
   };
-  const tools = createBrowserTools(broker, {
-    homeDirectory: home,
-    env,
-    stateDir: path.join(home, 'state'),
-    tokenConfigured: false,
-  });
+  const tools = iso.trackTools(createBrowserTools(broker, iso.toolOptions()));
   return { tools, broker };
 }
 
@@ -199,27 +214,20 @@ test('default concurrency remains sequential and preserves step order', async ()
 });
 
 test('browser_workflow accepts concurrency and runs steps on two tabs', async (t) => {
-  const home = await mkdtemp(path.join(tmpdir(), 'hermes-workflow-concurrency-'));
-  t.after(() => rm(home, { recursive: true, force: true }));
-  const env = { ...process.env };
-  delete env.HERMES_BROWSER_STATE_KEY;
+  const iso = registerIsolation(t, { prefix: 'hermes-workflow-concurrency-' });
   const calls = [];
   const broker = {
     agentTabIds: new Set(),
     calls,
-    status: () => ({ connected: true, attachedTabs: [{ id: 1 }, { id: 2 }] }),
+    status: () => ({ connected: true, attachedTabs: [attachedTab(1, true), attachedTab(2)] }),
     request(method, params) {
       calls.push({ method, params });
+      if (method === 'browser.tabs') return Promise.resolve([attachedTab(1, true), attachedTab(2)]);
       if (params?.key === 'boom') return Promise.reject(new Error('boom'));
       return new Promise((resolve) => setTimeout(() => resolve({ method, params }), params?.tab_id === 1 ? 30 : 5));
     },
   };
-  const tools = createBrowserTools(broker, {
-    homeDirectory: home,
-    env,
-    stateDir: path.join(home, 'state'),
-    tokenConfigured: false,
-  });
+  const tools = iso.trackTools(createBrowserTools(broker, iso.toolOptions()));
 
   const result = await tools.get('browser_workflow').handler({
     tab_id: 1,
@@ -232,41 +240,67 @@ test('browser_workflow accepts concurrency and runs steps on two tabs', async (t
 
   assert.equal(result.ok, true);
   assert.equal(result.completed, 2);
-  assert.deepEqual(calls.map((call) => call.params.tab_id).sort(), [1, 2]);
+  const operationCalls = calls.filter((call) => call.method !== 'browser.tabs');
+  assert.deepEqual(operationCalls.map((call) => call.params.tab_id).sort(), [1, 2]);
 });
 
-test('browser_workflow enforces a per-step timeout and returns a timeout result', async (t) => {
-  const home = await mkdtemp(path.join(tmpdir(), 'hermes-workflow-timeout-'));
-  t.after(() => rm(home, { recursive: true, force: true }));
-  const env = { ...process.env };
-  delete env.HERMES_BROWSER_STATE_KEY;
+// REL-12 deliberate update: the old version of this test used a broker mock
+// that resolved after 100ms and asserted only `timedOut: true`. That status
+// was dishonest — the workflow reported the timeout at ~20ms while the
+// browser call continued invisibly until 100ms. The mock is now gate-controlled
+// so the action genuinely cannot abort, and the test pins the honest additive
+// `stillRunning` status plus lock-held-until-settlement behavior.
+test('REL-12 browser_workflow reports timedOut with honest stillRunning when a step cannot abort', async (t) => {
+  const iso = registerIsolation(t, { prefix: 'hermes-workflow-timeout-' });
+  const gate = deferred();
   const broker = {
     agentTabIds: new Set(),
     calls: [],
     status: () => ({ connected: true, attachedTabs: [{ id: 1 }] }),
     request(method, params) {
-      return new Promise((resolve) => setTimeout(() => resolve({ method, params }), 100));
+      this.calls.push({ method, params });
+      return gate.promise.then(() => ({ method, params }));
     },
   };
-  const tools = createBrowserTools(broker, {
-    homeDirectory: home,
-    env,
-    stateDir: path.join(home, 'state'),
-    tokenConfigured: false,
-  });
+  const tools = iso.trackTools(createBrowserTools(broker, iso.toolOptions()));
 
-  const result = await tools.get('browser_workflow').handler({
-    tab_id: 1,
-    steps: [{ action: 'browser_press', params: { key: 'slow' }, timeout_ms: 20 }],
-  });
+  try {
+    const result = await tools.get('browser_workflow').handler({
+      tab_id: 1,
+      steps: [{ action: 'browser_press', params: { key: 'slow' }, timeout_ms: 20 }],
+    });
 
-  assert.equal(result.ok, false);
-  assert.equal(result.stoppedAt, 0);
-  assert.equal(result.results[0].timedOut, true);
-  assert.match(result.error, /timed out/);
+    assert.equal(result.ok, false);
+    assert.equal(result.stoppedAt, 0);
+    assert.equal(result.results[0].timedOut, true);
+    assert.equal(result.results[0].stillRunning, true, 'the broker call ignores cancellation and continues; the result must say so');
+    assert.equal(result.stillRunning, true, 'the top-level result must surface stillRunning');
+    assert.equal(result.timedOut, true, 'F13: the top-level result must preserve the timedOut flag through stopError/failure');
+    assert.match(result.error, /timed out/);
+
+    // The tab lock is held until the in-flight browser call settles.
+    let followupSettled = false;
+    const followup = tools.get('browser_workflow').handler({
+      tab_id: 1,
+      steps: [{ action: 'browser_press', params: { key: 'after' } }],
+    }).then((followupResult) => {
+      followupSettled = true;
+      return followupResult;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.equal(followupSettled, false, 'a follow-up workflow must wait for the still-running step lock');
+
+    gate.resolve();
+    assert.equal((await followup).ok, true);
+  } finally {
+    gate.resolve();
+  }
 });
 
-test('a timed-out step holds the tab lock until the browser call settles', async () => {
+// REL-12 deliberate update: restructured to be deterministic against the
+// abort grace window and to pin the honest additive stillRunning status (the
+// runStep mock ignores the step signal, so the action really does continue).
+test('REL-12 a timed-out step reports stillRunning and holds the tab lock until the browser call settles', async () => {
   let releaseSlow;
   const slowGate = new Promise((resolve) => {
     releaseSlow = resolve;
@@ -275,70 +309,100 @@ test('a timed-out step holds the tab lock until the browser call settles', async
     if (action === 'slow') await slowGate;
     return { tab_id, action };
   };
-  const runner = createWorkflowRunner({ runStep });
-  const first = runner.run({
-    tab_id: 1,
-    steps: [{ action: 'slow', tab_id: 1, timeout_ms: 20 }],
-  });
+  const runner = createWorkflowRunner({ runStep, abortGraceMs: 40 });
 
-  await new Promise((resolve) => setTimeout(resolve, 60));
-  let secondSettled = false;
-  const second = runner.run({
-    tab_id: 1,
-    steps: [{ action: 'after', tab_id: 1 }],
-  }).then((result) => {
-    secondSettled = true;
-    return result;
-  });
+  try {
+    const firstResult = await runner.run({
+      tab_id: 1,
+      steps: [{ action: 'slow', tab_id: 1, timeout_ms: 20 }],
+    });
+    assert.equal(firstResult.ok, false);
+    assert.equal(firstResult.results[0].timedOut, true);
+    assert.equal(firstResult.results[0].stillRunning, true, 'honest status: the action is still running past the deadline');
+    assert.equal(firstResult.stillRunning, true);
+    assert.equal(firstResult.timedOut, true, 'F13: the top-level result must preserve the timedOut flag through stopError/failure');
 
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.equal(secondSettled, false, 'second workflow should wait for the timed-out step lock');
+    let secondSettled = false;
+    const second = runner.run({
+      tab_id: 1,
+      steps: [{ action: 'after', tab_id: 1 }],
+    }).then((result) => {
+      secondSettled = true;
+      return result;
+    });
 
-  releaseSlow();
-  const [firstResult, secondResult] = await Promise.all([first, second]);
-  assert.equal(firstResult.ok, false);
-  assert.equal(firstResult.results[0].timedOut, true);
-  assert.equal(secondResult.ok, true);
-  assert.equal(secondResult.results[0].action, 'after');
-  assert.equal(secondSettled, true);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(secondSettled, false, 'second workflow should wait for the timed-out step lock');
+
+    releaseSlow();
+    const secondResult = await second;
+    assert.equal(secondResult.ok, true);
+    assert.equal(secondResult.results[0].action, 'after');
+    assert.equal(secondSettled, true);
+  } finally {
+    releaseSlow();
+  }
 });
 
-test('browser_workflow stops when the MCP signal aborts', async (t) => {
-  const home = await mkdtemp(path.join(tmpdir(), 'hermes-workflow-abort-'));
-  t.after(() => rm(home, { recursive: true, force: true }));
-  const env = { ...process.env };
-  delete env.HERMES_BROWSER_STATE_KEY;
+// REL-12 deliberate update: the old version aborted at 50ms against a broker
+// mock that resolved at 100ms and asserted only `cancelled: true` — the
+// workflow reported cancellation while the browser call continued invisibly.
+// The mock is now gate-controlled (the action cannot abort until the parent
+// wires signal forwarding into tool handlers), and the test pins the honest
+// additive stillRunning status plus lock-held-until-settlement behavior.
+test('REL-12 browser_workflow reports cancelled with honest stillRunning when an aborted step cannot abort', async (t) => {
+  const iso = registerIsolation(t, { prefix: 'hermes-workflow-abort-' });
+  const gate = deferred();
   const broker = {
     agentTabIds: new Set(),
     calls: [],
     status: () => ({ connected: true, attachedTabs: [{ id: 1 }] }),
     request(method, params) {
-      return new Promise((resolve) => setTimeout(() => resolve({ method, params }), 100));
+      this.calls.push({ method, params });
+      return gate.promise.then(() => ({ method, params }));
     },
   };
-  const tools = createBrowserTools(broker, {
-    homeDirectory: home,
-    env,
-    stateDir: path.join(home, 'state'),
-    tokenConfigured: false,
-  });
+  const tools = iso.trackTools(createBrowserTools(broker, iso.toolOptions()));
   const controller = new AbortController();
 
-  const promise = tools.get('browser_workflow').handler({
-    tab_id: 1,
-    steps: [
-      { action: 'browser_press', params: { key: 'first' } },
-      { action: 'browser_press', params: { key: 'second' } },
-    ],
-  }, { signal: controller.signal });
+  try {
+    const promise = tools.get('browser_workflow').handler({
+      tab_id: 1,
+      steps: [
+        { action: 'browser_press', params: { key: 'first' } },
+        { action: 'browser_press', params: { key: 'second' } },
+      ],
+    }, { signal: controller.signal });
 
-  setTimeout(() => controller.abort(), 50);
-  const result = await promise;
+    await waitFor(() => broker.calls.length === 1);
+    controller.abort();
+    const result = await promise;
 
-  assert.equal(result.ok, false);
-  assert.equal(result.results.length, 1);
-  assert.equal(result.results[0].index, 0);
-  assert.equal(result.results[0].cancelled, true);
+    assert.equal(result.ok, false);
+    assert.equal(result.results.length, 1, 'the second step must never start after cancellation');
+    assert.equal(result.results[0].index, 0);
+    assert.equal(result.results[0].cancelled, true);
+    assert.equal(result.results[0].stillRunning, true, 'the broker call ignores the abort and continues; the result must say so');
+    assert.equal(result.stillRunning, true, 'the top-level result must surface stillRunning');
+    assert.equal(result.cancelled, true, 'F13: the top-level result must preserve the cancelled flag through stopError/failure');
+
+    // The tab lock is held until the in-flight browser call settles.
+    let followupSettled = false;
+    const followup = tools.get('browser_workflow').handler({
+      tab_id: 1,
+      steps: [{ action: 'browser_press', params: { key: 'after' } }],
+    }).then((followupResult) => {
+      followupSettled = true;
+      return followupResult;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.equal(followupSettled, false, 'a follow-up workflow must wait for the still-running step lock');
+
+    gate.resolve();
+    assert.equal((await followup).ok, true);
+  } finally {
+    gate.resolve();
+  }
 });
 
 test('browser_workflow dry_run returns planned steps without executing', async (t) => {
@@ -382,5 +446,95 @@ test('browser_workflow dry_run rejects unknown actions and invalid tabs without 
   assert.equal(result.stoppedAt, 0);
   assert.match(result.error, /positive tab id/);
   assert.equal(result.planned.length, 0);
+  assert.equal(broker.calls.length, 0);
+});
+
+test('SEC-02 nested workflow calls enforce the same input schemas as direct calls', async (t) => {
+  const { tools, broker } = await toolFixture(t);
+  const schema = tools.get('browser_press').inputSchema;
+  const parser = typeof schema?.safeParse === 'function' ? schema : z.object(schema);
+  assert.equal(parser.safeParse({ tab_id: 1, key: 42 }).success, false, 'the direct schema rejects a non-string key');
+
+  for (const dryRun of [false, true]) {
+    const before = broker.calls.length;
+    const outcome = await settle(tools.get('browser_workflow').handler({
+      tab_id: 1,
+      dry_run: dryRun,
+      steps: [{ action: 'browser_press', params: { key: 42 } }],
+    }));
+    assertFailedNestedCall(outcome);
+    assert.equal(broker.calls.length, before, `dry_run=${dryRun} must not reach the bridge`);
+  }
+});
+
+test('SEC-02 nested browser_downloads_clear with empty params cannot reach the bridge', async (t) => {
+  const { tools, broker } = await toolFixture(t);
+  for (const dryRun of [false, true]) {
+    const outcome = await settle(tools.get('browser_workflow').handler({
+      tab_id: 1,
+      dry_run: dryRun,
+      steps: [{ action: 'browser_downloads_clear', params: {} }],
+    }));
+    assertFailedNestedCall(outcome);
+    assert.equal(broker.calls.some((call) => call.method === 'browser.downloads_clear'), false);
+  }
+});
+
+test('SEC-02 nested params cannot override the locked tab id', async (t) => {
+  const { tools, broker } = await toolFixture(t);
+  const result = await tools.get('browser_workflow').handler({
+    tab_id: 1,
+    steps: [{ action: 'browser_press', params: { key: 'Enter', tab_id: 2 } }],
+  });
+  assert.equal(result.ok, true);
+  const operationCalls = broker.calls.filter((call) => call.method !== 'browser.tabs');
+  assert.equal(operationCalls.length, 1);
+  assert.equal(operationCalls[0].method, 'browser.press');
+  assert.equal(operationCalls[0].params.tab_id, 1);
+});
+
+test('SEC-02 unknown, recursive, and control-plane actions fail in dry-run and real execution', async (t) => {
+  const { tools, broker } = await toolFixture(t);
+  const cases = [
+    ['browser_nope', {}],
+    ['browser_workflow', {}],
+    ['browser_record', { action: 'list' }],
+    ['browser_schedule', { action: 'list' }],
+  ];
+  for (const [action, params] of cases) {
+    for (const dryRun of [false, true]) {
+      const before = broker.calls.length;
+      const outcome = await settle(tools.get('browser_workflow').handler({
+        tab_id: 1,
+        dry_run: dryRun,
+        steps: [{ action, params }],
+      }));
+      assertFailedNestedCall(outcome);
+      assert.equal(broker.calls.length, before, `${action} dry_run=${dryRun} must not execute`);
+    }
+  }
+});
+
+test('SEC-02 dry-run also enforces nested handler refinements', async (t) => {
+  const { tools, broker } = await toolFixture(t);
+  const outcome = await settle(tools.get('browser_workflow').handler({
+    tab_id: 1,
+    dry_run: true,
+    steps: [{ action: 'browser_wait', params: { condition: 'text' } }],
+  }));
+  assertFailedNestedCall(outcome);
+  assert.equal(broker.calls.length, 0);
+});
+
+test('SEC-02 a non-boolean dry_run value cannot select real execution', async (t) => {
+  const { tools, broker } = await toolFixture(t);
+  await assert.rejects(
+    () => tools.get('browser_workflow').handler({
+      tab_id: 1,
+      dry_run: 0,
+      steps: [{ action: 'browser_press', params: { key: 'Enter' } }],
+    }),
+    /dry_run must be a boolean/,
+  );
   assert.equal(broker.calls.length, 0);
 });

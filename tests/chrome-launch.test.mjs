@@ -15,19 +15,20 @@ const execFileAsync = promisify(execFile);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(root, 'scripts/launch-chrome.mjs');
 
-test('launcher has safe defaults', () => {
+test('launcher has safe ephemeral defaults', () => {
   const options = parseLaunchArgs([]);
 
   assert.equal(options.url, 'about:blank');
   assert.equal(options.headless, false);
   assert.equal(options.profile, null);
   assert.equal(options.extension, DEFAULT_EXTENSION);
-  assert.equal(options.debugPort, DEFAULT_DEBUG_PORT);
+  assert.equal(options.debugPort, null);
+  assert.equal(DEFAULT_DEBUG_PORT, null);
   assert.equal(options.timeoutMs, 20000);
   assert.equal(options.json, false);
 });
 
-test('launcher parses headless, URL, profile, extension, port, timeout, and JSON', () => {
+test('launcher parses headless, URL, profile, extension, timeout, and JSON', () => {
   const options = parseLaunchArgs([
     '--headless',
     '--url',
@@ -36,8 +37,6 @@ test('launcher parses headless, URL, profile, extension, port, timeout, and JSON
     '/tmp/hermes-profile',
     '--extension',
     '/tmp/hermes-extension',
-    '--debug-port',
-    '9333',
     '--timeout',
     '5000',
     '--json',
@@ -47,9 +46,10 @@ test('launcher parses headless, URL, profile, extension, port, timeout, and JSON
   assert.equal(options.url, 'https://example.com');
   assert.equal(options.profile, '/tmp/hermes-profile');
   assert.equal(options.extension, '/tmp/hermes-extension');
-  assert.equal(options.debugPort, 9333);
+  assert.equal(options.debugPort, null);
   assert.equal(options.timeoutMs, 5000);
   assert.equal(options.json, true);
+  assert.throws(() => parseLaunchArgs(['--debug-port', '9333']), /ephemeral|fixed|debug-port/i);
 });
 
 test('launcher parses an optional pairing token file', () => {
@@ -59,11 +59,10 @@ test('launcher parses an optional pairing token file', () => {
   assert.throws(() => parseLaunchArgs(['--pair-token-file']), /pair-token-file/i);
 });
 
-test('launcher builds Chrome args without --no-sandbox', () => {
+test('launcher builds pipe-only Chrome args without weakening the sandbox', () => {
   const args = buildChromeArgs({
     profile: '/tmp/hermes-profile',
     extension: '/tmp/hermes-extension',
-    debugPort: 9333,
     headless: true,
     url: 'https://example.com',
   });
@@ -71,7 +70,8 @@ test('launcher builds Chrome args without --no-sandbox', () => {
   assert.ok(args.includes('--headless=new'));
   assert.ok(args.includes('--user-data-dir=/tmp/hermes-profile'));
   assert.ok(args.includes('--load-extension=/tmp/hermes-extension'));
-  assert.ok(args.includes('--remote-debugging-port=9333'));
+  assert.ok(args.includes('--remote-debugging-pipe'));
+  assert.ok(!args.some((arg) => arg.startsWith('--remote-debugging-port')));
   assert.ok(args.includes('https://example.com'));
   assert.ok(!args.includes('--no-sandbox'));
 });

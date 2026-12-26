@@ -1,0 +1,6 @@
+{
+  "schema": "hermes-browser-release-metadata/v1",
+  "intentionallySkippedVersions": {
+    "0.2.13": "Intentionally skipped and unpublished: no v0.2.13 tag, GitHub release, or identified 0.2.13 commit exists. Adjacent published releases are 0.2.12 and 0.2.14; no historical release notes are invented."
+  }
+}

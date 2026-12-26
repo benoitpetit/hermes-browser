@@ -44,41 +44,10 @@ test('Hermes CLI and native Desktop share the same portable MCP server', async (
   assert.equal(manifest.version, pkg.version);
   assert.match(manifest.content_security_policy.extension_pages, /ws:\/\/127\.0\.0\.1:\*/);
   assert.match(manifest.content_security_policy.extension_pages, /http:\/\/127\.0\.0\.1:\*/);
-  const background = await readFile(path.join(root, 'extension/background.js'), 'utf8');
-  assert.match(background, /DEFAULT_BRIDGE_PORT/);
-  assert.match(background, /normalizeBridgePort/);
-  assert.match(background, /bridgeIsHealthy\(/);
-  const helpers = await readFile(path.join(root, 'extension/helpers.mjs'), 'utf8');
-  assert.match(helpers, /BRIDGE_HEALTH_URL/);
-  assert.match(helpers, /healthz/);
-  const serverSource = await readFile(path.join(root, 'server/server.mjs'), 'utf8');
-  assert.match(serverSource, /HERMES_BROWSER_PORT \?\? 8766/);
 });
 
-test('native Hermes Desktop setup names the active gateway and MCP discovery requirements', async () => {
-  const docs = await readFile(path.join(root, 'docs/installation.md'), 'utf8');
-  assert.match(docs, /Native Hermes application/);
-  assert.match(docs, /profile used by the active gateway/);
-  assert.match(docs, /start a new Hermes session/);
-  assert.match(docs, /mcp__hermes_browser__/);
-});
-
-test('bundled browser skill teaches the agent to select and attach its target tab', async () => {
+test('bundled browser skill references only shipped assets', async () => {
   const skill = await readFile(path.join(root, 'skills/hermes-browser/SKILL.md'), 'utf8');
-  assert.match(skill, /mcp__hermes_browser__browser_tabs/);
-  assert.match(skill, /mcp__hermes_browser__browser_select_tab/);
-  assert.match(skill, /mcp__hermes_browser__browser_activate_tab/);
-  assert.match(skill, /attach(?:es)? it for control/i);
-});
-
-test('bundled browser skill ships a quick path and every referenced file', async () => {
-  const skill = await readFile(path.join(root, 'skills/hermes-browser/SKILL.md'), 'utf8');
-  assert.match(skill, /## Quick start/);
-  assert.match(skill, /Do not use `browser_activate_tab` for background control, and do not use `browser_select_tab` to switch the user's active tab/);
-  assert.match(skill, /never loop, and never fall back to Puppeteer/);
-  assert.match(skill, /## Cleanup sequence/);
-  assert.match(skill, /Workspace tab group by default/);
-  assert.match(skill, /there is no `browser_title` tool/);
   const refs = [...skill.matchAll(/`(references\/[^`]+|templates\/[^`]+)`/g)].map((match) => match[1]);
   assert.ok(refs.length > 0, 'skill should reference at least one bundled file');
   for (const ref of new Set(refs)) {

@@ -10,14 +10,16 @@
 // This is a local, reversible fallback for an already-installed plugin.
 
 import { createHash } from 'node:crypto';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { cp, mkdir, readdir, readFile, rm, stat, access } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { cp, lstat, mkdir, readdir, readFile, rm, stat, access } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { expectedTools } from './expected-tools.mjs';
+import { isPathWithin, assertNoSymbolicLinkComponents } from './path-identity.mjs';
+import { toolSpawnSync } from './tool-executable.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -30,10 +32,50 @@ const hasFlag = (name) => args.includes(`--${name}`);
 const pluginRoot = path.resolve(getArg('plugin-root') ?? path.join(homedir(), '.hermes/plugins/hermes-browser'));
 const backupDir = path.resolve(getArg('backup-dir') ?? path.join(homedir(), '.hermes/cache/scratch'));
 const verifyOnly = hasFlag('verify-only');
+// Administrative override only. Default verification uses the client's normal
+// review path; no environment variable can silently enable this bypass.
+const allowYolo = hasFlag('allow-yolo');
 
 const repoPkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 const expectedVersion = repoPkg.version;
-const excluded = new Set(['.git', 'node_modules', 'dist', '.finalizzze', 'fixtures', 'tmp']);
+const excluded = new Set(['.git', 'node_modules', 'dist', 'fixtures', 'tmp']);
+
+const within = (parent, candidate) => isPathWithin(parent, candidate);
+
+export function validateSyncRootPaths({ repoRoot = root, pluginRoot: plugin, backupDir: backup, homeDir = homedir() }) {
+  const resolved = {
+    repoRoot: path.resolve(repoRoot),
+    pluginRoot: path.resolve(plugin),
+    backupDir: path.resolve(backup),
+    homeDir: path.resolve(homeDir),
+  };
+  const { repoRoot: repo, pluginRoot, backupDir, homeDir: home } = resolved;
+  if (path.basename(pluginRoot) !== 'hermes-browser') throw new Error('plugin root deletion root must be the intended hermes-browser directory');
+  for (const [label, value] of [['plugin root', pluginRoot], ['backup root', backupDir]]) {
+    if (value === path.parse(value).root || value === home || value === repo) throw new Error(`${label} deletion root mismatch`);
+  }
+  if (within(repo, pluginRoot) || within(pluginRoot, repo)) throw new Error('plugin root and repository root must be disjoint');
+  if (within(repo, backupDir) || within(backupDir, repo)) throw new Error('backup root and repository root must be disjoint');
+  if (within(pluginRoot, backupDir) || within(backupDir, pluginRoot)) throw new Error('plugin and backup deletion roots must be disjoint');
+  return resolved;
+}
+
+async function realDirectory(value, label) {
+  const info = await lstat(value).catch(() => null);
+  if (!info) return false;
+  if (info.isSymbolicLink() || !info.isDirectory()) throw new Error(`${label} deletion root must be a real directory, not a symlink`);
+  await assertNoSymbolicLinkComponents(value);
+  return true;
+}
+
+export async function assertSyncInstallerRoots(options) {
+  const resolved = validateSyncRootPaths(options);
+  if (!await realDirectory(resolved.pluginRoot, 'plugin root')) throw new Error('installed plugin root is missing');
+  const pkg = JSON.parse(await readFile(path.join(resolved.pluginRoot, 'package.json'), 'utf8'));
+  if (pkg.name !== 'hermes-browser') throw new Error('plugin root package identity mismatch');
+  await realDirectory(resolved.backupDir, 'backup root');
+  return resolved;
+}
 
 const sha256 = async (file) => {
   const data = await readFile(file);
@@ -47,13 +89,14 @@ const pathExists = async (file) => {
     return false;
   }
 };
-const walkFiles = async (dir, base = dir) => {
+export const walkFiles = async (dir, base = dir) => {
   const entries = await readdir(dir, { withFileTypes: true });
   const files = [];
   for (const entry of entries) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) files.push(...await walkFiles(full, base));
     else if (entry.isFile()) files.push(path.relative(base, full));
+    else throw new Error(`unsupported non-regular entry in sync tree (symbolic link or special file): ${full}`);
   }
   return files;
 };
@@ -126,30 +169,80 @@ const maxSourceMtime = async () => {
   return max;
 };
 
+export function assertSyncProcessDiscoverySupported(platform = process.platform) {
+  if (platform === 'win32') {
+    const error = new Error('SYNC_PROCESS_DISCOVERY_UNSUPPORTED: Windows bridge process discovery/restart is not implemented; use the official installer or a reviewed pidfile broker.');
+    error.code = 'SYNC_PROCESS_DISCOVERY_UNSUPPORTED';
+    throw error;
+  }
+}
+
+const escapeRegExp = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const pluginServerPids = () => {
+  assertSyncProcessDiscoverySupported();
   try {
-    const output = execFileSync('pgrep', ['-f', `${pluginRoot}/server/standalone.cjs`], { encoding: 'utf8' });
-    return output.split('\n').map((line) => Number(line.trim())).filter((pid) => Number.isFinite(pid) && pid > 0);
+    const serverPath = path.join(pluginRoot, 'server', 'standalone.cjs');
+    // pgrep uses an extended regex. Match one complete argument boundary and
+    // escape the synthetic/installed path instead of treating it as regex.
+    const pattern = `(^|[[:space:]])${escapeRegExp(serverPath)}([[:space:]]|$)`;
+    const output = execFileSync('pgrep', ['-f', pattern], { encoding: 'utf8' });
+    return output.split('\n').map((line) => Number(line.trim())).filter((pid) => Number.isInteger(pid) && pid > 0);
   } catch {
     return [];
   }
 };
 
+const POSIX_MONTHS = new Map(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].map((month, index) => [month, index]));
+
+export function parsePosixStartMs(value) {
+  const match = String(value ?? '').trim().match(/^(?:[A-Za-z]{3}\s+)?([A-Za-z]{3})\s+(\d{1,2})\s+(\d{2}):(\d{2}):(\d{2})\s+(\d{4})$/);
+  if (!match || !POSIX_MONTHS.has(match[1])) return 0;
+  const [, monthName, dayText, hourText, minuteText, secondText, yearText] = match;
+  const year = Number(yearText);
+  const month = POSIX_MONTHS.get(monthName);
+  const day = Number(dayText);
+  const hour = Number(hourText);
+  const minute = Number(minuteText);
+  const second = Number(secondText);
+  const date = new Date(year, month, day, hour, minute, second);
+  if (date.getFullYear() !== year || date.getMonth() !== month || date.getDate() !== day
+    || date.getHours() !== hour || date.getMinutes() !== minute || date.getSeconds() !== second) return 0;
+  return date.getTime();
+}
+
 const processStartMs = (pid) => {
+  assertSyncProcessDiscoverySupported();
   try {
-    const lstart = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8' }).trim();
-    const epoch = execFileSync('date', ['-d', lstart, '+%s'], { encoding: 'utf8' }).trim();
-    return Number(epoch) * 1000;
+    const lstart = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+      encoding: 'utf8',
+      env: { ...process.env, LC_ALL: 'C' },
+    }).trim();
+    return parsePosixStartMs(lstart);
   } catch {
     return 0;
   }
 };
 
+// Atomic server/sync health contract: these are the only payload fields sync
+// consumes. Projecting here also keeps unrelated future health metadata out of
+// logs, comparisons, and retained state.
+export function selectSyncHealth(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  return {
+    ok: payload.ok === true,
+    connected: payload.connected === true,
+    extension: {
+      version: typeof payload.extension?.version === 'string' ? payload.extension.version : null,
+    },
+  };
+}
+
 const readHealth = async () => {
   try {
     const response = await fetch('http://127.0.0.1:8766/healthz', { signal: AbortSignal.timeout(1500) });
     if (!response.ok) return null;
-    return await response.json();
+    return selectSyncHealth(await response.json());
   } catch {
     return null;
   }
@@ -190,14 +283,29 @@ const stopBridge = () => {
   return sleep(1200);
 };
 
+const VERIFICATION_PROMPT = 'Check browser status and report whether the Chrome extension is connected';
+
+export function verificationChatArgs({ allowYolo: allow = false, maxTurns = 3 } = {}) {
+  if (!Number.isInteger(maxTurns) || maxTurns < 1) throw new Error('maxTurns must be a positive integer');
+  return [
+    'chat', '-q', VERIFICATION_PROMPT,
+    ...(allow === true ? ['--yolo'] : []),
+    '--format', 'text', '--max-turns', String(maxTurns),
+  ];
+}
+
 const restartBridge = async () => {
   await stopBridge();
+  if (allowYolo) {
+    console.error('WARNING: --allow-yolo explicitly bypasses normal review; current Hermes approval semantics are unverified.');
+  }
   let lastError = 'bridge did not return';
   for (let attempt = 0; attempt < 2; attempt += 1) {
     // A plain chat does not spawn the plugin server; a browser-tool call does.
-    const result = spawnSync(
+    // Default args contain no --yolo, so local verification cannot bypass review.
+    const result = toolSpawnSync(
       'hermes',
-      ['chat', '-q', 'Check browser status and report whether the Chrome extension is connected', '--yolo', '--format', 'text', '--max-turns', '3'],
+      verificationChatArgs({ allowYolo }),
       { cwd: root, encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'] },
     );
     if (result.status !== 0) lastError = `browser-tool preflight exited ${result.status}: ${result.stderr?.slice(-500) ?? ''}`;
@@ -262,55 +370,80 @@ const verifyInstalled = async () => {
 };
 
 const backupPlugin = async () => {
+  await assertSyncInstallerRoots({ repoRoot: root, pluginRoot, backupDir });
   await mkdir(backupDir, { recursive: true });
+  await assertSyncInstallerRoots({ repoRoot: root, pluginRoot, backupDir });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const backupPath = path.join(backupDir, `hermes-browser-plugin-${expectedVersion}-backup-${stamp}`);
-  await cp(pluginRoot, backupPath, { recursive: true });
+  const backupPath = path.join(backupDir, `hermes-browser-plugin-${expectedVersion}-backup-${stamp}-${process.pid}`);
+  await cp(pluginRoot, backupPath, { recursive: true, force: false, errorOnExist: true });
   return backupPath;
 };
 
 const restorePlugin = async (backupPath) => {
+  validateSyncRootPaths({ repoRoot: root, pluginRoot, backupDir });
+  const prefix = `hermes-browser-plugin-${expectedVersion}-backup-`;
+  if (path.dirname(backupPath) !== backupDir || !path.basename(backupPath).startsWith(prefix)) {
+    throw new Error('backup deletion root mismatch');
+  }
+  await realDirectory(backupDir, 'backup root');
+  if (!await realDirectory(backupPath, 'backup')) throw new Error('backup root is missing');
+  const backupPkg = JSON.parse(await readFile(path.join(backupPath, 'package.json'), 'utf8'));
+  if (backupPkg.name !== 'hermes-browser') throw new Error('backup package identity mismatch');
+  await realDirectory(path.dirname(pluginRoot), 'plugin parent');
+  if (await realDirectory(pluginRoot, 'plugin root')) {
+    const currentPkg = JSON.parse(await readFile(path.join(pluginRoot, 'package.json'), 'utf8'));
+    if (currentPkg.name !== 'hermes-browser') throw new Error('plugin root package identity changed; restore refused');
+  }
   await rm(pluginRoot, { recursive: true, force: true });
-  await cp(backupPath, pluginRoot, { recursive: true });
+  await cp(backupPath, pluginRoot, { recursive: true, force: false, errorOnExist: true });
 };
 
 const mirrorRepoToPlugin = async () => {
+  await assertSyncInstallerRoots({ repoRoot: root, pluginRoot, backupDir });
   const entries = await readdir(pluginRoot, { withFileTypes: true });
   for (const entry of entries) {
     if (entry.name === '.git') continue;
-    await rm(path.join(pluginRoot, entry.name), { recursive: true, force: true });
+    const destination = path.join(pluginRoot, entry.name);
+    if (path.dirname(destination) !== pluginRoot) throw new Error('plugin deletion root mismatch');
+    await rm(destination, { recursive: true, force: true });
   }
   for (const item of repoItems) {
-    await cp(path.join(root, item), path.join(pluginRoot, item), { recursive: true, force: true });
+    const source = path.join(root, item);
+    const destination = path.join(pluginRoot, item);
+    if (path.dirname(source) !== root || path.dirname(destination) !== pluginRoot) throw new Error('plugin mirror path mismatch');
+    await cp(source, destination, { recursive: true, force: true });
   }
 };
 
-const main = async () => {
+export async function main() {
+  // Verification and process discovery also fail closed on an ambiguous root;
+  // this guard runs before collectDifferences(), pgrep, health, or any write.
+  await assertSyncInstallerRoots({ repoRoot: root, pluginRoot, backupDir });
   const differences = await collectDifferences();
   const state = await bridgeState();
 
   if (verifyOnly) {
     if (differences.length > 0) {
       console.error(`installed plugin is out of sync:\n  ${differences.join('\n  ')}`);
-      process.exit(1);
+      return 1;
     }
     if (state.health?.ok !== true) {
       console.error('bridge 8766 is not healthy');
-      process.exit(1);
+      return 1;
     }
     if (state.connected && state.extensionVersion !== expectedVersion) {
       console.error(`active extension ${state.extensionVersion} != ${expectedVersion}`);
-      process.exit(1);
+      return 1;
     }
     const tools = await verifyToolSet();
     console.log(`installed plugin verified: ${expectedVersion}, ${tools} tools, bridge ok${state.connected ? ` (extension ${state.extensionVersion})` : ' (no active extension connected)'}`);
-    return;
+    return 0;
   }
 
   if (differences.length === 0 && state.current && state.health?.ok === true) {
     const tools = await verifyToolSet();
     console.log(`installed plugin already in sync (${expectedVersion}, ${tools} tools); bridge current; no changes.`);
-    return;
+    return 0;
   }
 
   console.log(`syncing installed plugin ${pluginRoot} to repo build ${expectedVersion}`);
@@ -328,16 +461,20 @@ const main = async () => {
       `installed plugin synced: ${expectedVersion}, ${verified.tools} tools, bridge ok`
       + `${verified.state.connected ? ` (extension ${verified.state.extensionVersion})` : ' (no active extension connected)'}; backup ${backupPath}`,
     );
+    return 0;
   } catch (error) {
     console.error(`sync failed: ${error.message}`);
     console.error('restoring backup...');
     await restorePlugin(backupPath).catch((restoreError) => console.error(`restore failed: ${restoreError.message}`));
     await restartBridge().catch((restartError) => console.error(`bridge restart after restore failed: ${restartError.message}`));
-    process.exit(1);
+    return 1;
   }
-};
+}
 
-main().catch((error) => {
-  console.error(`sync plugin failed: ${error.message}`);
-  process.exit(1);
-});
+const invokedPath = process.argv[1] ? pathToFileURL(path.resolve(process.argv[1])).href : null;
+if (invokedPath === import.meta.url) {
+  main().then((code) => { process.exitCode = code; }).catch((error) => {
+    console.error(`sync plugin failed: ${error.message}`);
+    process.exitCode = 1;
+  });
+}

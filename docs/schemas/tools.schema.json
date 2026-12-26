@@ -1,18 +1,18 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "contract": "hermes-browser-tools/1",
+  "contract": "hermes-browser-tools/3",
   "version": "0.2.15",
   "tool_count": 107,
   "policy": {
     "additive": "Within a contract version, tool names, annotations and result shapes evolve additively; existing fields are not renamed or removed.",
-    "deprecation": "A renamed or removed tool requires a new contract version (hermes-browser-tools/2) and a documented deprecation period of at least one minor release.",
-    "compatibility": "A newer server with an older extension returns a clear error for unknown extension methods; tools stay additive across 0.2.x.",
-    "live_coverage": "Every tool must be referenced by the live E2E suite or listed as an explicit OS-GUI exception in scripts/expected-tools.mjs."
+    "deprecation": "Contract v3 rollout is deferred until at least one minor release containing the deprecation notice and docs/migration-v3.md has been published and the full migration window has elapsed. Future breaking changes require another contract version and the same documented deprecation rule.",
+    "compatibility": "hermes-browser-tools/3 requires authenticated ephemeral CDP and stable targets, explicit confirmed tab attachment, pinned offline REA, the full local SEC-13 destructive-confirmation matrix, and memory-only persist:false watchers. Calls written for contract v2 must be migrated as documented in docs/migration-v3.md; server and extension must be updated together. Earlier v2 exceptions remain separate in docs/migration-v2.md.",
+    "live_coverage": "Every tool requires a successful non-dry-run invocation in the fresh post-cleanup live E2E report. browser_downloads_show is the sole OS-GUI exception and must have zero invocations. Only scripts/run-live-e2e.mjs consumes that runtime report; npm test and capability-check never consume it."
   },
   "tools": [
     {
       "name": "browser_status",
-      "description": "Reports bridge connectivity and tabs currently attached to the extension. Use browser_tabs to list all open tabs.",
+      "description": "Reports bridge connectivity, tabs currently attached to the extension, encrypted state health, and scheduler/recorder/watcher recovery status. Use browser_tabs to list all open tabs.",
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false,
@@ -27,22 +27,7 @@
     },
     {
       "name": "browser_setup",
-      "description": "Checks whether the Chrome extension is registered in a browser profile and connected to the local bridge, and returns setup next steps. Read-only.",
-      "annotations": {
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "inputSchema": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "browser_rotate_token",
-      "description": "Rotates the local pairing token, invalidating the old pairing. It does not return the token; restart Hermes/MCP and call browser_pair to retrieve the new token. Destructive.",
+      "description": "Checks extension/bridge setup with action:status (default, read-only). action:recover_state destructively clears one corrupted jobs, recordings, watchers, or artifacts collection after confirm:true, preserves the original bytes in a private backup, disposes old consumers, and requires restarting Hermes/MCP. action:prune_artifact_registry (confirm:true) prunes only EMPTY artifact-registry records (every file already confirmed removed/ENOENT) to recover capacity when the registry bounds latch is engaged; it never prunes live provenance and stays latched if capacity is still exceeded.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": true,
@@ -51,13 +36,76 @@
       },
       "inputSchema": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "action": {
+            "default": "status",
+            "type": "string",
+            "enum": [
+              "status",
+              "recover_state",
+              "prune_artifact_registry"
+            ]
+          },
+          "collection": {
+            "description": "Required only for recover_state.",
+            "type": "string",
+            "enum": [
+              "jobs",
+              "recordings",
+              "watchers",
+              "artifacts"
+            ]
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action",
+          "dry_run"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "browser_rotate_token",
+      "description": "Rotates the local pairing token file. Requires confirm:true and supports dry_run. It does not return the token. The running server keeps its existing handshake identity until restart; restart Hermes/MCP before using the new token. browser_pair reads the current token file. Destructive.",
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dry_run"
+        ],
         "additionalProperties": false
       }
     },
     {
       "name": "browser_pair",
-      "description": "Returns the local bridge pairing token, creating and storing it if missing, so Hermes can guide the user to paste it into Extension options. The token is a secret; do not share it.",
+      "description": "Returns the local bridge pairing token, creating and storing it if missing, so Hermes can guide the user to paste it into Extension options. Requires confirm:true and supports dry_run because it may create or read the token store. The token is a secret; do not share it.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -66,7 +114,21 @@
       },
       "inputSchema": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "dry_run"
+        ],
         "additionalProperties": false
       }
     },
@@ -87,7 +149,7 @@
     },
     {
       "name": "browser_select_tab",
-      "description": "Selects any open controllable Chrome tab as the default target and attaches it for browser automation. This does not change the visible tab.",
+      "description": "Selects any open controllable Chrome tab as the default target and attaches it for browser automation. This does not change the visible tab. This is the ONLY flow that may attach a tab on demand: it is an explicit consent action and requires confirm: true. Arbitrary tab operations never attach on demand and fail with TAB_ATTACH_REQUIRED until a tab is attached through this flow.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -102,10 +164,21 @@
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991,
             "description": "ID returned by browser_tabs."
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
-          "tab_id"
+          "tab_id",
+          "dry_run"
         ],
         "additionalProperties": false
       }
@@ -127,10 +200,21 @@
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991,
             "description": "ID returned by browser_tabs."
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
-          "tab_id"
+          "tab_id",
+          "dry_run"
         ],
         "additionalProperties": false
       }
@@ -184,10 +268,21 @@
           "focus": {
             "default": true,
             "type": "boolean"
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
-          "focus"
+          "focus",
+          "dry_run"
         ],
         "additionalProperties": false
       }
@@ -233,8 +328,14 @@
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991
           },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
           "dry_run": {
             "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
             "type": "boolean"
           }
         },
@@ -309,10 +410,21 @@
             "type": "integer",
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
-          "tab_id"
+          "tab_id",
+          "dry_run"
         ],
         "additionalProperties": false
       }
@@ -373,8 +485,14 @@
               "maximum": 9007199254740991
             }
           },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
           "dry_run": {
             "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
             "type": "boolean"
           }
         },
@@ -436,12 +554,23 @@
           "collapsed": {
             "default": true,
             "type": "boolean"
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
           "tab_ids",
           "agent_only",
-          "collapsed"
+          "collapsed",
+          "dry_run"
         ],
         "additionalProperties": false
       }
@@ -467,10 +596,21 @@
               "exclusiveMinimum": 0,
               "maximum": 9007199254740991
             }
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
-          "tab_ids"
+          "tab_ids",
+          "dry_run"
         ],
         "additionalProperties": false
       }
@@ -501,14 +641,27 @@
               "exclusiveMinimum": 0,
               "maximum": 9007199254740991
             }
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
+        "required": [
+          "dry_run"
+        ],
         "additionalProperties": false
       }
     },
     {
       "name": "browser_tabs_restore",
-      "description": "Restores up to 100 discarded Chrome tabs by activating them and reattaching them for control. This is a browser action.",
+      "description": "Restores up to 100 discarded Chrome tabs by activating them. Requires confirm:true and supports dry_run. Restored tabs remain unattached; a fresh confirmed browser_select_tab is required before control.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -532,8 +685,21 @@
               "exclusiveMinimum": 0,
               "maximum": 9007199254740991
             }
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
+        "required": [
+          "dry_run"
+        ],
         "additionalProperties": false
       }
     },
@@ -620,7 +786,7 @@
     },
     {
       "name": "browser_navigate",
-      "description": "Navigates a tab to HTTP(S), file, or about:blank. Chrome-internal, extension, javascript, and data URLs are refused.",
+      "description": "Navigates a tab to HTTP(S), file, or about:blank. Chrome-internal, extension, javascript, and data URLs are refused. Recording contract: when a recording is active this action is recorded after it completes. An already latched/disposed recorder or a pending state recovery rejects the call BEFORE any browser side effect, so a client retry can never duplicate it; a recorder that fails only while persisting an already-completed action still returns that action's result and surfaces degraded health via browser_status instead of throwing a side-effect-then-error.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -656,7 +822,7 @@
     },
     {
       "name": "browser_back",
-      "description": "Navigates back in the selected tab.",
+      "description": "Navigates back in the selected tab. Recording contract: when a recording is active this action is recorded after it completes. An already latched/disposed recorder or a pending state recovery rejects the call BEFORE any browser side effect, so a client retry can never duplicate it; a recorder that fails only while persisting an already-completed action still returns that action's result and surfaces degraded health via browser_status instead of throwing a side-effect-then-error.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -686,7 +852,7 @@
     },
     {
       "name": "browser_forward",
-      "description": "Navigates forward in the selected tab.",
+      "description": "Navigates forward in the selected tab. Recording contract: when a recording is active this action is recorded after it completes. An already latched/disposed recorder or a pending state recovery rejects the call BEFORE any browser side effect, so a client retry can never duplicate it; a recorder that fails only while persisting an already-completed action still returns that action's result and surfaces degraded health via browser_status instead of throwing a side-effect-then-error.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -716,7 +882,7 @@
     },
     {
       "name": "browser_reload",
-      "description": "Reloads the selected tab, optionally bypassing cache.",
+      "description": "Reloads the selected tab, optionally bypassing cache. Recording contract: when a recording is active this action is recorded after it completes. An already latched/disposed recorder or a pending state recovery rejects the call BEFORE any browser side effect, so a client retry can never duplicate it; a recorder that fails only while persisting an already-completed action still returns that action's result and surfaces degraded health via browser_status instead of throwing a side-effect-then-error.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -858,7 +1024,7 @@
     },
     {
       "name": "browser_evaluate",
-      "description": "Runs JavaScript in the selected page or frame and returns a bounded JSON value. This can change page state; page data remains untrusted.",
+      "description": "Runs JavaScript in the selected page or frame and returns a bounded JSON value. This can change page state; page data remains untrusted. It remains an approved automation exception; dry_run returns a script-free plan without executing it.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": true,
@@ -887,11 +1053,16 @@
           "frame_id": {
             "type": "string",
             "maxLength": 128
+          },
+          "dry_run": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
           "foreground",
-          "script"
+          "script",
+          "dry_run"
         ],
         "additionalProperties": false
       }
@@ -935,7 +1106,7 @@
     },
     {
       "name": "browser_accessibility_audit",
-      "description": "Runs axe-core 4.14.1 in the selected page and returns violations with rule id, impact, help and target selectors. Injects axe-core into an isolated page session, runs a bounded rule set (rules opt-in or exclude), and always cleans up the injection. Returns no page HTML or text; use format json for the redacted nodes (max_nodes). Read-only.",
+      "description": "Runs axe-core 4.14.1 in the selected page and returns violations with rule id, impact, help and target selectors. Requires an explicitly attached tab (browser_select_tab with confirm: true). Injects axe-core into a Page-created isolated world (never the page main world, so monkey-patched page globals cannot affect results), runs a bounded rule set (rules opt-in or exclude) under a 60s deadline, and always cleans up the injection in the same isolated world. Returns no page HTML or text; use format json for the redacted nodes (max_nodes). Read-only.",
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false,
@@ -999,7 +1170,7 @@
     },
     {
       "name": "browser_click",
-      "description": "Clicks a control by its reference from the current snapshot.",
+      "description": "Clicks a control by its reference from the current snapshot. Recording contract: when a recording is active this action is recorded after it completes. An already latched/disposed recorder or a pending state recovery rejects the call BEFORE any browser side effect, so a client retry can never duplicate it; a recorder that fails only while persisting an already-completed action still returns that action's result and surfaces degraded health via browser_status instead of throwing a side-effect-then-error.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -1068,7 +1239,7 @@
     },
     {
       "name": "browser_hover",
-      "description": "Moves the pointer over a control without clicking it.",
+      "description": "Moves the pointer over a control without clicking it. Recording contract: when a recording is active this action is recorded after it completes. An already latched/disposed recorder or a pending state recovery rejects the call BEFORE any browser side effect, so a client retry can never duplicate it; a recorder that fails only while persisting an already-completed action still returns that action's result and surfaces degraded health via browser_status instead of throwing a side-effect-then-error.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -1105,7 +1276,7 @@
     },
     {
       "name": "browser_drag",
-      "description": "Drags from one current-snapshot control reference to another.",
+      "description": "Drags from one current-snapshot control reference to another. Recording contract: when a recording is active this action is recorded after it completes. An already latched/disposed recorder or a pending state recovery rejects the call BEFORE any browser side effect, so a client retry can never duplicate it; a recorder that fails only while persisting an already-completed action still returns that action's result and surfaces degraded health via browser_status instead of throwing a side-effect-then-error.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -1147,7 +1318,7 @@
     },
     {
       "name": "browser_fill",
-      "description": "Replaces text in a writable field. Password, one-time-code, and financial-data inputs require the user opt-in in extension options.",
+      "description": "Replaces text in a writable field. Password, one-time-code, and financial-data inputs require the user opt-in in extension options. Recording contract: when a recording is active this action is recorded after it completes. An already latched/disposed recorder or a pending state recovery rejects the call BEFORE any browser side effect, so a client retry can never duplicate it; a recorder that fails only while persisting an already-completed action still returns that action's result and surfaces degraded health via browser_status instead of throwing a side-effect-then-error.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -1194,7 +1365,7 @@
     },
     {
       "name": "browser_fill_form",
-      "description": "Fills several fields in order using text, select, or checked-state operations.",
+      "description": "Fills several fields in order using text, select, or checked-state operations. Recording contract: when a recording is active this action is recorded after it completes. An already latched/disposed recorder or a pending state recovery rejects the call BEFORE any browser side effect, so a client retry can never duplicate it; a recorder that fails only while persisting an already-completed action still returns that action's result and surfaces degraded health via browser_status instead of throwing a side-effect-then-error.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -1312,10 +1483,10 @@
     },
     {
       "name": "browser_upload",
-      "description": "Sets the files of a file input using local absolute paths. The Chrome instance and MCP server must run on the same machine; paths are applied with CDP.",
+      "description": "Sets files on a file input using confirmed local absolute paths under HERMES_BROWSER_INPUT_ROOT. Requires confirm:true; allows at most 20 files, 50 MiB per file, and 200 MiB per batch. Local paths are not recorded or returned.",
       "annotations": {
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": true
       },
@@ -1348,19 +1519,30 @@
               "minLength": 1,
               "maxLength": 4000
             }
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
           "foreground",
           "ref",
-          "files"
+          "files",
+          "dry_run"
         ],
         "additionalProperties": false
       }
     },
     {
       "name": "browser_select",
-      "description": "Selects one or more options in a dropdown using their option values.",
+      "description": "Selects one or more options in a dropdown using their option values. Recording contract: when a recording is active this action is recorded after it completes. An already latched/disposed recorder or a pending state recovery rejects the call BEFORE any browser side effect, so a client retry can never duplicate it; a recorder that fails only while persisting an already-completed action still returns that action's result and surfaces degraded health via browser_status instead of throwing a side-effect-then-error.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -1407,7 +1589,7 @@
     },
     {
       "name": "browser_check",
-      "description": "Sets a checkbox or radio control to the requested checked state.",
+      "description": "Sets a checkbox or radio control to the requested checked state. Recording contract: when a recording is active this action is recorded after it completes. An already latched/disposed recorder or a pending state recovery rejects the call BEFORE any browser side effect, so a client retry can never duplicate it; a recorder that fails only while persisting an already-completed action still returns that action's result and surfaces degraded health via browser_status instead of throwing a side-effect-then-error.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -1448,7 +1630,7 @@
     },
     {
       "name": "browser_type",
-      "description": "Types text into a writable field. Sensitive inputs require the extension-options opt-in. Kept as a compatibility alias for browser_fill.",
+      "description": "Types text into a writable field. Sensitive inputs require the extension-options opt-in. Kept as a compatibility alias for browser_fill. Recording contract: when a recording is active this action is recorded after it completes. An already latched/disposed recorder or a pending state recovery rejects the call BEFORE any browser side effect, so a client retry can never duplicate it; a recorder that fails only while persisting an already-completed action still returns that action's result and surfaces degraded health via browser_status instead of throwing a side-effect-then-error.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -1495,7 +1677,7 @@
     },
     {
       "name": "browser_press",
-      "description": "Sends a keyboard key or chord to the selected page, for example Enter, Escape, Tab, or Control+A.",
+      "description": "Sends a keyboard key or chord to the selected page, for example Enter, Escape, Tab, or Control+A. Recording contract: when a recording is active this action is recorded after it completes. An already latched/disposed recorder or a pending state recovery rejects the call BEFORE any browser side effect, so a client retry can never duplicate it; a recorder that fails only while persisting an already-completed action still returns that action's result and surfaces degraded health via browser_status instead of throwing a side-effect-then-error.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -1546,7 +1728,7 @@
     },
     {
       "name": "browser_scroll",
-      "description": "Scrolls the selected page by a bounded number of CSS pixels.",
+      "description": "Scrolls the selected page by a bounded number of CSS pixels. Recording contract: when a recording is active this action is recorded after it completes. An already latched/disposed recorder or a pending state recovery rejects the call BEFORE any browser side effect, so a client retry can never duplicate it; a recorder that fails only while persisting an already-completed action still returns that action's result and surfaces degraded health via browser_status instead of throwing a side-effect-then-error.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -1591,7 +1773,7 @@
     },
     {
       "name": "browser_scroll_to",
-      "description": "Scrolls a referenced control into view.",
+      "description": "Scrolls a referenced control into view. Recording contract: when a recording is active this action is recorded after it completes. An already latched/disposed recorder or a pending state recovery rejects the call BEFORE any browser side effect, so a client retry can never duplicate it; a recorder that fails only while persisting an already-completed action still returns that action's result and surfaces degraded health via browser_status instead of throwing a side-effect-then-error.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -1628,7 +1810,7 @@
     },
     {
       "name": "browser_wait",
-      "description": "Waits for a load, text, element, URL, or bounded delay. Returns met:false on timeout rather than treating timeout as an action success.",
+      "description": "Waits for a load, text, element, URL, or bounded delay. Returns met:false on timeout rather than treating timeout as an action success. Recording contract: when a recording is active this action is recorded after it completes. An already latched/disposed recorder or a pending state recovery rejects the call BEFORE any browser side effect, so a client retry can never duplicate it; a recorder that fails only while persisting an already-completed action still returns that action's result and surfaces degraded health via browser_status instead of throwing a side-effect-then-error.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -1764,10 +1946,10 @@
     },
     {
       "name": "browser_visual_diff",
-      "description": "Compares a saved baseline PNG with the current page (viewport/full-page/element via ref) or another PNG. Bounded color tolerance and changed-pixel ratio, optional annotated diff PNG, 0600 outputs and temp capture cleanup. Writes only for a new baseline/update_baseline or annotations. Read-only comparison; confirmation for baseline writes.",
+      "description": "Compares a saved baseline PNG with the current page (viewport/full-page/element via ref) or another PNG. Bounded color tolerance and changed-pixel ratio, optional annotated diff PNG, 0600 outputs and temp capture cleanup. Existing-baseline comparison without annotations is read-only and ungated. Creating/updating a baseline or writing annotations requires confirm:true and supports dry_run.",
       "annotations": {
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": true
       },
@@ -1822,6 +2004,11 @@
             "minLength": 1,
             "maxLength": 1000
           },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
           "format": {
             "default": "summary",
             "type": "string",
@@ -1829,6 +2016,11 @@
               "summary",
               "json"
             ]
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -1838,7 +2030,8 @@
           "tolerance",
           "update_baseline",
           "annotations",
-          "format"
+          "format",
+          "dry_run"
         ],
         "additionalProperties": false
       }
@@ -2044,8 +2237,14 @@
             "description": "Run in the background without activating the tab. Default false. Set true only to explicitly activate the control tab.",
             "type": "boolean"
           },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
           "dry_run": {
             "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
             "type": "boolean"
           }
         },
@@ -2106,7 +2305,7 @@
     },
     {
       "name": "browser_capture_case",
-      "description": "Captures a bounded, point-in-time evidence bundle (network, console, DOM, frames, scripts, screenshots) into a new directory. Metadata is redacted; bodies and source maps are opt-in. Does not overwrite an existing directory.",
+      "description": "Captures a bounded, point-in-time evidence bundle (network, console, DOM, frames, scripts, screenshots) into a new directory. Metadata is redacted; bodies and source maps are opt-in. Page-side re-fetch is disabled unless allow_refetch is explicitly true and may expose credentials or trigger network side effects. Does not overwrite an existing directory.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -2167,6 +2366,10 @@
             "default": false,
             "type": "boolean"
           },
+          "allow_refetch": {
+            "default": false,
+            "type": "boolean"
+          },
           "max_source_maps": {
             "default": 20,
             "type": "integer",
@@ -2208,6 +2411,16 @@
             "type": "integer",
             "minimum": 1000,
             "maximum": 100000
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2221,13 +2434,15 @@
           "include_request_body",
           "include_response_body",
           "include_source_maps",
+          "allow_refetch",
           "max_source_maps",
           "max_source_map_chars",
           "network_limit",
           "console_limit",
           "max_body_chars",
           "max_bodies",
-          "max_dom_chars"
+          "max_dom_chars",
+          "dry_run"
         ],
         "additionalProperties": false
       }
@@ -2259,7 +2474,7 @@
     },
     {
       "name": "browser_downloads_wait",
-      "description": "Waits for a Chrome download to reach a terminal state (completed, interrupted, or canceled) by polling metadata. Optionally verifies the received byte count and/or the SHA-256 of the completed local file (computed server-side, no file content or path exposed); returns metadata only. Times out with the last state and elapsed_ms; a terminal download that does not match the expectation is reported as failed.",
+      "description": "Waits for a Chrome download to reach a terminal state (completed, interrupted, or canceled) by polling metadata. Optionally verifies the received byte count and/or the SHA-256 of the completed local file; hashing streams the file server-side in bounded chunks under a 100 MiB per-file cap (lowerable per call with max_bytes) and never exposes file content or local paths. Honors MCP cancellation during polling and hashing. Times out with the last state and elapsed_ms; a terminal download that does not match the expectation is reported as failed.",
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false,
@@ -2302,6 +2517,11 @@
           "expect_sha256": {
             "type": "string",
             "pattern": "^[a-fA-F0-9]{64}$"
+          },
+          "max_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 104857600
           }
         },
         "required": [
@@ -2328,10 +2548,21 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 255
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
-          "download_id"
+          "download_id",
+          "dry_run"
         ],
         "additionalProperties": false
       }
@@ -2352,10 +2583,21 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 255
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
-          "download_id"
+          "download_id",
+          "dry_run"
         ],
         "additionalProperties": false
       }
@@ -2673,6 +2915,28 @@
                   "properties": {
                     "action": {
                       "type": "string",
+                      "const": "downloads_clear"
+                    },
+                    "all": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "confirm": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "all"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
                       "const": "back"
                     }
                   },
@@ -2725,7 +2989,7 @@
     },
     {
       "name": "browser_watch_start",
-      "description": "Starts a bounded watcher for one attached tab: polling mode snapshots DOM/network/console on an interval; events mode subscribes to bounded CDP events from the extension. Both can write watch.jsonl and screenshots to output_dir; page data may be sensitive. Watcher metadata and recent events are persisted by default and restored as stopped after a restart; set persist:false for an in-memory watcher only.",
+      "description": "Starts a bounded watcher for one attached tab: polling mode snapshots DOM/network/console on an interval; events mode subscribes to bounded CDP events from the extension. Requires confirm:true and supports dry_run. Both can write watch.jsonl and screenshots to output_dir; page data may be sensitive. Watcher metadata and recent events are persisted by default and restored as stopped after a restart; they never auto-arm, and every new start needs fresh confirmation. persist:false is memory-only and rejects output_dir with EPHEMERAL_OUTPUT_DIR_FORBIDDEN before inventory or side effects.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -2777,6 +3041,7 @@
             "type": "boolean"
           },
           "output_dir": {
+            "description": "Requires persist:true; persist:false is memory-only and rejects this combination before inventory or side effects.",
             "type": "string",
             "minLength": 1,
             "maxLength": 4000
@@ -2789,6 +3054,17 @@
           },
           "persist": {
             "default": true,
+            "description": "False selects a memory-only watcher and cannot be combined with output_dir.",
+            "type": "boolean"
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
             "type": "boolean"
           }
         },
@@ -2802,14 +3078,15 @@
           "include_console",
           "include_screenshots",
           "max_events",
-          "persist"
+          "persist",
+          "dry_run"
         ],
         "additionalProperties": false
       }
     },
     {
       "name": "browser_watch_stop",
-      "description": "Stops a polling or event-stream watcher and returns its final summary.",
+      "description": "Stops a polling or event-stream watcher and returns its final summary. Requires confirm:true and supports side-effect-free dry_run planning.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -2823,10 +3100,21 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 120
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
-          "watcher_id"
+          "watcher_id",
+          "dry_run"
         ],
         "additionalProperties": false
       }
@@ -2980,10 +3268,10 @@
     },
     {
       "name": "browser_set_permission",
-      "description": "Grants, denies, or resets a browser permission for an origin using the browser-level CDP endpoint. Requires Chrome started with --remote-debugging-port=9222 (the e2e/real-site launchers do).",
+      "description": "Grants, denies, or resets a browser permission for an origin using the browser-level CDP endpoint of the ephemeral authenticating broker (launch Chrome with browser_launch; fixed debug ports are disabled).",
       "annotations": {
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": true
       },
@@ -3026,19 +3314,30 @@
               "deny",
               "prompt"
             ]
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
           "origin",
           "permission",
-          "setting"
+          "setting",
+          "dry_run"
         ],
         "additionalProperties": false
       }
     },
     {
       "name": "browser_clear_permissions",
-      "description": "Clears all browser permissions (reset) or resets one permission to prompt using the browser-level CDP endpoint. Requires Chrome started with --remote-debugging-port=9222. This is destructive to permission state.",
+      "description": "Clears all browser permissions (reset) or resets one permission to prompt using the browser-level CDP endpoint of the ephemeral authenticating broker (launch Chrome with browser_launch). This is destructive to permission state.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": true,
@@ -3056,8 +3355,14 @@
             "type": "string",
             "maxLength": 80
           },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
           "dry_run": {
             "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
             "type": "boolean"
           }
         },
@@ -3344,7 +3649,7 @@
     },
     {
       "name": "browser_trace",
-      "description": "Starts, stops, or reports a bounded per-tab runtime trace: CPU profile summary or CDP tracing event summary via the Chrome remote-debugging endpoint (--remote-debugging-port=9222). Trace data stays bounded and may contain page metadata; stop to release it.",
+      "description": "Starts, stops, or reports a bounded per-tab runtime trace: CPU profile summary or CDP tracing event summary via the ephemeral authenticating CDP broker (launch Chrome with browser_launch; fixed debug ports are disabled). Start requires an explicitly attached tab with a stable target_id. Trace data stays bounded and may contain page metadata; stop to release it.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -3403,7 +3708,7 @@
     },
     {
       "name": "browser_performance",
-      "description": "Measures page performance in one bounded call: Long Tasks, Resource Timing, Core Web Vitals (LCP, CLS, INP estimate) and memory from the page, plus an optional CPU profile/trace (call tree, flame and event export) via the Chrome remote-debugging endpoint. actions: metrics (default), profile (CPU), trace (CDP tracing), stop. duration_ms bounds the measurement (100-10000); include selects page metric groups; limit bounds entries; format returns summary, json, or trace. Requires the tab; profile/trace/stop require Chrome remote debugging (--remote-debugging-port=9222). Read-only.",
+      "description": "Measures page performance in one bounded call: Long Tasks, Resource Timing, memory, additive standards-based core_web_vitals (LCP/CLS/INP reduced over buffered history plus the measurement window; lcp_final marks first-hide LCP finalization only), and optional CPU profile/trace via the ephemeral authenticating CDP broker (launch Chrome with browser_launch). Legacy vitals.lcp/cls/inp are deprecated estimates retained with their original meanings; use core_web_vitals instead. actions: metrics (default), profile (CPU), trace (CDP tracing), stop. duration_ms bounds the live measurement wait (100-10000), not buffered history; include selects both measurement and output groups; limit bounds entries; format returns summary, json, or trace. Results honor the existing 100000-character page-result cap and report result_truncated omissions. metrics requires an explicitly attached tab; profile/trace additionally require a stable target_id. Read-only.",
       "annotations": {
         "readOnlyHint": true,
         "destructiveHint": false,
@@ -3481,10 +3786,10 @@
     },
     {
       "name": "browser_network_intercept",
-      "description": "Manages per-tab interception rules for HTTP (CDP Fetch) and WebSocket/WebTransport (in-page wrapping). Actions: list, status, set, clear, remove, events. WS/WebTransport rules support mock (scripted messages), block, redirect, continue, and modify (rewrite/drop frames); HTTP mock/redirect/block/continue supports status, headers, body, and redirects. WS handshake headers cannot be set by page-script wrapping (browser limitation). Events are capped at 500 per tab and redacted by default; redact:false returns raw data and must be treated as sensitive.",
+      "description": "Manages per-tab interception rules for HTTP (CDP Fetch) and WebSocket/WebTransport (in-page wrapping). list/status/events inspection is read-only and ungated; set/clear/remove require confirm:true and support dry_run. WS/WebTransport rules support mock (scripted messages), block, redirect, continue, and modify (rewrite/drop frames); HTTP mock/redirect/block/continue supports status, headers, body, and redirects. WS handshake headers cannot be set by page-script wrapping (browser limitation). Events are capped at 500 per tab and redacted by default; redact:false returns raw data and must be treated as sensitive.",
       "annotations": {
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": true
       },
@@ -3654,20 +3959,31 @@
               ],
               "additionalProperties": false
             }
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
           "foreground",
           "action",
           "limit",
-          "redact"
+          "redact",
+          "dry_run"
         ],
         "additionalProperties": false
       }
     },
     {
       "name": "browser_storage",
-      "description": "Inspects or edits browser storage for a tab origin. Actions: quota, caches, service_workers, clear (existing), and keys/get/set/delete for local_storage, session_storage, or indexeddb. service_workers uses the page Registration API for list/update/unregister with scope_url, and skip_waiting by posting SKIP_WAITING to the waiting worker; caches lists/evicts through the page CacheStorage API (cache_name or all: true). KV keys/get are read-only; set/delete require confirm: true. KV values are redacted by default when sensitive; redact:false returns exact values (treat them as secret). Quota/clear require Chrome remote debugging (--remote-debugging-port=9222); KV, caches, and service-worker controls work through the attached extension/page. Clearing storage and destructive SW/cache controls require confirm: true.",
+      "description": "Inspects or edits browser storage for a tab origin. Actions: quota, caches, service_workers, clear, and keys/get/set/delete for local_storage, session_storage, or indexeddb. Quota, KV keys/get, cache listing, and service-worker listing are read-only and ungated. KV set/delete, clear, cache eviction, and service-worker update/unregister/skip_waiting require confirm:true and support dry_run. KV values are redacted by default when sensitive; redact:false returns exact values (treat them as secret). KV and page controls require an explicitly attached tab; KV is bound to the attached tab origin and cross-origin KV is rejected. Quota/clear use the ephemeral authenticating CDP broker (launch Chrome with browser_launch).",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": true,
@@ -3704,7 +4020,7 @@
           },
           "origin": {
             "type": "string",
-            "format": "uri"
+            "maxLength": 4000
           },
           "storage": {
             "default": "local_storage",
@@ -3745,6 +4061,7 @@
             ]
           },
           "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
             "type": "boolean",
             "const": true
           },
@@ -3776,7 +4093,7 @@
           },
           "scope_url": {
             "type": "string",
-            "format": "uri"
+            "maxLength": 4000
           },
           "evict": {
             "default": false,
@@ -3793,6 +4110,7 @@
           },
           "dry_run": {
             "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
             "type": "boolean"
           }
         },
@@ -3860,10 +4178,10 @@
     },
     {
       "name": "browser_cookies_set",
-      "description": "Sets one cookie for the tab origin. Cookie values are sensitive; prefer setting a test cookie and clearing it after use.",
+      "description": "Sets one cookie bound to the attached tab origin or an explicitly confirmed cross-origin target. Every cookie set, including same-origin, requires confirm:true and supports dry_run. Cookie values are sensitive; prefer setting a test cookie and clearing it after use. Requires an explicitly attached tab (browser_select_tab with confirm: true).",
       "annotations": {
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": true
       },
@@ -3939,18 +4257,29 @@
               "name"
             ],
             "additionalProperties": false
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
           "foreground",
-          "cookie"
+          "cookie",
+          "dry_run"
         ],
         "additionalProperties": false
       }
     },
     {
       "name": "browser_cookies_clear",
-      "description": "Clears all profile cookies (all: true), or cookies for an explicit origin/domain. This is destructive; confirm with the user before calling it.",
+      "description": "Clears cookies for the attached tab origin (origin/domain scope), a confirmed cross-origin scope, or all profile cookies (all: true). Every clear, including same-origin, requires confirm:true and supports dry_run. This is destructive and requires an explicitly attached tab (browser_select_tab with confirm: true).",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": true,
@@ -3977,15 +4306,21 @@
           },
           "origin": {
             "type": "string",
-            "format": "uri"
+            "maxLength": 4000
           },
           "domain": {
             "type": "string",
             "minLength": 1,
             "maxLength": 255
           },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
           "dry_run": {
             "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
             "type": "boolean"
           }
         },
@@ -4013,7 +4348,7 @@
     },
     {
       "name": "browser_windows_open",
-      "description": "Opens a new Chrome window, optionally with a URL, size, position, incognito mode, or state. This creates browser state.",
+      "description": "Opens a new Chrome window, optionally with an HTTP(S) URL, size, position, incognito mode, or state. This creates browser state. Non-http(s) URL schemes are rejected.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -4025,7 +4360,7 @@
         "properties": {
           "url": {
             "type": "string",
-            "format": "uri"
+            "maxLength": 4000
           },
           "incognito": {
             "type": "boolean"
@@ -4104,8 +4439,14 @@
             "exclusiveMinimum": 0,
             "maximum": 9007199254740991
           },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
           "dry_run": {
             "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
             "type": "boolean"
           }
         },
@@ -4198,7 +4539,7 @@
     },
     {
       "name": "browser_bookmarks_create",
-      "description": "Creates a bookmark or folder. Omit url for a folder; optionally parentId places it in a folder. This changes bookmark state.",
+      "description": "Creates a bookmark or folder. Omit url for a folder; optionally parentId places it in a folder. Bookmark URLs are HTTP(S) only; other schemes are rejected. This changes bookmark state.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -4215,15 +4556,26 @@
           },
           "url": {
             "type": "string",
-            "format": "uri"
+            "maxLength": 4000
           },
           "parentId": {
             "type": "string",
             "maxLength": 255
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
-          "title"
+          "title",
+          "dry_run"
         ],
         "additionalProperties": false
       }
@@ -4249,8 +4601,14 @@
             "default": false,
             "type": "boolean"
           },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
           "dry_run": {
             "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
             "type": "boolean"
           }
         },
@@ -4308,7 +4666,7 @@
     },
     {
       "name": "browser_history_delete",
-      "description": "Deletes all visits for one URL, or a time range. This is destructive; confirm with the user before calling it.",
+      "description": "Deletes all visits for one HTTP(S) URL, or a time range. Non-http(s) URL schemes are rejected. This is destructive; confirm with the user before calling it.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": true,
@@ -4320,7 +4678,7 @@
         "properties": {
           "url": {
             "type": "string",
-            "format": "uri"
+            "maxLength": 4000
           },
           "startTime": {
             "type": "integer",
@@ -4334,7 +4692,13 @@
           },
           "dry_run": {
             "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
             "type": "boolean"
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [
@@ -4345,7 +4709,7 @@
     },
     {
       "name": "browser_sessions",
-      "description": "Lists or restores recently closed Chrome tabs/windows (session restore). list returns bounded metadata with redacted URLs and session ids; restore reopens the tab/window identified by a session_id from list. Restoring is a browser action.",
+      "description": "Lists or restores recently closed Chrome tabs/windows (session restore). action:list returns bounded metadata with redacted URLs and session ids and is read-only/ungated. action:restore reopens the tab/window identified by a session_id and requires confirm:true with dry_run planning; restored tabs still need a fresh confirmed browser_select_tab before control.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -4373,21 +4737,32 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 25
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
           "action",
-          "max_results"
+          "max_results",
+          "dry_run"
         ],
         "additionalProperties": false
       }
     },
     {
       "name": "browser_bookmarks_export",
-      "description": "Exports bookmarks (bookmark entries with a URL) to a JSON file inside the allowed output roots (current directory, temp, or HERMES_BROWSER_OUTPUT_ROOT). URLs are redacted by default (secret query parameters and credentials); set redact:false to export exact URLs. Optional query filters by title/URL. This writes a file; confirm with the user if the output location is sensitive.",
+      "description": "Exports bookmarks (bookmark entries with a URL) to a JSON file inside the allowed output roots (current directory, temp, or HERMES_BROWSER_OUTPUT_ROOT). URLs are redacted by default (secret query parameters and credentials); set redact:false to export exact URLs. Optional query filters by title/URL. This writes a file and always requires confirm:true; dry_run plans without reading the broker or writing output.",
       "annotations": {
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": true
       },
@@ -4406,18 +4781,29 @@
           "redact": {
             "default": true,
             "type": "boolean"
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
           "output",
-          "redact"
+          "redact",
+          "dry_run"
         ],
         "additionalProperties": false
       }
     },
     {
       "name": "browser_bookmarks_import",
-      "description": "Imports bookmarks from a JSON file (array or { bookmarks: [...] }) inside the allowed output roots. Each entry needs a title and an http(s)/file URL; nothing is executed and at most max_items (default 100) entries are imported. dry_run returns the planned entries with redacted URLs without creating bookmarks. This writes bookmarks; confirm with the user.",
+      "description": "Imports bookmarks from a JSON file (array or { bookmarks: [...] }) inside the allowed output roots. Each entry needs a title and an HTTP(S) URL; file: and other schemes are rejected at import (matching the extension's HTTP-only bookmark surface) so entries never fail later during creation. Nothing is executed and at most max_items (default 100) entries are imported. dry_run returns the planned entries with redacted URLs without creating bookmarks. This writes bookmarks; confirm with the user.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -4434,6 +4820,7 @@
           },
           "dry_run": {
             "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
             "type": "boolean"
           },
           "max_items": {
@@ -4441,6 +4828,11 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 500
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [
@@ -4453,10 +4845,10 @@
     },
     {
       "name": "browser_history_export",
-      "description": "Exports browsing history to a JSON file inside the allowed output roots. URLs are redacted by default (secret query parameters and credentials); set redact:false to export exact URLs. Optionally filters by query text and bounds with max_results. This writes a file; confirm with the user if the output location is sensitive.",
+      "description": "Exports browsing history to a JSON file inside the allowed output roots. URLs are redacted by default (secret query parameters and credentials); set redact:false to export exact URLs. Optionally filters by query text and bounds with max_results. This writes a file and always requires confirm:true; dry_run plans without reading the broker or writing output.",
       "annotations": {
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": true
       },
@@ -4481,12 +4873,23 @@
           "redact": {
             "default": true,
             "type": "boolean"
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
           "output",
           "max_results",
-          "redact"
+          "redact",
+          "dry_run"
         ],
         "additionalProperties": false
       }
@@ -4510,6 +4913,7 @@
           },
           "dry_run": {
             "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
             "type": "boolean"
           },
           "max_items": {
@@ -4517,6 +4921,11 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 500
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [
@@ -4529,7 +4938,7 @@
     },
     {
       "name": "browser_pdf",
-      "description": "Renders an attached tab to a local PDF via Page.printToPDF and writes it to output_dir (default: a temp directory) inside the allowed output roots (current directory, temp, or HERMES_BROWSER_OUTPUT_ROOT). Returns the file path and byte count. This writes a file; confirm with the user if the output directory is sensitive.",
+      "description": "Renders an attached tab to a local PDF via Page.printToPDF and writes it to output_dir (default: a temp directory) inside the allowed output roots (current directory, temp, or HERMES_BROWSER_OUTPUT_ROOT). Returns the file path and byte count. This write always requires confirm:true and supports side-effect-free dry_run planning.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": false,
@@ -4592,22 +5001,33 @@
             "type": "number",
             "minimum": 0.1,
             "maximum": 20
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
           "tab_id",
           "print_background",
-          "scale"
+          "scale",
+          "dry_run"
         ],
         "additionalProperties": false
       }
     },
     {
       "name": "browser_pdf_merge",
-      "description": "Merges one or more existing PDF files into a new PDF and writes it to the allowed output root. Returns the output path, byte count, page count, and number of source files. This writes a file; confirm with the user if the output directory is sensitive.",
+      "description": "Merges confirmed local PDF inputs under HERMES_BROWSER_INPUT_ROOT into an allowed output root. Requires confirm:true; limits each input to 50 MiB, the merged document to 500 pages, and output to 100 MiB.",
       "annotations": {
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": true
       },
@@ -4628,21 +5048,32 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 2000
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
           "files",
-          "output"
+          "output",
+          "dry_run"
         ],
         "additionalProperties": false
       }
     },
     {
       "name": "browser_pdf_split",
-      "description": "Splits an existing PDF into one or more output PDFs using page ranges such as \"1-3,5\" or \"all\", writing them to an output directory. Returns the output directory and files with page counts. This writes files; confirm with the user if the output directory is sensitive.",
+      "description": "Splits a confirmed local PDF under HERMES_BROWSER_INPUT_ROOT into page ranges in an allowed output directory. Requires confirm:true; limits input to 50 MiB and 500 pages, and aggregate output to 100 MiB.",
       "annotations": {
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": true
       },
@@ -4668,21 +5099,32 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 2000
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
           "pdf",
-          "ranges"
+          "ranges",
+          "dry_run"
         ],
         "additionalProperties": false
       }
     },
     {
       "name": "browser_pdf_bookmarks",
-      "description": "Adds or replaces the outline (bookmarks) of an existing PDF and writes the updated file. The outline is a nested list of { title, page, children } (pages are 1-based and must exist); at most 1000 entries. Returns the output path, byte count, page count and outline entry count. This writes a file; confirm with the user if the output directory is sensitive.",
+      "description": "Adds or replaces the outline of a confirmed local PDF under HERMES_BROWSER_INPUT_ROOT. Requires confirm:true; limits input to 50 MiB and 500 pages, output to 100 MiB, and the nested outline to 1000 entries.",
       "annotations": {
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": true
       },
@@ -4698,6 +5140,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 2000
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
           },
           "outline": {
             "minItems": 1,
@@ -4771,22 +5218,28 @@
               ],
               "additionalProperties": false
             }
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
           "pdf",
           "output",
-          "outline"
+          "outline",
+          "dry_run"
         ],
         "additionalProperties": false
       }
     },
     {
       "name": "browser_pdf_attachments",
-      "description": "Embeds file attachments into an existing PDF and writes the updated file. Each attachment is { name, path, mime_type? }. Returns the output path, byte count, page count, and attachment count. This writes files; confirm with the user if the output directory is sensitive.",
+      "description": "Embeds confirmed local attachments into a confirmed local PDF under HERMES_BROWSER_INPUT_ROOT. Requires confirm:true; limits each input to 50 MiB, the document to 500 pages, attachments to 100 files and 100 MiB aggregate, and output to 100 MiB.",
       "annotations": {
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": true
       },
@@ -4802,6 +5255,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 2000
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
           },
           "attachments": {
             "minItems": 1,
@@ -4832,12 +5290,18 @@
               ],
               "additionalProperties": false
             }
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
           "pdf",
           "output",
-          "attachments"
+          "attachments",
+          "dry_run"
         ],
         "additionalProperties": false
       }
@@ -4847,7 +5311,7 @@
       "description": "Cancels an active download by id. Completed downloads cannot be cancelled.",
       "annotations": {
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": true
       },
@@ -4858,10 +5322,21 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 255
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
-          "download_id"
+          "download_id",
+          "dry_run"
         ],
         "additionalProperties": false
       }
@@ -4882,17 +5357,28 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 255
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
-          "download_id"
+          "download_id",
+          "dry_run"
         ],
         "additionalProperties": false
       }
     },
     {
       "name": "browser_downloads_clear",
-      "description": "Clears all download history. This is destructive; requires all: true and user confirmation.",
+      "description": "Clears all download history. This is destructive; requires all: true and user confirmation. Recording contract: when a recording is active this action is recorded after it completes. An already latched/disposed recorder or a pending state recovery rejects the call BEFORE any browser side effect, so a client retry can never duplicate it; a recorder that fails only while persisting an already-completed action still returns that action's result and surfaces degraded health via browser_status instead of throwing a side-effect-then-error.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": true,
@@ -4906,8 +5392,14 @@
             "type": "boolean",
             "const": true
           },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
           "dry_run": {
             "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
             "type": "boolean"
           }
         },
@@ -4920,10 +5412,10 @@
     },
     {
       "name": "browser_launch",
-      "description": "Starts, reports, or stops a browser Chrome instance managed by the MCP server (headless by default, isolated profile, controlled extension pairing, no --no-sandbox).",
+      "description": "Starts, reports, or stops a browser Chrome instance managed by the MCP server (headless by default, isolated profile, controlled extension pairing, no --no-sandbox). action:status is read-only and ungated; start/stop require confirm:true and support dry_run. Launch uses an ephemeral loopback port with a per-launch credential behind an authenticating broker; fixed debug ports are disabled and rejected. After start/stop, every CDP-backed tool resolves the new dynamic endpoint/credential per call through the lazy remote config provider — nothing is cached at startup.",
       "annotations": {
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": true
       },
@@ -4956,7 +5448,7 @@
             "maxLength": 4000
           },
           "debug_port": {
-            "description": "Chrome DevTools port (default 9222).",
+            "description": "Disabled: fixed DevTools ports are rejected; launch always uses an ephemeral authenticated broker port.",
             "type": "integer",
             "minimum": 1,
             "maximum": 65535
@@ -4972,8 +5464,14 @@
             "description": "Pair the extension to the local bridge after Chrome starts.",
             "type": "boolean"
           },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
           "dry_run": {
             "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
             "type": "boolean"
           }
         },
@@ -4990,10 +5488,10 @@
     },
     {
       "name": "browser_record",
-      "description": "Records replayable action-tool calls performed through this server on one tab, then replays them via the bounded workflow runner. Recordings are persisted in the encrypted server state store by default and restored as stopped after a restart; they include filled text, so treat them as sensitive. Not a scheduler or a DOM event recorder. replay accepts dry_run to return the planned steps without executing them.",
+      "description": "Records replayable action-tool calls performed through this server on one tab, then replays them via the bounded workflow runner. Recordings are persisted in the encrypted server state store by default and restored as stopped after a restart; they include filled text, so treat them as sensitive. Not a scheduler or a DOM event recorder. list/get/status inspection is read-only and ungated; start/stop/delete/replay require confirm:true and support dry_run. Every nested replay target keeps its own confirmation gate.",
       "annotations": {
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": true
       },
@@ -5019,6 +5517,7 @@
               "stop",
               "status",
               "list",
+              "get",
               "replay",
               "delete"
             ]
@@ -5044,7 +5543,13 @@
           },
           "dry_run": {
             "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
             "type": "boolean"
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [
@@ -5059,7 +5564,7 @@
     },
     {
       "name": "browser_schedule",
-      "description": "Schedules persisted workflows on one tab (one-shot or recurring) through the existing workflow runner. Jobs are encrypted and restored by a new server process unless persist is false; cancel/delete them when finished. Purge clears all jobs and requires confirm: true. Scheduled actions may be destructive.",
+      "description": "Schedules confirmed workflows on one tab. list/status inspection is read-only and ungated; create/resume/cancel/delete/purge require confirm:true and support dry_run. Use creation dry_run to review normalized_steps and every nested target gate. Persisted jobs restore as paused and never fire at startup until explicitly resumed with fresh confirmation; nested writes still require their own target confirmation. Jobs are encrypted; cancel/delete them when finished.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": true,
@@ -5089,7 +5594,8 @@
               "status",
               "cancel",
               "delete",
-              "purge"
+              "purge",
+              "resume"
             ]
           },
           "job_id": {
@@ -5170,11 +5676,13 @@
             "type": "boolean"
           },
           "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
             "type": "boolean",
             "const": true
           },
           "dry_run": {
             "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
             "type": "boolean"
           }
         },
@@ -5194,10 +5702,10 @@
     },
     {
       "name": "browser_tab_groups",
-      "description": "Saves, lists, restores, and deletes named Chrome tab groups (title/color/URLs) in local extension storage. Restoring opens the saved tabs in a new group; saved URLs may contain sensitive query strings.",
+      "description": "Saves, lists, restores, deletes, updates, and reorders named Chrome tab groups (title/color/URLs) in local extension storage. action:list is read-only and ungated; every save/restore/delete/update/reorder write requires confirm:true and supports dry_run. Restoring opens saved tabs in a new group without lending attach approval; saved URLs may contain sensitive query strings.",
       "annotations": {
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": true
       },
@@ -5255,18 +5763,29 @@
               "minLength": 1,
               "maxLength": 4000
             }
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
           "foreground",
-          "action"
+          "action",
+          "dry_run"
         ],
         "additionalProperties": false
       }
     },
     {
       "name": "browser_extension",
-      "description": "Reports the loaded Chrome extension identity/version and offers consent-gated update actions: open the chrome://extensions page for the extension or reload it. Reloading resets extension state and briefly drops the bridge. Requires consent: true for open_page/reload; it never installs from the Web Store silently.",
+      "description": "Reports the loaded Chrome extension identity/version and offers confirmed update actions: open the chrome://extensions page for the extension or reload it. Reloading resets extension state and briefly drops the bridge. Status is read-only; open_page/reload require confirm: true. It never installs from the Web Store silently.",
       "annotations": {
         "readOnlyHint": false,
         "destructiveHint": true,
@@ -5296,24 +5815,31 @@
               "reload"
             ]
           },
-          "consent": {
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
             "type": "boolean",
             "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
           "foreground",
-          "action"
+          "action",
+          "dry_run"
         ],
         "additionalProperties": false
       }
     },
     {
       "name": "browser_rea",
-      "description": "Runs the REA handoff workflow natively for a local capture directory: build the bounded handoff index, return the analysis plan, execute the REA CLI (may use network/npx), or build the report from an REA output directory. Paths are local filesystem paths; captures may contain sensitive data.",
+      "description": "Runs the REA handoff workflow for a local capture directory using the pinned local rea-agents@7.2.0 dependency executed offline (no npx, no runtime network fetches). Capture/input reads require an explicit HERMES_BROWSER_INPUT_ROOT and reports/outputs use the configured output roots; raw user paths are preserved until path-policy validation. External REA execution requires Node ^22.23.4 || ^24.22.1 || >=26.12.1 and fails with a structured REA_NODE_UNSUPPORTED error otherwise. Missing or invalid locked dependencies fail with structured REA_DEPENDENCIES_MISSING and reviewed-installer remediation. Every action (index/plan/run/report) writes outputs or executes external code, so all require confirm:true and support dry_run. Paths are local filesystem paths; captures may contain sensitive data.",
       "annotations": {
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": true
       },
@@ -5353,21 +5879,32 @@
           "force": {
             "default": false,
             "type": "boolean"
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
           "action",
-          "force"
+          "force",
+          "dry_run"
         ],
         "additionalProperties": false
       }
     },
     {
       "name": "browser_audit_log",
-      "description": "Reads, exports, or verifies the append-only audit hash-chain: status, recent entries (newest first), JSONL export/stream, rotation, and integrity. Entries store redacted params/results; secrets and sensitive values are replaced and full page content is not retained by default. Rotate archives the current file and continues the chain. This tool is not audited itself.",
+      "description": "Reads, exports, or verifies the append-only audit hash-chain: status, recent entries (newest first), JSONL export/stream, rotation, and integrity. status/list/verify/export/stream inspection is read-only and ungated; rotate requires confirm:true and supports dry_run. Automatic retention/archive pruning needs no per-file confirmation. Entries store redacted params/results; secrets and sensitive values are replaced and full page content is not retained by default. Rotate archives the current file and continues the chain. This tool is not audited itself.",
       "annotations": {
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": true
       },
@@ -5397,12 +5934,23 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "confirm": {
+            "description": "Required for every non-excepted write action; omit for dry_run planning.",
+            "type": "boolean",
+            "const": true
+          },
+          "dry_run": {
+            "default": false,
+            "description": "Plan without broker, filesystem, process, token, or state side effects.",
+            "type": "boolean"
           }
         },
         "required": [
           "action",
           "limit",
-          "offset"
+          "offset",
+          "dry_run"
         ],
         "additionalProperties": false
       }

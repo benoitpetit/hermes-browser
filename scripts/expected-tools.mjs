@@ -20,17 +20,3 @@ export const expectedTools = [
 ];
 
 export const osGuiExceptionTools = new Set(['browser_downloads_show']);
-
-const toolCallPattern = /callTool\('(browser_[a-z0-9_]+)'/g;
-
-export function liveToolNames(liveSource = '') {
-  return new Set([...liveSource.matchAll(toolCallPattern)].map((match) => match[1]));
-}
-
-export function coverageSummary(liveSource = '') {
-  const live = liveToolNames(liveSource);
-  const covered = expectedTools.filter((name) => live.has(name));
-  const exceptions = expectedTools.filter((name) => !live.has(name) && osGuiExceptionTools.has(name));
-  const uncovered = expectedTools.filter((name) => !live.has(name) && !osGuiExceptionTools.has(name));
-  return { covered, uncovered, exceptions, referenced: covered.length };
-}

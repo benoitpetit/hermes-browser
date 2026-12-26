@@ -1,21 +1,28 @@
 #!/usr/bin/env node
-import { mkdtemp, rm } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { launchChrome, pairExtension, parseLaunchArgs } from './chrome-launch.mjs';
+import { BrowserLauncher } from '../src/launcher.mjs';
+import { evaluateShutdownStop, readLauncherShutdownState, reportShutdownStop } from '../src/launcher-shutdown.mjs';
+import { resolveResourceRoots } from '../src/resource-roots.mjs';
+import {
+  DEFAULT_EXTENSION_ID,
+  pairExtension,
+  parseLaunchArgs,
+  resolveChromePath,
+} from './chrome-launch.mjs';
+import { verifyBrokerProof } from './ci-chrome.mjs';
 
 const usage = [
   'Usage: node scripts/launch-chrome.mjs [options]',
   '',
   'Launch Chrome with the Hermes Browser extension and a dedicated profile.',
+  'Chrome is driven through an ephemeral loopback remote-debugging-pipe broker',
+  'with a per-launch credential; fixed DevTools ports are not supported.',
   '',
   'Options:',
   '  --url <url>              Initial URL (default: about:blank)',
   '  --headless               Use --headless=new',
   '  --profile <dir>          Profile directory (default: temporary profile)',
   '  --extension <dir>        Extension directory (default: repository extension)',
-  '  --debug-port <port>      Chrome DevTools port (default: 9222)',
   '  --timeout <ms>           DevTools readiness timeout (default: 20000)',
   '  --json                   Print a JSON status line after readiness',
   '  --pair-token-file <path> Pair the extension with the bridge using this token file',
@@ -24,64 +31,113 @@ const usage = [
   'The process stays alive to own Chrome. Stop it with SIGINT/SIGTERM; it cleans up a temporary profile.',
 ].join('\n');
 
-const parsed = parseLaunchArgs(process.argv.slice(2));
+let cleanupPromise = null;
+function fail(message) {
+  // A signal received during startup owns the exit path. Do not replace its
+  // orderly cleanup/exit 0 with a secondary startup-error exit 1.
+  if (cleanupPromise) return;
+  console.error(`FAIL ${message}`);
+  process.exit(1);
+}
+
+let parsed;
+try {
+  parsed = parseLaunchArgs(process.argv.slice(2), {
+    // Resource lookup comes from the module root, never the caller's cwd.
+    extension: resolveResourceRoots().extensionDir,
+  });
+} catch (error) {
+  fail(error instanceof Error ? error.message : String(error));
+}
 if (parsed.help) {
   console.log(usage);
   process.exit(0);
 }
 
-const temp = parsed.profile ? null : await mkdtemp(path.join(tmpdir(), 'hermes-launch-chrome-'));
-const profile = parsed.profile ?? path.join(temp, 'profile');
-let launched;
+const extensionId = process.env.HERMES_BROWSER_EXTENSION_ID ?? DEFAULT_EXTENSION_ID;
+if (!/^[a-p]{32}$/.test(extensionId)) {
+  fail('HERMES_BROWSER_EXTENSION_ID must be a valid Chrome extension ID.');
+}
+
+let token = null;
+if (parsed.pairTokenFile) {
+  try {
+    token = readFileSync(parsed.pairTokenFile, 'utf8').trim();
+  } catch (error) {
+    fail(`could not read the pairing token file (${error instanceof Error ? error.message : String(error)})`);
+  }
+  if (!/^[a-f0-9]{64}$/.test(token)) {
+    fail('the pairing token must be 64 lowercase hexadecimal characters');
+  }
+}
+
+const launcher = new BrowserLauncher({
+  extensionDir: parsed.extension,
+  extensionId,
+  token,
+  chromePath: resolveChromePath(),
+});
+
+// Arm cleanup before start/readiness can emit output. BrowserLauncher.stop()
+// deliberately aborts active start requests, so a signal in any phase cannot
+// leave a child, broker credential, or temporary profile behind.
+const cleanup = () => {
+  if (!cleanupPromise) {
+    cleanupPromise = (async () => {
+      const statusBefore = readLauncherShutdownState(launcher);
+      const stopResult = await launcher.stop().then(
+        (result) => result,
+        (error) => ({ running: true, stopped: false, error }),
+      );
+      const statusAfter = readLauncherShutdownState(launcher);
+      const evaluation = evaluateShutdownStop({ stopResult, statusBefore, statusAfter, livePids: [] });
+      // Never turn stopped:false after a launch, or a stop error, into a
+      // false-success exit. The reporter emits fixed reason identifiers only.
+      process.exit(reportShutdownStop(evaluation));
+    })();
+  }
+  return cleanupPromise;
+};
+process.on('SIGTERM', cleanup);
+process.on('SIGINT', cleanup);
 
 try {
-  launched = await launchChrome({
-    profile,
-    extension: parsed.extension,
-    debugPort: parsed.debugPort,
+  const status = await launcher.start({
+    profile: parsed.profile ?? undefined,
     headless: parsed.headless,
     url: parsed.url,
     timeoutMs: parsed.timeoutMs,
+    // Pairing is driven explicitly below so the public broker proof is
+    // verified before the per-launch credential is presented for pairing.
+    pair: false,
   });
-  await launched.waitForDevTools();
-
   let paired = false;
-  if (parsed.pairTokenFile) {
-    const token = readFileSync(parsed.pairTokenFile, 'utf8').trim();
+  if (token !== null) {
+    const remote = launcher.getRemoteConfig();
+    if (!remote?.endpoint || !remote?.credential) {
+      throw new Error('launcher did not expose an ephemeral broker config for pairing');
+    }
+    await verifyBrokerProof(remote.endpoint);
     await pairExtension({
-      debugPort: parsed.debugPort,
+      endpoint: remote.endpoint,
+      credential: remote.credential,
+      extensionId,
       token,
       timeoutMs: Math.max(parsed.timeoutMs, 30000),
     });
     paired = true;
   }
-
+  const ready = { ...status, paired };
+  // status() is secret-free by construction. Never print getRemoteConfig():
+  // it carries the per-launch CDP credential.
   if (parsed.json) {
-    console.log(JSON.stringify({
-      status: 'ready',
-      pid: launched.child.pid,
-      profile,
-      extension: parsed.extension,
-      debugPort: parsed.debugPort,
-      url: parsed.url,
-      headless: parsed.headless,
-      paired,
-    }));
+    console.log(JSON.stringify({ status: 'ready', ...ready }));
   } else {
-    console.log(`Chrome launched: pid ${launched.child.pid}, profile ${profile}, debug port ${parsed.debugPort}, ${parsed.headless ? 'headless' : 'headful'}${paired ? ', paired' : ''}`);
+    console.log(`Chrome launched: pid ${ready.pid}, profile ${ready.profile}, broker ${ready.endpoint}, ${ready.headless ? 'headless' : 'headful'}${ready.paired ? ', paired' : ''}`);
   }
-
-  const cleanup = async () => {
-    await launched.stop();
-    if (temp) await rm(temp, { recursive: true, force: true });
-    process.exit(0);
-  };
-  process.on('SIGTERM', cleanup);
-  process.on('SIGINT', cleanup);
-  await new Promise(() => {});
 } catch (error) {
-  console.error(`FAIL ${error.message}`);
-  if (launched) await launched.stop();
-  if (temp) await rm(temp, { recursive: true, force: true });
-  process.exitCode = 1;
+  await launcher.stop().catch(() => {});
+  fail(error instanceof Error ? error.message : String(error));
 }
+
+await new Promise(() => {});

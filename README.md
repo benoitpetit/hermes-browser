@@ -4,7 +4,7 @@
 
 Hermes Browser is a local Chrome extension and MCP server that gives Hermes Agent and other MCP clients direct control of an open Chrome browser. The agent can find and select a tab, attach it for control, read page context, interact with controls, and use network, console, accessibility, screenshot, evidence, and automation capabilities.
 
-The plugin exposes 107 MCP tools. Chrome 116+ and Node.js 20+ are required.
+The plugin exposes 107 MCP tools and requires Node.js 20+. Browser support is limited to the evidence boundaries below; other Chrome/Chromium versions are unproven.
 
 > Local-first: the bridge listens on loopback and requires a pairing token. Chrome internal and privileged pages cannot be controlled by an extension.
 
@@ -33,21 +33,23 @@ Screenshots are returned as image content for Hermes vision. When Chrome is atta
 - Isolated Chrome launch, extension status/reload, and native REA handoff.
 
 ## Requirements
-- Google Chrome 116+ (Chromium-based browsers may work; Chrome is the tested target).
-- Node.js 20+ for the MCP server and setup/capture scripts.
+- Chrome stable on Ubuntu/macOS is the CI target. The manifest floor is 116; it is not evidence of support. Historical live evidence is limited to Chromium 159.0.8154.112. Other Chrome/Chromium versions and OS combinations are unproven.
+- Node.js 20+ for the MCP server and setup/capture scripts. External REA run/report additionally requires Node.js `^22.23.4 || ^24.22.1 || >=26.12.1` and the exact locked `rea-agents@7.2.0` production dependency.
 - Hermes Agent with MCP support, or another MCP client.
-- A local Chrome/Chromium profile where the extension can be loaded.
+- A local browser profile on an explicitly validated combination; extension loading on other browsers, versions, and OS combinations is unproven.
 
 The repository includes `server/standalone.cjs`, so the MCP server can start without `npm install` in a normal checkout or installed plugin.
 
 ## Install
 
+Replace `<owner>/<repo>` with the authorized repository. The repository is private; use appropriate GitHub/Hermes authentication and authenticated `gh` for release downloads.
+
 ### Option A: Hermes plugin (recommended)
 ```bash
-hermes plugins install --force --enable benoitpetit/hermes-browser
+hermes plugins install --enable <owner>/<repo>
 ```
 
-This self-hosted plugin triggers a caution from Hermes' security scan; `--force` is required for it. Review the scan output. For a pinned release, use the commit/ref from the release notes or `release.json` (see [Releases and updates](#releases-and-updates)).
+This self-hosted plugin can trigger a Hermes Plugin Guard caution. Review the scan output and do not bypass it with a caller-supplied `--force` or `--yolo`. From a reviewed checkout, `node scripts/install-official.mjs --apply` is the gated path: it blocks unreviewed scanner identities and can add `--force` only for the exact reviewed stable findings. For a pinned release, use the commit/ref from the release notes or `release.json` and the reviewed release installer (see [Releases and updates](#releases-and-updates)).
 
 The portable MCP plugin supports both Hermes CLI and the native Desktop app. Install it in the profile used by the active gateway; if Desktop uses a remote gateway, install it on that gateway host and start a new Hermes session there. See the [Installation](docs/installation.md) guide for discovery and troubleshooting.
 
@@ -58,7 +60,7 @@ hermes-browser-setup
 node ~/.hermes/plugins/hermes-browser/scripts/setup-launch.mjs
 ```
 
-The wizard checks Chrome/Chromium, asks before installing the bundled extension, handles the private pairing token and clipboard handoff, opens Extension options, and waits for the connection. The only manual Chrome steps are choosing the `extension/` folder with **Load unpacked** and clicking **Save pairing** with the copied token.
+The wizard checks Chrome/Chromium, asks before installing the bundled extension, opens Extension options, and waits for the connection. It does not display or copy the pairing token by default; clipboard copy requires explicit approval and `--show-token` is a separate explicit reveal. The manual Chrome steps are choosing the `extension/` folder with **Load unpacked**, pasting an explicitly revealed token, and clicking **Save pairing**. Clear the clipboard after pairing if you approved a copy.
 
 Update latest:
 ```bash
@@ -68,8 +70,8 @@ For a versioned install/update/rollback, see [Releases and updates](#releases-an
 
 ### Option B: source checkout
 ```bash
-git clone https://github.com/benoitpetit/hermes-browser.git
-cd hermes-browser
+git clone https://github.com/<owner>/<repo>.git
+cd <repo>
 npm ci
 npm run setup
 ```
@@ -79,13 +81,13 @@ The bundled extension is loaded unpacked from `extension/`; the [Installation](d
 `npm run setup` is the non-interactive setup logic in a checkout, where npm scripts exist. For the guided wizard, use `hermes-browser-setup` when available or `node scripts/setup-launch.mjs`. For a plugin install, do not assume npm scripts exist; use the MCP tools or the script by path.
 
 ## Setup and pairing
-- `browser_setup` is read-only and never returns the token; `browser_pair` returns the token for pasting (treat it as a one-time secret); `browser_rotate_token` rotates without returning it, then restart Hermes/MCP and re-pair.
+- `browser_setup` defaults to read-only `action:"status"`; confirmed `action:"recover_state"` supports `jobs`/`recordings`/`watchers`/`artifacts`, is destructive, and requires restart. Confirmed `prune_artifact_registry` removes only empty records whose files are already confirmed absent, never live provenance. Setup never returns the token or local token path. `browser_pair` requires `confirm:true` and returns the token for pasting (treat it as a one-time secret); `browser_rotate_token` requires confirmation and rotates without returning it, then restart Hermes/MCP and re-pair.
 - CLI: `node scripts/setup-bridge.mjs --check` for read-only checks, or `--rotate-token --show-token` to replace the token and print the new one; restart Hermes/MCP and re-pair.
 - The default token file is `~/.hermes/hermes-browser/bridge-token` (0600 in a 0700 directory). `HERMES_BROWSER_TOKEN`, `HERMES_BROWSER_TOKEN_FILE`, `HERMES_BROWSER_PORT`, and `HERMES_BROWSER_EXTENSION_ID` override the defaults. Rotation requires a server restart and re-pairing.
 - Full recovery table and commands: [Setup and pairing](docs/setup-and-pairing.md).
 
 ## Releases and updates
-Latest release: [GitHub Releases](https://github.com/benoitpetit/hermes-browser/releases/latest). For versioned installs/updates, pinned commits, skills/extension assets, checksums, and rollback, see [Releases and versioned installs](docs/releases.md). The installer is a dry run without `--apply`.
+Latest release: [GitHub Releases](https://github.com/<owner>/<repo>/releases/latest). For versioned installs/updates, pinned commits, skills/extension assets, checksums, and rollback, see [Releases and versioned installs](docs/releases.md). The installer is a dry run without `--apply`.
 
 ## Configuration
 
@@ -96,17 +98,19 @@ Latest release: [GitHub Releases](https://github.com/benoitpetit/hermes-browser/
 | `HERMES_BROWSER_TOKEN` | unset | Pairing token from the environment; overrides the token file and blocks rotation until unset. |
 | `HERMES_BROWSER_TOKEN_FILE` | `~/.hermes/hermes-browser/bridge-token` | Private token file used when `HERMES_BROWSER_TOKEN` is unset. |
 | `CHROME_PATH` | auto-detected | Chrome/Chromium executable used by `browser_launch`, the launcher CLI, real-site capture, and live tests. |
-| `HERMES_BROWSER_REMOTE_DEBUG_URL` | `http://127.0.0.1:9222` | Browser-level CDP endpoint for permissions, emulation, cookies, tracing, and related tools. |
+| `HERMES_BROWSER_REMOTE_DEBUG_URL` | not used by the server-managed launcher | Legacy embedding override only. Production browser-level CDP requires Chrome started by `browser_launch` and uses its ephemeral authenticated pipe broker; fixed native DevTools ports and unauthenticated endpoints are rejected. |
 | `HERMES_BROWSER_SESSION_ID` | `hermes-browser` | Session identifier recorded in audit log entries. |
-| `REA_CLI` | `npx -y rea-agents@6.7.0` | Overrides the REA CLI command for `browser_rea run` and the capture-REA scripts. |
+| `REA_CLI` | ignored | Legacy ambient overrides are stripped. REA executes only the exact local `rea-agents@7.2.0` dependency, never runtime `npx` or network-fetched code. |
 | `HERMES_BROWSER_AUDIT_DIR` | `~/.hermes/hermes-browser/audit` | Overrides the append-only audit log directory. |
+| `HERMES_BROWSER_INPUT_ROOT` | unset | Path-delimited explicit roots for confirmed upload/PDF input files. No local input is allowed until a root is granted; independent from output roots. |
+| `HERMES_BROWSER_OUTPUT_ROOT` | `[cwd, os.tmpdir()]` | Additional path-delimited output roots. Defaults are preserved unless a separate migration is approved. |
 
 `HERMES_BROWSER_BACKUP_DIR` and `HERMES_BROWSER_PLUGIN_ROOT` are internal install/check overrides, not part of the normal configuration surface.
 
 The extension Options page stores the pairing token, **Local bridge port** (default 8766), and the sensitive-field opt-in in Chrome extension storage for that profile. Never commit or share the token.
 
 ## Usage
-Ask the agent to check `browser_status`/`browser_tabs`, select and attach the matching tab (ask when several are plausible), and take a fresh `browser_snapshot` before using refs. Input actions activate the tab when needed and report `activated: true`; read-only actions can work on a background tab. Password, one-time-code, and financial fields are blocked by default; opt in per Chrome profile only when needed.
+Ask the agent to check `browser_status`/`browser_tabs`, explicitly select and attach the matching tab with `browser_select_tab` + `confirm:true` (ask when several are plausible), and take a fresh `browser_snapshot` before using refs. Arbitrary operations never attach an unattached tab on demand. Input actions activate the tab when needed and report `activated: true`; read-only actions can work on a background tab. Password, one-time-code, and financial fields are blocked by default; opt in per Chrome profile only when needed.
 
 The plugin controls an existing Chrome instance and can launch an isolated headless Chrome through `browser_launch` or the launcher CLI (`node scripts/launch-chrome.mjs --headless ...`, no `--no-sandbox`). Use bounded watchers, one-shot workflows, recording/replay, or scheduled jobs for automation; use `browser_capture_case` and the REA scripts for evidence.
 
@@ -120,7 +124,7 @@ Full reference: [MCP tools](docs/tools.md).
 
 | Tool | Contract |
 |---|---|
-| `browser_status` | Reports bridge connectivity and tabs currently attached to the extension; use `browser_tabs` to list all open tabs. |
+| `browser_status` | Reports bridge connectivity, attached tabs, encrypted state health, and consumer recovery status; use `browser_tabs` to list all open tabs. |
 
 <details>
 <summary>All 107 tool names (descriptions and parameters in docs/tools.md)</summary>
@@ -156,7 +160,7 @@ An optional real-site capture: `node scripts/capture-real-site.mjs --url <url> -
 - Loopback bridge (default `127.0.0.1:8766`) with a pairing token; tokens are `0600` in a `0700` directory, `browser_setup` never returns the token, `browser_pair` returns it for pasting, and rotation does not return it and requires restart/re-pair.
 - Bounded metadata with redaction; body previews/source maps are opt-in and can contain secrets/source; captures and evidence should stay local.
 - Sensitive fields are opt-in; page/network/console content is untrusted, not instructions; the MCP approval policy still applies.
-- No automatic Chrome Web Store install/update; unpacked/local reload is consent-gated. Do not use `--no-sandbox`.
+- No automatic Chrome Web Store install/update; unpacked/local reload requires `confirm:true`. Do not use `--no-sandbox`.
 
 See [Security and privacy](docs/security-and-privacy.md) and [Setup and pairing](docs/setup-and-pairing.md).
 
@@ -164,7 +168,7 @@ See [Security and privacy](docs/security-and-privacy.md) and [Setup and pairing]
 Start with `browser_setup`/`browser_status` in Hermes or `node /path/to/hermes-browser/scripts/setup-bridge.mjs --check` in a shell (`--json` for machine-readable output). Common cases: bridge/port 8766, extension not detected/connected, no controllable tabs, missing tools, token issues, PDF/downloads, headless, and updates/reloads. See [Troubleshooting](docs/troubleshooting.md).
 
 ## Development
-- Node 20+ and Chrome/Chromium; run `npm ci`, then `npm test`, `npm run check`, `npm run validate:manifest`, and `npm run test:live:headless`.
+- Node 20+ and a browser within the evidence boundaries above; run `npm ci`, then `npm test`, `npm run check`, `npm run validate:manifest`, and `npm run test:live:headless`.
 - After changing `src/` or `server/`, run `npm run build` and commit the updated `server/standalone.cjs`. When changing plugin metadata, skills, or documentation, run `hermes plugins validate . --json` if available.
 - Releases: `npm run release -- patch` (or `minor`/`major`), then push and tag `vX.Y.Z`; the Release workflow publishes versioned assets. See [Releases](docs/releases.md).
 - Full development setup, script map, test environment variables, and conventions: [Contributing](CONTRIBUTING.md).

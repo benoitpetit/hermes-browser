@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBrowserTools } from '../src/browser-tools.mjs';
+import { registerIsolation } from './test-isolation.mjs';
 
 function fakeBroker() {
   return {
@@ -14,9 +15,10 @@ function fakeBroker() {
   };
 }
 
-test('browser_emulate presets expand and explicit options override them', async () => {
+test('browser_emulate presets expand and explicit options override them', async (t) => {
+  const iso = registerIsolation(t);
   const broker = fakeBroker();
-  const tools = createBrowserTools(broker);
+  const tools = iso.trackTools(createBrowserTools(broker, iso.toolOptions()));
   const schema = tools.get('browser_emulate').inputSchema;
   assert.equal(schema.safeParse({}).success, false);
   assert.equal(schema.safeParse({ preset: 'unknown' }).success, false);

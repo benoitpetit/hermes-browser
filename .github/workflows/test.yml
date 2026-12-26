@@ -6,62 +6,94 @@ on:
   pull_request:
     branches: [main]
 
+# CI-04 least privilege: the check workflow only ever reads repository contents.
+permissions:
+  contents: read
+
 jobs:
-  tests:
-    name: Tests and validation
-    runs-on: ubuntu-latest
+  core:
+    name: Core ${{ matrix.os }} / Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    # CI-04: core gates run on Ubuntu and macOS only; Windows coverage remains
+    # in the REA job below. No Windows core support is claimed and no skips apply.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node: ['20', '22', '24', '26']
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: ${{ matrix.node }}
           cache: npm
       - name: Install development dependencies
         run: npm ci
       - name: Audit dependencies
         run: npm audit --audit-level=high
-      - name: Prepare Chrome sandbox helper
+      - name: Run unit and behavioral gates
+        run: npm test
+      - name: Validate extension manifest
+        run: npm run validate:manifest
+
+  live:
+    name: Live Chrome stable ${{ matrix.os }} / Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        node: ['20', '22', '24', '26']
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - name: Install development dependencies
+        run: npm ci
+      - name: Point to Chrome stable
+        shell: bash
         run: |
-          # The runner blocks unprivileged user namespaces. Install Google
-          # Chrome's setuid sandbox helper next to the Chromium binary (if
-          # missing) and force that sandbox instead of --no-sandbox.
-          helpers=""
-          chromium_helpers=""
-          for candidate in /usr/bin/chromium /usr/bin/chromium-browser; do
-            [ -x "$candidate" ] || continue
-            real="$(readlink -f "$candidate")"
-            dir="$(dirname "$real")"
-            if [ -f /opt/google/chrome/chrome-sandbox ]; then
-              sudo install -o root -g root -m 4755 /opt/google/chrome/chrome-sandbox "$dir/chrome-sandbox"
-              echo "installed $dir/chrome-sandbox for $real"
-            fi
-            if [ -x "$dir/chrome-sandbox" ]; then
-              helpers="$helpers $dir/chrome-sandbox"
-              chromium_helpers="$chromium_helpers $dir/chrome-sandbox"
-            fi
-          done
-          for helper in /usr/lib/chromium/chrome-sandbox /usr/lib/chromium-browser/chrome-sandbox /opt/google/chrome/chrome-sandbox; do
-            if [ -f "$helper" ]; then
-              helpers="$helpers $helper"
-            fi
-          done
-          if [ -z "$chromium_helpers" ]; then
-            echo "ERROR: no usable chrome-sandbox helper found for Chromium." >&2
-            echo "The Checks workflow needs a setuid helper or a runner with unprivileged user namespaces." >&2
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            candidate='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+          else
+            candidate='/usr/bin/google-chrome-stable'
+          fi
+          echo "CHROME_CANDIDATES=$candidate" >> "$GITHUB_ENV"
+      - name: Prepare Chrome sandbox helper
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          # Install the reviewed setuid helper for the selected stable build.
+          # The active renderer/zygote proof is enforced separately by ci-chrome
+          # and the live harness; helper presence alone is not sufficient.
+          candidate="${CHROME_CANDIDATES%%:*}"
+          if [ -z "$candidate" ] || [ ! -x "$candidate" ]; then
+            echo "ERROR: selected Chrome stable is not executable: $candidate" >&2
             exit 1
           fi
-          for helper in $helpers; do
-            sudo chmod 4755 "$helper"
-            echo "using sandbox helper: $helper"
-          done
-
-      - name: Select a Chrome build for the live E2E
+          real="$(readlink -f "$candidate")"
+          dir="$(dirname "$real")"
+          helper="$dir/chrome-sandbox"
+          if [ ! -f "$helper" ] && [ -f /opt/google/chrome/chrome-sandbox ]; then
+            sudo install -o root -g root -m 4755 /opt/google/chrome/chrome-sandbox "$helper"
+          fi
+          if [ ! -x "$helper" ]; then
+            echo "ERROR: no usable chrome-sandbox helper for $real" >&2
+            exit 1
+          fi
+          sudo chown root:root "$helper"
+          sudo chmod 4755 "$helper"
+          echo "using sandbox helper: $helper"
+      - name: Probe Chrome stable and active sandbox
+        shell: bash
         run: |
           unset CHROME_PATH
-          echo "CHROME_EXTRA_ARGS=--disable-namespace-sandbox" >> "$GITHUB_ENV"
-          export CHROME_EXTRA_ARGS=--disable-namespace-sandbox
           selected=""
           for attempt in 1 2 3; do
             if selected="$(node scripts/ci-chrome.mjs)"; then
@@ -72,35 +104,50 @@ jobs:
             sleep 10
           done
           if [ -z "$selected" ]; then
-            echo "No usable Chrome/Chromium build after 3 attempts." >&2
+            echo "No usable Chrome stable build with active sandbox proof after 3 attempts." >&2
             exit 1
           fi
-          CHROME_PATH="$selected"
-          printf 'Using CHROME_PATH=%s\n' "$CHROME_PATH"
-          echo "CHROME_PATH=$CHROME_PATH" >> "$GITHUB_ENV"
-
-      - name: Run verify (check, tests/gates, live E2E headless)
+          printf 'Using CHROME_PATH=%s\n' "$selected"
+          echo "CHROME_PATH=$selected" >> "$GITHUB_ENV"
+      - name: Run live E2E headless
         env:
           HERMES_LIVE_E2E_CAPTURE_DIR: ${{ runner.temp }}/hermes-live-captures
-        run: npm run verify
-
-      - name: Validate extension manifest
-        run: npm run validate:manifest
-
+        run: npm run test:live:headless
       - name: Upload visual E2E captures on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: hermes-live-visual-captures
+          name: hermes-live-visual-captures-${{ matrix.os }}-node-${{ matrix.node }}
           path: ${{ runner.temp }}/hermes-live-captures/
           if-no-files-found: ignore
           retention-days: 7
-
-      # Headed mode is informational: Ubuntu runners have no display and no Edge,
-      # so headless Chromium is the blocking live gate; cross-browser support has
-      # no target release assigned. Xvfb lets the headed suite run when available.
       - name: Install Xvfb (headed live, informational)
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb
       - name: Run live E2E (headed, informational)
+        if: runner.os == 'Linux'
         continue-on-error: true
         run: xvfb-run -a npm run test:live
+
+  rea:
+    name: REA ${{ matrix.os }} / Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: ['22.23.4', '24.22.1', '26.12.1']
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - name: Install development dependencies
+        run: npm ci
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
+      - name: Run REA behavioral and offline distribution gates
+        run: npm run test:rea

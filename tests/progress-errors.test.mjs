@@ -1,10 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { createBrowserTools } from '../src/browser-tools.mjs';
 import { ERROR_CODES, ToolError, toolError, toolErrorResult } from '../src/errors.mjs';
+import { registerIsolation } from './test-isolation.mjs';
 
 function fakeBroker() {
   return {
@@ -20,17 +18,9 @@ function fakeBroker() {
 }
 
 async function fixtureWithBroker(t) {
-  const home = await mkdtemp(path.join(tmpdir(), 'hermes-progress-errors-'));
-  t.after(() => rm(home, { recursive: true, force: true }));
-  const env = { ...process.env };
-  delete env.HERMES_BROWSER_STATE_KEY;
+  const iso = registerIsolation(t, { prefix: 'hermes-progress-errors-' });
   const broker = fakeBroker();
-  const tools = createBrowserTools(broker, {
-    homeDirectory: home,
-    env,
-    stateDir: path.join(home, 'state'),
-    tokenConfigured: false,
-  });
+  const tools = iso.trackTools(createBrowserTools(broker, iso.toolOptions()));
   return { tools, broker };
 }
 
@@ -82,9 +72,9 @@ test('browser_workflow reports failures and continues when requested', async (t)
 
 test('browser_record replay emits progress per recording step', async (t) => {
   const tools = await fixture(t);
-  const started = await tools.get('browser_record').handler({ action: 'start', tab_id: 1, name: 'progress' });
+  const started = await tools.get('browser_record').handler({ action: 'start', tab_id: 1, name: 'progress', confirm: true });
   await tools.get('browser_press').handler({ tab_id: 1, key: 'Enter' });
-  const stopped = await tools.get('browser_record').handler({ action: 'stop', recording_id: started.recording_id });
+  const stopped = await tools.get('browser_record').handler({ action: 'stop', recording_id: started.recording_id, confirm: true });
   assert.equal(stopped.steps_count, 1);
 
   const events = [];
@@ -93,6 +83,7 @@ test('browser_record replay emits progress per recording step', async (t) => {
     action: 'replay',
     recording_id: started.recording_id,
     continue_on_error: true,
+    confirm: true,
   }, context);
   assert.equal(result.ok, true);
   assert.deepEqual(events.map((event) => event.progress), [1]);
@@ -101,9 +92,9 @@ test('browser_record replay emits progress per recording step', async (t) => {
 
 test('browser_record replay dry_run returns the plan without executing', async (t) => {
   const { tools, broker } = await fixtureWithBroker(t);
-  const started = await tools.get('browser_record').handler({ action: 'start', tab_id: 1, name: 'dry' });
+  const started = await tools.get('browser_record').handler({ action: 'start', tab_id: 1, name: 'dry', confirm: true });
   await tools.get('browser_press').handler({ tab_id: 1, key: 'Enter' });
-  const stopped = await tools.get('browser_record').handler({ action: 'stop', recording_id: started.recording_id });
+  const stopped = await tools.get('browser_record').handler({ action: 'stop', recording_id: started.recording_id, confirm: true });
   assert.equal(stopped.steps_count, 1);
 
   const callsBefore = broker.calls.length;
@@ -135,4 +126,37 @@ test('structured error results expose stable codes without changing the message'
 
   assert.ok(new ToolError('CUSTOM_CODE', 'custom') instanceof ToolError);
   assert.equal(toolErrorResult(new ToolError('CUSTOM_CODE', 'custom')).structuredContent.code, 'CUSTOM_CODE');
+});
+
+test('structured error results carry top-level code PLUS root cause (causeCode) in both branches', () => {
+  // ToolError branch: top-level recovery code with the root cause as additive causeCode.
+  const toolResult = toolErrorResult(toolError(ERROR_CODES.STATE_RECOVERY_REQUIRED, 'state requires explicit recovery', {
+    category: 'state',
+    recoveryRequired: true,
+    causeCode: 'STATE_MALFORMED_JSON',
+    collection: 'recordings',
+  }));
+  assert.equal(toolResult.structuredContent.code, 'STATE_RECOVERY_REQUIRED', 'ToolError top-level code');
+  assert.equal(toolResult.structuredContent.causeCode, 'STATE_MALFORMED_JSON', 'ToolError root cause as additive causeCode');
+  assert.equal(toolResult.structuredContent.collection, 'recordings', 'ToolError collection carried');
+  assert.equal(toolResult.structuredContent.recoveryRequired, true);
+
+  // Plain coded-error branch: same top-level-code-plus-root-cause contract.
+  const plainCoded = new Error('state collection unavailable');
+  plainCoded.code = 'STATE_RECOVERY_REQUIRED';
+  plainCoded.category = 'state';
+  plainCoded.causeCode = 'STATE_READ_FAILED';
+  plainCoded.recoveryRequired = true;
+  const plainResult = toolErrorResult(plainCoded);
+  assert.equal(plainResult.structuredContent.code, 'STATE_RECOVERY_REQUIRED', 'plain top-level code');
+  assert.equal(plainResult.structuredContent.causeCode, 'STATE_READ_FAILED', 'plain root cause as additive causeCode');
+  assert.equal(plainResult.structuredContent.recoveryRequired, true);
+
+  // Unsafe root-cause values are dropped in both branches.
+  const unsafeTool = toolErrorResult(toolError('STATE_RECOVERY_REQUIRED', 'boom', { causeCode: '../../etc/passwd' }));
+  assert.equal(unsafeTool.structuredContent.causeCode, undefined, 'unsafe ToolError causeCode dropped');
+  const unsafePlain = new Error('boom');
+  unsafePlain.code = 'STATE_RECOVERY_REQUIRED';
+  unsafePlain.causeCode = '/home/ben/secret';
+  assert.equal(toolErrorResult(unsafePlain).structuredContent.causeCode, undefined, 'unsafe plain causeCode dropped');
 });

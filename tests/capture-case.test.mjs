@@ -1,9 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { PNG } from 'pngjs';
 import { captureCase } from '../src/capture-case.mjs';
+import { linkDirectory } from './fake-bin.mjs';
+
+const PNG_BYTES = (() => {
+  const image = new PNG({ width: 1, height: 1 });
+  image.data[0] = 255;
+  image.data[3] = 255;
+  return PNG.sync.write(image);
+})();
 
 function fakeBroker({ failConsole = false } = {}) {
   return {
@@ -30,15 +39,31 @@ function fakeBroker({ failConsole = false } = {}) {
       }
       if (method === 'browser.evaluate') {
         const script = String(params.script);
-        if (script.includes('window.__hermesCaptureHtml =')) return { tab_id: params.tab_id, result: 'true' };
-        if (script.includes('window.__hermesCaptureHtml?.length')) {
-          const html = '<html><body>password=supersecret</body></html>';
-          return { tab_id: params.tab_id, result: String(html.length) };
+        const html = '<html><body>password=supersecret</body></html>';
+        if (script.includes('delete window.__hermesCaptureChunks')) {
+          this.htmlChunks = null;
+          return { tab_id: params.tab_id, result: 'true' };
         }
-        if (script.includes('window.__hermesCaptureHtml.slice')) {
-          const html = '<html><body>password=supersecret</body></html>';
-          const match = script.match(/slice\((\d+), (\d+)\)/);
-          return { tab_id: params.tab_id, result: html.slice(Number(match?.[1] ?? 0), Number(match?.[2] ?? html.length)) };
+        if (script.includes('window.__hermesCaptureChunks = []')) {
+          const limit = Number(/const LIMIT = (\d+)/.exec(script)?.[1] ?? html.length);
+          const chunkSize = Number(/const CHUNK = (\d+)/.exec(script)?.[1] ?? 60000);
+          const storedText = html.slice(0, limit);
+          this.htmlChunks = [];
+          for (let offset = 0; offset < storedText.length; offset += chunkSize) {
+            this.htmlChunks.push(storedText.slice(offset, offset + chunkSize));
+          }
+          return {
+            tab_id: params.tab_id,
+            result: JSON.stringify({
+              chunks: this.htmlChunks.length,
+              stored: storedText.length,
+              truncated: html.length > storedText.length,
+            }),
+          };
+        }
+        const htmlChunkMatch = /window\.__hermesCaptureChunks\[(\d+)\]/.exec(script);
+        if (htmlChunkMatch) {
+          return { tab_id: params.tab_id, result: this.htmlChunks?.[Number(htmlChunkMatch[1])] ?? '' };
         }
         if (script.includes('document.scripts.length')) return { tab_id: params.tab_id, result: '2' };
         if (script.includes('textLength')) {
@@ -134,7 +159,7 @@ function fakeBroker({ failConsole = false } = {}) {
         return [{ timestamp: 1, level: 'error', text: 'password=supersecret' }];
       }
       if (method === 'browser.screenshot') {
-        return { mimeType: 'image/png', data: 'iVBORw0KGgo=' };
+        return { mimeType: 'image/png', data: PNG_BYTES.toString('base64') };
       }
       throw new Error(`Unexpected broker method: ${method}`);
     },
@@ -154,6 +179,9 @@ test('captureCase writes a redacted manifest, HAR, DOM, scripts, and screenshots
         includeRequestBody: true,
         includeResponseBody: true,
         includeSourceMaps: true,
+        // REL-02: page-side re-fetch is an explicit opt-in; this test asserts the
+        // re-fetched source map is retained, so it opts in deliberately.
+        allow_refetch: true,
         maxSourceMaps: 10,
         maxSourceMapChars: 10000,
         maxBodies: 10,
@@ -197,10 +225,33 @@ test('captureCase writes a redacted manifest, HAR, DOM, scripts, and screenshots
     const sourceMap = JSON.parse(await readFile(path.join(output, externalScript.sourceMapFile), 'utf8'));
     assert.match(String(sourceMap.sourcesContent?.[0] ?? ''), /external-bundle/, 'Capture source map did not retain the expected source.');
 
-    const screenshot = await readFile(path.join(output, 'screenshots/full-page.png'), 'utf8');
-    assert.equal(screenshot, 'iVBORw0KGgo=');
+    const screenshot = await readFile(path.join(output, 'screenshots/full-page.png'));
+    assert.deepEqual(screenshot.subarray(0, 8), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    assert.deepEqual(PNG.sync.read(screenshot).data, PNG.sync.read(PNG_BYTES).data);
+    assert.deepEqual(screenshot, PNG_BYTES);
 
     await assert.rejects(captureCase({ broker, outputDir: output }), /already exists/i);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('REL-01 captureCase rejects invalid screenshot bytes instead of writing text artifacts', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'hermes-capture-invalid-png-'));
+  const output = path.join(root, 'case');
+  try {
+    const broker = fakeBroker();
+    const request = broker.request.bind(broker);
+    broker.request = async (method, params = {}) => {
+      if (method === 'browser.screenshot') {
+        return { mimeType: 'image/png', data: Buffer.from('not-a-png').toString('base64') };
+      }
+      return request(method, params);
+    };
+    const result = await captureCase({ broker, outputDir: output });
+    assert.equal(result.status, 'partial');
+    assert.ok(result.errors.some((error) => error.startsWith('screenshots:') && /valid PNG/.test(error)));
+    await assert.rejects(stat(path.join(output, 'screenshots', 'viewport.png')), { code: 'ENOENT' });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -212,6 +263,7 @@ test('captureCase chunks large DOM and inline scripts instead of exceeding the r
   const html = `<html><body>${'x'.repeat(150000)}</body></html>`;
   const inline = `window.inline = '${'y'.repeat(150000)}';`;
   const externalBody = 'window.external = 1;';
+  let htmlChunks = null;
   const broker = {
     async request(method, params = {}) {
       if (method === 'browser.tabs') {
@@ -225,11 +277,30 @@ test('captureCase chunks large DOM and inline scripts instead of exceeding the r
       }
       if (method === 'browser.evaluate') {
         const script = String(params.script);
-        if (script.includes('window.__hermesCaptureHtml =')) return { tab_id: params.tab_id, result: 'true' };
-        if (script.includes('window.__hermesCaptureHtml?.length')) return { tab_id: params.tab_id, result: String(html.length) };
-        if (script.includes('window.__hermesCaptureHtml.slice')) {
-          const match = script.match(/slice\((\d+), (\d+)\)/);
-          return { tab_id: params.tab_id, result: html.slice(Number(match?.[1] ?? 0), Number(match?.[2] ?? html.length)) };
+        if (script.includes('delete window.__hermesCaptureChunks')) {
+          htmlChunks = null;
+          return { tab_id: params.tab_id, result: 'true' };
+        }
+        if (script.includes('window.__hermesCaptureChunks = []')) {
+          const limit = Number(/const LIMIT = (\d+)/.exec(script)?.[1] ?? html.length);
+          const chunkSize = Number(/const CHUNK = (\d+)/.exec(script)?.[1] ?? 60000);
+          const storedText = html.slice(0, limit);
+          htmlChunks = [];
+          for (let offset = 0; offset < storedText.length; offset += chunkSize) {
+            htmlChunks.push(storedText.slice(offset, offset + chunkSize));
+          }
+          return {
+            tab_id: params.tab_id,
+            result: JSON.stringify({
+              chunks: htmlChunks.length,
+              stored: storedText.length,
+              truncated: html.length > storedText.length,
+            }),
+          };
+        }
+        const htmlChunkMatch = /window\.__hermesCaptureChunks\[(\d+)\]/.exec(script);
+        if (htmlChunkMatch) {
+          return { tab_id: params.tab_id, result: htmlChunks?.[Number(htmlChunkMatch[1])] ?? '' };
         }
         if (script.includes('document.scripts.length')) return { tab_id: params.tab_id, result: '2' };
         if (script.includes('textLength')) {
@@ -342,5 +413,75 @@ test('captureCase marks partial captures when a section fails', async () => {
     assert.ok(manifest.errors.some((error) => error.startsWith('console:')));
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('SEC-05 captureCase rejects output writes outside the allowed roots', async () => {
+  const base = await mkdtemp(path.join(tmpdir(), 'hermes-capture-roots-'));
+  const root = path.join(base, 'root');
+  const outside = path.join(base, 'outside');
+  await mkdir(root);
+  await mkdir(outside);
+  try {
+    await assert.rejects(
+      captureCase({ broker: fakeBroker(), outputDir: path.join(outside, 'case'), roots: [root] }),
+      /outside the allowed output roots/,
+    );
+    assert.deepEqual(await readdir(outside), [], 'capture left files outside the allowed roots');
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('SEC-05 captureCase refuses to write through a symlinked parent that escapes the allowed roots', async (t) => {
+  const base = await mkdtemp(path.join(tmpdir(), 'hermes-capture-link-'));
+  const root = path.join(base, 'root');
+  const outside = path.join(base, 'outside');
+  await mkdir(root);
+  await mkdir(outside);
+  await linkDirectory(outside, path.join(root, 'link'));
+  try {
+    await assert.rejects(
+      captureCase({ broker: fakeBroker(), outputDir: path.join(root, 'link', 'case'), roots: [root] }),
+      /outside the allowed output roots/,
+    );
+    assert.deepEqual(await readdir(outside), [], 'capture wrote through the symlinked parent');
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('SEC-05 captureCase blocks a mid-capture swap of an output subdirectory to a symlink', async (t) => {
+  const base = await mkdtemp(path.join(tmpdir(), 'hermes-capture-swap-'));
+  const root = path.join(base, 'root');
+  const outside = path.join(base, 'outside');
+  await mkdir(root);
+  await mkdir(outside);
+  const outputDir = path.join(root, 'case');
+  const broker = fakeBroker();
+  const request = broker.request.bind(broker);
+  let swapped = false;
+  broker.request = async (method, params = {}) => {
+    const result = await request(method, params);
+    if (!swapped && method === 'browser.console') {
+      const temp = (await readdir(root)).find((name) => name.startsWith('case.tmp-'));
+      if (temp) {
+        await linkDirectory(outside, path.join(root, temp, 'dom'));
+        swapped = true;
+      }
+    }
+    return result;
+  };
+  try {
+    const result = await captureCase({ broker, outputDir, roots: [root], options: { maxBodies: 0 } });
+    assert.equal(swapped, true, 'test did not perform the mid-capture swap');
+    assert.equal(result.status, 'partial');
+    assert.ok(
+      result.errors.some((error) => error.startsWith('dom:')),
+      'dom section should record the blocked write',
+    );
+    assert.deepEqual(await readdir(outside), [], 'capture wrote through the swapped symlink');
+  } finally {
+    await rm(base, { recursive: true, force: true });
   }
 });

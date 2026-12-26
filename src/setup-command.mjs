@@ -104,7 +104,7 @@ function nextSteps({ bridge, extension, extensionDir, tokenConfigured, rotated, 
   if (!bridge.listening) steps.push('Start Hermes or the hermes-browser MCP server so the bridge listens on 127.0.0.1:8766.');
   if (!extension.detected) steps.push(`Load the unpacked extension from ${extension.suggestedPath ?? extensionDir} in chrome://extensions (Developer mode → Load unpacked), enable its site access, then run setup again.`);
   if (!tokenConfigured) steps.push('No usable pairing token is configured. Run setup again to create one, or call browser_pair in Hermes.');
-  if (rotated) steps.push('The old token is invalid. Restart the Hermes MCP server/Hermes, then paste the new token into Extension options → Details → Extension options → Save pairing.');
+  if (rotated) steps.push('The token file is rotated. A running Hermes MCP server/Hermes keeps its existing handshake identity until restart; restart it before using the new token, then paste the token into Extension options → Details → Extension options → Save pairing.');
   if (rotated && !showToken) steps.push('Run with --show-token to display the new token, or call browser_pair in Hermes.');
   if (check) steps.push('This was a read-only check; run setup without --check to create or rotate a token when needed.');
   if (!steps.length) steps.push('The bridge, extension, and token look ready. Use browser_tabs/browser_status to verify the connection, or ask Hermes to use the browser.');

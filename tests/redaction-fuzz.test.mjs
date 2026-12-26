@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { redactUrl, redactBodyText } from '../extension/helpers.mjs';
 import { createBrowserTools } from '../src/browser-tools.mjs';
+import { registerIsolation } from './test-isolation.mjs';
 
 function rng(seed) {
   return () => {
@@ -28,8 +29,12 @@ test('redaction fuzz: secret query params and credentials never survive', () => 
     assert.match(redacted, /REDACTED/);
   }
   for (let i = 0; i < 200; i += 1) {
+    const value = token();
     const garbage = Array.from({ length: Math.floor(rand() * 80) }, () => String.fromCharCode(33 + Math.floor(rand() * 90))).join('');
-    assert.equal(typeof redactUrl(garbage), 'string');
+    const redacted = redactUrl(`not a url ${garbage} ${value}?token=${value}`);
+    assert.equal(typeof redacted, 'string');
+    assert.ok(!redacted.includes(value), `secret survived malformed URL redaction: ${redacted}`);
+    assert.ok(redacted.length <= 4000);
   }
 });
 
@@ -51,15 +56,21 @@ test('redaction fuzz: JSON and text bodies never leak secret values and stay bou
     assert.equal(redactBodyText('x'.repeat(50000), 'text/plain', 100).length, 100);
   }
   for (let i = 0; i < 100; i += 1) {
+    const value = token();
     const garbage = Array.from({ length: Math.floor(rand() * 200) }, () => String.fromCharCode(32 + Math.floor(rand() * 90))).join('');
-    assert.equal(typeof redactBodyText(garbage, 'application/json', 200), 'string');
-    assert.equal(typeof redactBodyText(garbage, 'text/plain', 200), 'string');
+    for (const mimeType of ['application/json', 'text/plain']) {
+      const redacted = redactBodyText(`${garbage} ${value}`, mimeType, 200);
+      assert.equal(typeof redacted, 'string');
+      assert.ok(!redacted.includes(value), `secret survived ${mimeType} redaction: ${redacted}`);
+      assert.ok(redacted.length <= 200);
+    }
   }
 });
 
-test('schema validation fuzz: safeParse never throws and rejects wrong types', () => {
+test('schema validation fuzz: safeParse never throws and rejects wrong types', async (t) => {
+  const iso = registerIsolation(t);
   const fake = { agentTabIds: new Set(), status: () => ({ connected: false, attachedTabs: [] }), request: async () => ({}) };
-  const tools = createBrowserTools(fake);
+  const tools = iso.trackTools(createBrowserTools(fake, iso.toolOptions()));
   const names = ['browser_windows_set_bounds', 'browser_emulate', 'browser_tabs_discard', 'browser_bookmarks_import', 'browser_history_import'];
   const keys = ['window_id', 'width', 'height', 'state', 'script_execution', 'tab_id', 'tab_ids', 'input', 'dry_run', 'max_items'];
   const values = [() => undefined, () => null, () => rand() > 0.5, () => Math.floor(rand() * 10), () => token(), () => ({ x: token() }), () => [Math.floor(rand() * 5), token()]];

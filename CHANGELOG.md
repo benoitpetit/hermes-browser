@@ -2,6 +2,56 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+### Added
+
+- Added additive `core_web_vitals` (LCP/CLS/INP), bounded canonical `tracer.measure`, shared capture/result policies, and a repeatable one-warmup-plus-ten-run benchmark with RSS, event-loop, active-resource, and platform metadata. The latest local diagnostic report is published without introducing performance thresholds.
+- Added an encrypted, bounded artifact registry for new capture bundles and exact watcher-owned files, with recovery, confirmed empty-record pruning, and sanitized health reporting.
+- Added an ephemeral authenticating CDP broker, stable target identity, explicit tab-attach enforcement, and pinned offline `rea-agents@7.2.0` distribution.
+- Exported the source tool schema as `hermes-browser-tools/3` with all 107 tools in preserved order; tag/release rollout remains deferred pending the required deprecation and migration window.
+- Added reviewed release metadata, newest-first changelog validation, local Markdown file/anchor checks, and an explicit intentionally skipped `0.2.13` status with a dedicated refusal error.
+- Pinned all GitHub Actions to the four owner-reviewed commit SHAs, scoped workflow token permissions, and added weekly npm/GitHub-Actions Dependabot updates without auto-merge.
+- Added explicit extension/skill release allowlists with read-exclusive ZIP creation and preflight before `dist` deletion; release notes now derive validated plugin, skill, extension, and dependency commands from `release.json`.
+- Added a deterministic local CycloneDX 1.6 SBOM with lockfile components and a hash-verified axe-core 4.14.1/MPL-2.0 inventory. The official minified file is byte-identical to npm, and the SBOM is included in release assets/checksums without claiming SLSA provenance or signing.
+- Added fresh post-cleanup runtime invocation coverage with bounded 0600 reports that retain no tool arguments, ten behavioral capability suites, and structured registry/docs/schema drift gates; `browser_downloads_show` remains the only zero-invocation OS-GUI exception.
+- Added explicit, validated legacy-audit migration through `HERMES_BROWSER_AUDIT_LEGACY_BASELINE=1`; nonempty anchorless logs are otherwise refused rather than automatically re-baselined.
+- Configured Ubuntu/macOS core and Ubuntu/Windows/macOS REA workflow matrices after the round-7 owner decision removed Windows from core; active Chrome sandbox proof is bounded at 256 processes and 65,536 characters, with portable Node ZIP/checksum tooling and dual-platform synthetic fixtures. Live Chrome E2E remains Ubuntu/macOS only; actual hosted matrix results are still open.
+
+### Changed
+
+- Extracted the runtime, network-condition, browser-permission, emulation, history, window, bookmark, session, import-export, PDF, download-control, network-intercept, cookie, and storage tool domains plus shared tracing/capture/alias/URL-policy implementations while preserving all 107 tool contracts and order. `src/network-tools.mjs`, `extension/network-conditions.mjs`, `src/permission-tools.mjs`, `src/emulation-tools.mjs`, `extension/emulation.mjs`, `src/history-tools.mjs`, `src/http-only-url.mjs`, `extension/history.mjs`, `src/window-tools.mjs`, `extension/windows.mjs`, `src/bookmark-tools.mjs`, `extension/bookmarks.mjs`, `src/session-tools.mjs`, `extension/sessions.mjs`, `src/import-export-tools.mjs`, `src/pdf-tools.mjs`, `extension/pdf.mjs`, `src/download-tools.mjs`, `extension/downloads.mjs`, `src/network-intercept-tools.mjs`, `src/cookie-tools.mjs`, `src/storage-tools.mjs`, `extension/cookies.mjs`, `extension/storage-kv-handler.mjs`, and `extension/network-intercept.mjs` compose at the original registry/dispatch anchors, the MV3 modules are release-allowlisted, and generated bundles are freshness-checked. These slices preserve the existing server/MV3 transport ownership, including optional CDP argument arity, emulation warning/reset semantics, window geometry clamping and HTTP(S)-only URL policy with the about:blank default, bookmark query-versus-tree result shapes with the REL-13 10,000-entry bound enforced while flattening, session max_results clamping and list/restore action gates, import/export payload kinds with redaction defaults and REL-13 export bounds, PDF render normalization with pdf-lib merge/split/outline/attachment limits and aggregate boundary enforcement, download cancel/show/clear semantics with Number() coercion and the all:true guard, and exact `chrome.history`/`chrome.windows`/`chrome.bookmarks`/`chrome.sessions`/`chrome.debugger`/`chrome.downloads` receivers. Legacy `vitals.cls/lcp/inp` are deprecated without changing their meanings; complete monolith splitting and strict MV3 transport ownership remain explicit open residuals.
+- Completed the server tool-registry extraction: the remaining control-plane and inline-array domains now compose from per-domain modules — `src/workflow-tools.mjs`, `src/launch-tools.mjs`, `src/rea-tools.mjs`, `src/audit-log-tools.mjs`, `src/tab-groups-tools.mjs`, `src/extension-tools.mjs`, `src/record-tools.mjs`, `src/schedule-tools.mjs`, `src/batch-watch-tools.mjs`, `src/downloads-query-tools.mjs`, `src/pairing-tools.mjs`, `src/inspection-tools.mjs`, `src/action-tools.mjs`, `src/tabs-nav-tools.mjs`, and `src/status-setup-tools.mjs` — so all 107 tools live outside the `src/browser-tools.mjs` registration root (2,888 → 1,667 lines across this lot), which keeps only the shared orchestration (SEC-09 attach mirror, broker signal facade, recorder/SEC-13/audit/dry-run wrappers, retention and dispatch wiring) by design. Every slice was extracted verbatim except the disclosed lazy-getter/use-site transforms, through anchor-verified deterministic scripts with whole-file reverse proofs and preserved schemas, annotations, order, and wrappers; each passed its focused, related, post-build/static, build/freshness, and independent review gates (per-slice full-suite runs where cited; turns 22–32, no blocking findings), with final attempts green and the disclosed 4B-1 bridge-auth and 4B-3e launch-chrome flake sequences. Late or mutated bindings (scheduler, recorder, recoveryLatch, recoverState, pruneArtifactRegistry) are passed as lazy getters resolved at handler call time, and the recovery-latch reflection in `browser_status` is covered by a discriminating composition test. Full monolith splitting of the MV3 `extension/background.js` dispatch and strict MV3 transport ownership remain explicit open residuals.
+- Changed isolated full-checkup MCP discovery to bind OS-assigned ephemeral port `0` instead of a fixed test port.
+- Hardened upload/PDF input roots, nested-call policy, scheduler approval, destructive confirmation, cookie/URL scopes, isolated-world evaluation, and sensitive-output permissions.
+- Made state, watcher, recorder, scheduler, capture, and cleanup APIs asynchronous and bounded, with fail-closed recovery and documented residual risks.
+- Made bundle freshness precede every build and expanded `npm run verify` and the tagged release workflow to stop before assembly on any static, manifest, audit, unit/schema/docs/link, or blocking live-E2E failure.
+- Replaced source-substring capability assurance with executed handler, extension, CDP, schema, and artifact behavior checks.
+- Made required-audit initialization/write failures block startup or affected calls with sanitized `AUDIT_UNAVAILABLE`; explicit embedder `audit:false` remains the documented opt-out.
+- Deferred pairing-token creation, WebSocket construction, health service, and the listening announcement until required state/audit readiness succeeds; occupied-port startup still creates no state.
+
+### Fixed
+
+- Fixed `browser_cookies_list` misreading the `Network.getCookies` response shape in the MV3 handler: `Array.isArray` was applied to the raw result, so the real Chrome object shape `{cookies:[...]}` always produced an empty stored list and only the isolated-world `document.cookie` fallback was ever surfaced — CDP/httpOnly cookies were invisible in listings. The handler now reads `cookies.cookies` when it is an array (still tolerating a raw array result) and keeps the SEC-12 isolated-world fallback whenever the CDP list is empty, so httpOnly cookies are listed with the usual redaction default and domain/path/name filters. A non-empty CDP list is returned exclusively, without merging `document.cookie`; the fallback runs only when the CDP list is empty or malformed.
+- Corrected performance LCP candidate/finalization handling, standard versus legacy INP thresholds, observer/listener cleanup, include gating, broker deadlines, and honest summary/JSON truncation accounting. Impossible internal result bounds now fail explicitly rather than returning silent partial data.
+- Fixed `browser_pair` returning a stale cached token after rotation. It now rereads the current token file while the launcher/handshake identity remains restart-bound; rotation guidance states that requirement explicitly.
+- Armed standalone launcher SIGINT/SIGTERM cleanup before start/readiness and made it idempotent, closing the ready-output signal race. Immediate-signal tests prove normal exit and per-launch credential removal.
+- Made launcher ownership and shutdown generation-safe across repeated/concurrent `onSpawn` callbacks and late final/error handles. Stop now collects every child/broker/credential, defers profile removal until finalization, and prevents same-child signal replay within one stop generation while preserving later explicit retry. Never-settling starts, second-signal force-exit, the post-readiness standalone pending-promise path, and reentrant global-PID visibility remain documented residuals.
+- Made workflow deadline/cancellation a real first-stop barrier before the abort-grace wait, preventing sibling work from starting or replacing the original stop index/error during backpressure. The intentionally soft busy-lock bound remains unchanged and documented.
+- Serialized MV3 WebSocket interceptor lifecycle changes per tab and preserved one coherent session across live state, recovery storage, CDP resources, and event routing. Persisted-only recovery, stale snapshots, concurrent replacement/detach, strict old-resource cleanup, and resolved `exceptionDetails` now fail closed without forgetting recoverable identity; hostile descriptor traps and vanished-target limits remain open.
+- Made audit write uncertainty sticky and fail-closed across later and already-queued calls. Rotation rollback now resets counters only after complete restoration, successful automatic rotation is included in later failure reporting, and primitive/post-publication errors no longer claim that no write occurred. Parent/cross-process/crash atomicity and browser+audit transactions remain open.
+- Fixed MV3 worker recovery of exact tab↔CDP target mappings, explicit discarded-tab ID replacement, capture signal-facade recursion, WebSocket cleanup, and idempotent live launch cleanup.
+- Corrected live fixtures to use explicit attached tab IDs and current post-restart selection rather than positional or stale tabs.
+- Eliminated a reproduced SEC-13 handshake test timing flake by waiting with bounded condition polling for asynchronous WebCrypto and frame results; production handshake behavior is unchanged.
+- Removed POSIX-only installer/release fixtures and literal `realpath` spelling comparisons while preserving symlink/junction rejection on every path component. Release guidance now uses Node checksum verification and in-memory ZIP extraction; Windows sync process discovery fails closed instead of silently missing `pgrep`.
+- Hardened POSIX audit and output paths with exclusive no-follow creation, strict inode identity, descriptor-bound reads/appends, pre-publication rollback, and identity-checked prune backups. Replaced archive/journal/anchor objects and missing or `0:0` identities are preserved/refused rather than trusted or deleted.
+- Updated artifact-skew fixtures for the real ACL dependency and required-readiness startup refusal; matching artifacts still complete encrypted state round-trips while skewed workers exit before MCP initialization or state mutation.
+
+### Documentation
+
+- Synchronized user-facing documentation with actual confirmation, pairing, MV3, launcher, sandbox, dynamic-port, and support-matrix behavior; private repository names are placeholders. Published CWV semantics, benchmark evidence, and the remaining MAIN-01/external residuals without claiming hosted CI, real Windows, external-client, or rollout proof.
+- Added the correction plan, current implementation evidence, accepted/open risk registers, SEC-13 operation matrix, and v2/v3 migration notes; external client, real OS/Chrome matrix, and rollout evidence remain explicitly open.
+
 ## [0.2.15]
 
 ### Changed
@@ -13,8 +63,6 @@ All notable changes to this project are documented here.
 ### Fixed
 
 - Removed the internal FINALIZZZE audit report from the repository and rebuilt the release artifacts.
-
-## [Unreleased]
 
 ## [0.2.14]
 
@@ -37,6 +85,10 @@ All notable changes to this project are documented here.
 - Hardened live E2E recovery and bridge socket replacement against stale messages and duplicate side effects.
 - Screenshot capture now fails closed if the overlay cannot be hidden, and interrupted drags release at the last confirmed pointer position.
 - Added regression coverage for browser overlays, scroll recovery, bridge reconnects, and live E2E helpers.
+
+## [0.2.13] — intentionally skipped
+
+- Intentionally skipped and unpublished: no `v0.2.13` tag, GitHub release, or identified 0.2.13 commit exists. Adjacent published releases are 0.2.12 and 0.2.14; no historical release notes are invented.
 
 ## [0.2.12]
 

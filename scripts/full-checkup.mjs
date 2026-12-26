@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import {
@@ -14,15 +14,47 @@ import {
   buildDefaultAgentPrompt,
 } from './full-checkup-lib.mjs';
 import { expectedTools } from './expected-tools.mjs';
+import { evaluateScannerReport, REVIEWED_SCANNER_FINDINGS } from './install-official.mjs';
+import { toolSpawn, toolSpawnSync } from './tool-executable.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const expectedVersion = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 const allowTempChrome = process.argv.includes('--allow-temp-chrome')
   || process.env.HERMES_FULL_CHECKUP_ALLOW_TEMP_CHROME === '1';
+// Explicit administrative override only; default verification cannot bypass review.
+const allowYolo = process.argv.includes('--allow-yolo');
 const hermesHome = path.join(process.env.HOME ?? process.cwd(), '.hermes');
 const tokenFile = process.env.HERMES_BROWSER_TOKEN_FILE
   ?? path.join(hermesHome, 'hermes-browser', 'bridge-token');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export function buildHermesChatArgs(prompt, { maxTurns = 3, allowYolo: allow = false } = {}) {
+  if (typeof prompt !== 'string' || !prompt.trim()) throw new Error('prompt is required');
+  if (!Number.isInteger(maxTurns) || maxTurns < 1) throw new Error('maxTurns must be a positive integer');
+  return [
+    'chat', '-q', prompt,
+    ...(allow === true ? ['--yolo'] : []),
+    '--format', 'text', '--max-turns', String(maxTurns),
+  ];
+}
+
+export function spawnHermesSync(args, {
+  platform = process.platform,
+  env = process.env,
+  spawnSyncImpl = spawnSync,
+  ...options
+} = {}) {
+  return toolSpawnSync('hermes', args, { ...options, platform, env, spawnImpl: spawnSyncImpl });
+}
+
+export function spawnHermes(args, {
+  platform = process.platform,
+  env = process.env,
+  spawnImpl = spawn,
+  ...options
+} = {}) {
+  return toolSpawn('hermes', args, { ...options, platform, env, spawnImpl });
+}
 
 function runStep(name, command, args, env = process.env) {
   console.log(`\n=== ${name} ===`);
@@ -81,7 +113,7 @@ async function waitForConnected(port, timeoutMs) {
 }
 
 async function isolatedMcpDiscovery() {
-  console.log('\n=== MCP discovery (isolated port 8786) ===');
+  console.log('\n=== MCP discovery (isolated OS-assigned ephemeral port) ===');
   const pluginRoot = process.env.HERMES_BROWSER_PLUGIN_ROOT
     ?? path.join(hermesHome, 'plugins/hermes-browser');
   const serverPath = path.join(pluginRoot, 'server/standalone.cjs');
@@ -132,10 +164,10 @@ async function ensureHostBridge() {
   if (await waitForHealth(8766, 1500)) return true;
   console.log('\n=== HOST GATEWAY PREFLIGHT (start Hermes bridge 8766) ===');
   // A plain chat does not spawn the plugin server; a browser-tool call does.
-  const result = spawnSync('hermes', [
-    'chat', '-q', 'Check browser status and report whether the Chrome extension is connected',
-    '--yolo', '--format', 'text', '--max-turns', '3',
-  ], { cwd: root, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 });
+  const result = spawnHermesSync(buildHermesChatArgs(
+    'Check browser status and report whether the Chrome extension is connected',
+    { maxTurns: 3, allowYolo },
+  ), { cwd: root, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 });
   if (result.stdout?.trim()) console.log(result.stdout.trim());
   if (result.stderr?.trim()) console.error(result.stderr.trim());
   return (await waitForHealth(8766, 30000))?.ok ? true : null;
@@ -162,19 +194,23 @@ async function startFixtureServer(title) {
   };
 }
 
-// Known Hermes plugin-guard false positives for this self-hosted repo, reviewed
-// one by one: axe-core.min.js is a single minified line, so the read_secrets_file
-// regex matches "catch" with a later ".env" token on that line without reading
-// anything; test.yml:56 sets the setuid bit on Chrome's sandbox helper in CI,
-// which is the documented sandbox setup. The allowlist is exact: any new,
-// moved, or additional critical finding fails the checkup.
-const KNOWN_PLUGIN_SCAN_CAUTIONS = [
-  /^dangerous: read_secrets_file \((?:vendor\/)?axe-core\.min\.js:12\), setuid_setgid \(test\.yml:56\)$/,
-];
+// Reuse the installer’s stable severity/rule/path identities. Line numbers are
+// evidence only, never allowlist identity. Reviewed cautions do not activate
+// force here; full-checkup never installs anything.
+export function evaluatePluginValidationReport(report, { sourceRoot = root } = {}) {
+  const evaluation = evaluateScannerReport(report, { sourceRoot });
+  return {
+    allowCheckup: evaluation.allowInstall,
+    reviewedCautions: evaluation.allowInstall && evaluation.useForce,
+    findings: evaluation.findings,
+    unreviewed: evaluation.unreviewed,
+    reason: evaluation.reason,
+  };
+}
 
 function runPluginValidation() {
   console.log('\n=== plugin validation ===');
-  const result = spawnSync('hermes', ['plugins', 'validate', '.', '--json'], {
+  const result = spawnHermesSync(['plugins', 'validate', '.', '--json'], {
     cwd: root,
     encoding: 'utf8',
     maxBuffer: 20 * 1024 * 1024,
@@ -187,189 +223,203 @@ function runPluginValidation() {
     report = null;
   }
 
-  if (report?.ok === true) {
-    console.log(output);
-    return;
-  }
-
-  const security = report?.checks?.find((check) => check.name === 'security scan');
-  const detail = String(security?.detail ?? '');
-  const otherFailures = (report?.checks ?? []).filter(
-    (check) => check.name !== 'security scan' && !check.ok,
-  );
-  const known = KNOWN_PLUGIN_SCAN_CAUTIONS.some((pattern) => pattern.test(detail));
-
-  if (report?.ok === false && otherFailures.length === 0 && known) {
-    console.log('KNOWN SCANNER CAUTIONS (reviewed, not failures):');
-    console.log(`  ${detail}`);
-    console.log('  axe-core.min.js:12 — minified single line; no file is read.');
-    console.log('  test.yml:56 — CI sets the setuid bit on Chrome\'s sandbox helper.');
-    console.log('  Any new or different critical finding fails the checkup.');
+  const decision = evaluatePluginValidationReport(report, { sourceRoot: root });
+  if (decision.allowCheckup) {
+    if (!decision.reviewedCautions) {
+      console.log(output);
+      return;
+    }
+    console.log('KNOWN SCANNER CAUTIONS (reviewed stable identities, not failures):');
+    for (const item of REVIEWED_SCANNER_FINDINGS) {
+      if (!decision.findings.includes(item.identity)) continue;
+      console.log(`  - ${item.finding}`);
+      console.log(`    ${item.reason}`);
+    }
+    console.log('  Line movement does not change identity; every different or additional identity fails.');
     return;
   }
 
   console.error(output);
-  console.error('\nFULL CHECKUP: FAIL at plugin validation');
+  console.error(`\nFULL CHECKUP: FAIL at plugin validation: ${decision.reason}`);
   process.exit(1);
 }
 
-const steps = [
-  ['installed plugin sync', 'node', ['scripts/sync-installed-plugin.mjs']],
-  ['official install preflight', 'node', ['scripts/install-official.mjs']],
-  ['npm test', 'npm', ['test']],
-  ['npm run check', 'npm', ['run', 'check']],
-  ['manifest validation', 'npm', ['run', 'validate:manifest']],
-  ['plugin validation', 'hermes', ['plugins', 'validate', '.', '--json']],
-  ['live E2E', 'npm', ['run', 'test:live:headless']],
-];
-for (const [name, command, args] of steps) {
-  if (name === 'plugin validation') runPluginValidation();
-  else runStep(name, command, args);
+export function selectFullCheckupChromeMode(hostHealth, allowTempChrome) {
+  if (hostHealth?.connected === true) return 'active';
+  return allowTempChrome === true ? 'temp' : 'blocked';
 }
 
-await isolatedMcpDiscovery();
+export async function main() {
+  if (allowYolo) {
+    console.error('WARNING: --allow-yolo explicitly bypasses normal review; current Hermes approval semantics are unverified.');
+  }
+  const steps = [
+    ['installed plugin sync', 'node', ['scripts/sync-installed-plugin.mjs']],
+    ['official install preflight', 'node', ['scripts/install-official.mjs']],
+    ['npm test', 'npm', ['test']],
+    ['npm run check', 'npm', ['run', 'check']],
+    ['manifest validation', 'npm', ['run', 'validate:manifest']],
+    ['plugin validation', 'hermes', ['plugins', 'validate', '.', '--json']],
+    ['live E2E', 'npm', ['run', 'test:live:headless']],
+  ];
+  for (const [name, command, args] of steps) {
+    if (name === 'plugin validation') runPluginValidation();
+    else runStep(name, command, args);
+  }
 
-let hostHealth = await ensureHostBridge();
-if (!hostHealth) {
-  console.error('\nFULL CHECKUP: FAIL — the host Hermes bridge on 8766 is not healthy.');
-  process.exit(1);
-}
+  await isolatedMcpDiscovery();
 
-if (hostHealth.connected !== true) {
-  console.log('\n=== WAITING FOR ACTIVE EXTENSION RECONNECT (up to 60s) ===');
-  const reconnected = await waitForConnected(8766, 60000);
-  if (reconnected) hostHealth = reconnected;
-}
-
-if (hostHealth.connected === true && hostHealth.extension?.version !== expectedVersion) {
-  console.error(`\nFULL CHECKUP: FAIL — active extension ${hostHealth.extension?.version ?? 'unknown'} != ${expectedVersion}; reload/refresh the Chrome extension or restart Chrome.`);
-  process.exit(1);
-}
-
-let tempChrome = null;
-let activeMode = 'active';
-if (hostHealth.connected === true) {
-  console.log('\n=== ACTIVE EXTENSION (bridge 8766 connected; skipping temporary Chrome) ===');
-} else if (allowTempChrome) {
-  console.log('\n=== WARNING: --allow-temp-chrome: temporary headless Chrome, not the active extension ===');
-  const launcherAttempt = await launchTempChrome();
-  if (launcherAttempt.paired) {
-    tempChrome = launcherAttempt;
-    activeMode = 'temp';
-    console.log('\n=== LAUNCHER (temporary headless Chrome paired to bridge 8766) ===');
-  } else {
-    console.error(`\nFULL CHECKUP: FAIL — active extension not connected and temporary Chrome pairing failed: ${launcherAttempt.error}`);
+  let hostHealth = await ensureHostBridge();
+  if (!hostHealth) {
+    console.error('\nFULL CHECKUP: FAIL — the host Hermes bridge on 8766 is not healthy.');
     process.exit(1);
   }
-} else {
-  console.error('\nFULL CHECKUP: FAIL — active extension not connected on 8766 after 60s. Start/connect the Chrome extension, or re-run with --allow-temp-chrome for an explicit headless fallback.');
-  process.exit(1);
-}
 
-async function launchTempChrome() {
-  const temp = await mkdtemp(path.join(tmpdir(), 'hermes-full-checkup-'));
-  const launcher = spawn(process.execPath, [
-    path.join('scripts', 'launch-chrome.mjs'),
-    '--headless',
-    '--profile', temp,
-    '--pair-token-file', tokenFile,
-    '--json',
-  ], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
-
-  return new Promise((resolve) => {
-    let output = '';
-    let stderr = '';
-    let done = false;
-    let timer;
-    const finish = (result) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      resolve(result);
-    };
-    timer = setTimeout(() => {
-      launcher.kill('SIGTERM');
-      finish({ paired: false, temp, launcher, error: 'launcher pairing timed out' });
-    }, 60000);
-    launcher.stdout.setEncoding('utf8');
-    launcher.stdout.on('data', (chunk) => {
-      output += chunk;
-      process.stdout.write(chunk);
-      if (output.includes('"status":"ready"') && output.includes('"paired":true')) {
-        finish({ paired: true, temp, launcher });
-      }
-    });
-    launcher.stderr.setEncoding('utf8');
-    launcher.stderr.on('data', (chunk) => {
-      stderr += chunk;
-      process.stderr.write(chunk);
-    });
-    launcher.once('error', (error) => finish({ paired: false, temp, launcher, error: error.message }));
-    launcher.once('exit', (code) => {
-      if (code !== 0) finish({ paired: false, temp, launcher, error: `launcher exited ${code}: ${stderr.slice(-500)}` });
-    });
-  });
-}
-
-async function stopTempChrome(launched) {
-  if (!launched) return;
-  if (launched.launcher.exitCode === null) {
-    const exited = new Promise((resolve) => launched.launcher.once('exit', resolve));
-    launched.launcher.kill('SIGTERM');
-    await Promise.race([exited, sleep(5000)]);
-    if (launched.launcher.exitCode === null) launched.launcher.kill('SIGKILL');
+  if (hostHealth.connected !== true) {
+    console.log('\n=== WAITING FOR ACTIVE EXTENSION RECONNECT (up to 60s) ===');
+    const reconnected = await waitForConnected(8766, 60000);
+    if (reconnected) hostHealth = reconnected;
   }
-  await removeTemp(launched.temp);
-}
 
-function runDefaultAgent(prompt) {
-  return new Promise((resolve) => {
-    const child = spawn('hermes', [
-      'chat', '-q', prompt,
-      '--yolo', '--format', 'text', '--max-turns', '10',
+  if (hostHealth.connected === true && hostHealth.extension?.version !== expectedVersion) {
+    console.error(`\nFULL CHECKUP: FAIL — active extension ${hostHealth.extension?.version ?? 'unknown'} != ${expectedVersion}; reload/refresh the Chrome extension or restart Chrome.`);
+    process.exit(1);
+  }
+
+  let tempChrome = null;
+  let activeMode = 'active';
+  const chromeMode = selectFullCheckupChromeMode(hostHealth, allowTempChrome);
+  if (chromeMode === 'active') {
+    console.log('\n=== ACTIVE EXTENSION (bridge 8766 connected; skipping temporary Chrome) ===');
+  } else if (chromeMode === 'temp') {
+    console.log('\n=== WARNING: --allow-temp-chrome: temporary headless Chrome, not the active extension ===');
+    const launcherAttempt = await launchTempChrome();
+    if (launcherAttempt.paired) {
+      tempChrome = launcherAttempt;
+      activeMode = 'temp';
+      console.log('\n=== LAUNCHER (temporary headless Chrome paired to bridge 8766) ===');
+    } else {
+      console.error(`\nFULL CHECKUP: FAIL — active extension not connected and temporary Chrome pairing failed: ${launcherAttempt.error}`);
+      process.exit(1);
+    }
+  } else {
+    console.error('\nFULL CHECKUP: FAIL — active extension not connected on 8766 after 60s. Start/connect the Chrome extension, or re-run with --allow-temp-chrome for an explicit headless fallback.');
+    process.exit(1);
+  }
+
+  async function launchTempChrome() {
+    const temp = await mkdtemp(path.join(tmpdir(), 'hermes-full-checkup-'));
+    const launcher = spawn(process.execPath, [
+      path.join('scripts', 'launch-chrome.mjs'),
+      '--headless',
+      '--profile', temp,
+      '--pair-token-file', tokenFile,
+      '--json',
     ], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = '';
-    let stderr = '';
-    let done = false;
-    const finish = (result) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      resolve(result);
-    };
-    const timer = setTimeout(() => {
-      child.kill('SIGTERM');
-      finish({ status: null, stdout, stderr, timedOut: true });
-    }, 180000);
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (chunk) => {
-      stdout += chunk;
-      process.stdout.write(chunk);
+
+    return new Promise((resolve) => {
+      let output = '';
+      let stderr = '';
+      let done = false;
+      let timer;
+      const finish = (result) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(result);
+      };
+      timer = setTimeout(() => {
+        launcher.kill('SIGTERM');
+        finish({ paired: false, temp, launcher, error: 'launcher pairing timed out' });
+      }, 60000);
+      launcher.stdout.setEncoding('utf8');
+      launcher.stdout.on('data', (chunk) => {
+        output += chunk;
+        process.stdout.write(chunk);
+        if (output.includes('"status":"ready"') && output.includes('"paired":true')) {
+          finish({ paired: true, temp, launcher });
+        }
+      });
+      launcher.stderr.setEncoding('utf8');
+      launcher.stderr.on('data', (chunk) => {
+        stderr += chunk;
+        process.stderr.write(chunk);
+      });
+      launcher.once('error', (error) => finish({ paired: false, temp, launcher, error: error.message }));
+      launcher.once('exit', (code) => {
+        if (code !== 0) finish({ paired: false, temp, launcher, error: `launcher exited ${code}: ${stderr.slice(-500)}` });
+      });
     });
-    child.stderr.setEncoding('utf8');
-    child.stderr.on('data', (chunk) => {
-      stderr += chunk;
-      process.stderr.write(chunk);
+  }
+
+  async function stopTempChrome(launched) {
+    if (!launched) return;
+    if (launched.launcher.exitCode === null) {
+      const exited = new Promise((resolve) => launched.launcher.once('exit', resolve));
+      launched.launcher.kill('SIGTERM');
+      await Promise.race([exited, sleep(5000)]);
+      if (launched.launcher.exitCode === null) launched.launcher.kill('SIGKILL');
+    }
+    await removeTemp(launched.temp);
+  }
+
+  function runDefaultAgent(prompt) {
+    return new Promise((resolve) => {
+      const child = spawnHermes(buildHermesChatArgs(prompt, { maxTurns: 10, allowYolo }), {
+        cwd: root,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let stdout = '';
+      let stderr = '';
+      let done = false;
+      const finish = (result) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(result);
+      };
+      const timer = setTimeout(() => {
+        child.kill('SIGTERM');
+        finish({ status: null, stdout, stderr, timedOut: true });
+      }, 180000);
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', (chunk) => {
+        stdout += chunk;
+        process.stdout.write(chunk);
+      });
+      child.stderr.setEncoding('utf8');
+      child.stderr.on('data', (chunk) => {
+        stderr += chunk;
+        process.stderr.write(chunk);
+      });
+      child.once('error', (error) => finish({ status: null, stdout, stderr: `${stderr}\n${error.message}` }));
+      child.once('exit', (code) => finish({ status: code, stdout, stderr }));
     });
-    child.once('error', (error) => finish({ status: null, stdout, stderr: `${stderr}\n${error.message}` }));
-    child.once('exit', (code) => finish({ status: code, stdout, stderr }));
+  }
+
+  const nonce = randomBytes(6).toString('hex');
+  const title = `Hermes Browser Full Checkup ${nonce}`;
+  const fixture = await startFixtureServer(title);
+  console.log('\n=== DEFAULT AGENT (host gateway, active paired extension) ===');
+  let chatResult;
+  try {
+    const prompt = buildDefaultAgentPrompt({ url: fixture.url });
+    chatResult = await runDefaultAgent(prompt);
+    if (chatResult.timedOut) console.error('\nFULL CHECKUP: default agent timed out.');
+  } finally {
+    await fixture.close();
+    await stopTempChrome(tempChrome);
+  }
+
+  const passed = chatResult?.status === 0 && new RegExp(title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(chatResult.stdout ?? '');
+  console.log(`\nFULL CHECKUP: ${passed ? 'PASS' : 'FAIL'} (default agent exit ${chatResult?.status ?? 'timeout/error'}, exact title ${passed ? 'yes' : 'no'}, fixture ${fixture.url}, active extension ${activeMode === 'active' ? 'yes' : 'temporary headless fallback (--allow-temp-chrome)'})`);
+  return passed ? 0 : 1;
+  }
+
+const invokedPath = process.argv[1] ? pathToFileURL(path.resolve(process.argv[1])).href : null;
+if (invokedPath === import.meta.url) {
+  main().then((code) => { process.exitCode = code; }).catch((error) => {
+    console.error(`FULL CHECKUP: FAIL — ${error.message}`);
+    process.exitCode = 1;
   });
 }
-
-const nonce = randomBytes(6).toString('hex');
-const title = `Hermes Browser Full Checkup ${nonce}`;
-const fixture = await startFixtureServer(title);
-console.log('\n=== DEFAULT AGENT (host gateway, active paired extension) ===');
-let chatResult;
-try {
-  const prompt = buildDefaultAgentPrompt({ url: fixture.url });
-  chatResult = await runDefaultAgent(prompt);
-  if (chatResult.timedOut) console.error('\nFULL CHECKUP: default agent timed out.');
-} finally {
-  await fixture.close();
-  await stopTempChrome(tempChrome);
-}
-
-const passed = chatResult?.status === 0 && new RegExp(title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(chatResult.stdout ?? '');
-console.log(`\nFULL CHECKUP: ${passed ? 'PASS' : 'FAIL'} (default agent exit ${chatResult?.status ?? 'timeout/error'}, exact title ${passed ? 'yes' : 'no'}, fixture ${fixture.url}, active extension ${activeMode === 'active' ? 'yes' : 'temporary headless fallback (--allow-temp-chrome)'})`);
-process.exit(passed ? 0 : 1);

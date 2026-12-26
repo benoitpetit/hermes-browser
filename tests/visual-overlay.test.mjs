@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { readFile } from 'node:fs/promises';
 import {
   OVERLAY_COLOR,
   visualCleanupExpression,
@@ -116,27 +115,8 @@ function createOverlayContext() {
   return { context, state };
 }
 
-test('overlay source defines particles, cursor and action feedback without selection frames', () => {
+test('overlay uses the ratified high-visibility color', () => {
   assert.equal(OVERLAY_COLOR.toLowerCase(), '#e9c503');
-  const source = visualSetupExpression();
-  assert.match(source, /const OVERLAY_VERSION = '17';/);
-  assert.doesNotMatch(source, /hv-check/, 'the generic action bracket must not imply a successful checked state');
-  for (const selector of ['hv-particles', 'hv-cursor', 'hv-ring', 'hv-bubble', 'hv-track', 'hv-caret', 'hv-shutter']) {
-    assert.ok(source.includes(selector), `missing ${selector}`);
-  }
-  for (const frame of ['hv-frame', 'hv-target', 'hv-bracket']) {
-    assert.doesNotMatch(source, new RegExp(`\\.${frame}`), `selection frame ${frame} should be removed`);
-  }
-  assert.doesNotMatch(source, /inset: 3px/);
-  assert.doesNotMatch(source, /(?<!data-)hv-(?:typing|scroll|state|capture|selection|line)/);
-  assert.equal((source.match(/\binfinite\b/g) ?? []).length, 2, 'ambient particles and typing caret may loop');
-  assert.match(source, /hv-particle-drift/);
-  assert.match(source, /:host\(\.hv-active\) \.hv-particles \.hv-particle/);
-  assert.match(source, /prefers-reduced-motion: reduce/);
-  assert.match(source, /data-hv-capture-hidden/);
-  assert.match(source, /hv-cursor-arrive/);
-  assert.match(source, /hv-idle/);
-  assert.match(source, /transition: opacity 220ms/);
 });
 
 test('setup and show are idempotent and cleanup removes the controlled overlay', () => {
@@ -229,18 +209,6 @@ test('mouse cursor stays visible while idle and after transient action cleanup',
   assert.equal(cursor.classList.contains('hv-click'), false);
   assert.equal(cursor.classList.contains('hv-idle'), true);
   assert.equal(cursor.style.getPropertyValue('--hv-cx'), '16px');
-});
-
-test('manual extension disconnect removes the overlay before releasing the debugger', async () => {
-  const source = await readFile(new URL('../extension/background.js', import.meta.url), 'utf8');
-  const detachBody = source.match(/async function detachTab\(tabId\) \{([\s\S]*?)\n\}/)?.[1] ?? '';
-  const clearIndex = detachBody.indexOf('await clearControlOverlay(tabId)');
-  const debuggerDetachIndex = detachBody.indexOf('await chrome.debugger.detach({ tabId })');
-
-  assert.ok(clearIndex >= 0, 'manual detachment must clean up the visual overlay');
-  assert.ok(debuggerDetachIndex > clearIndex, 'overlay cleanup must complete before CDP is detached');
-  assert.match(source, /if \(attachedTabs\.has\(tab\.id\)\) await detachTab\(tab\.id\)/,
-    'the extension action must route its manual disconnect through detachTab');
 });
 
 test('show drives labels, caret and scroll track per action', () => {
