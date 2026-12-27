@@ -6,6 +6,7 @@ import { inspectAllowlist } from './zip.mjs';
 export const EXTENSION_ALLOWLIST = Object.freeze([
   'actions.mjs',
   'background.js',
+  'batch.mjs',
   'bookmarks.mjs',
   'bridge-transport.mjs',
   'cookie-policy.mjs',
