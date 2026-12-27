@@ -275,6 +275,9 @@ const tabsTools = createTabsHandler({
   removeAttachedTab,
   detachTab,
   resolveRoutedTabId,
+  selectControl,
+  ensureAttached,
+  broadcastAttachedTabs,
 });
 let bridgeOnline = false;
 // SEC-13: true only after the server's auth_ok confirms the nonce+HMAC proof.
@@ -2128,23 +2131,7 @@ async function handleRequest(message) {
   }
 
   if (method === 'browser.select') {
-    if (typeof params.ref === 'string') {
-      const values = validateStringValues(params.values, { operation: 'browser.select', minLength: 1 });
-      const { tabId } = await resolveRoutedTabId(method, params);
-      return { tab_id: tabId, ...(await selectControl(tabId, String(params.ref), values, params.foreground === true)) };
-    }
-    if (!Number.isInteger(params.tab_id)) throw new Error('Provide tab_id from browser_tabs to select a tab.');
-    // SEC-09 consent path: attaching a tab on demand is the narrow select/attach
-    // flow and now requires explicit confirmation (coordinated with the server
-    // owner, who adds confirm to the browser_select_tab schema).
-    if (params.confirm !== true) throw new Error('browser.select requires confirm: true to attach a tab for control.');
-    const tab = await chrome.tabs.get(params.tab_id);
-    try { normalizeBrowserUrl(tab.url); } catch { throw new Error('This Chrome page cannot be selected for control. Choose a regular website or file tab.'); }
-    await ensureAttached(params.tab_id);
-    selectedTabId = params.tab_id;
-    await saveAttachedTabs();
-    await broadcastAttachedTabs();
-    return { tab_id: params.tab_id, selected: true, target_id: targetIdFor(params.tab_id) };
+    return tabsTools.select(params);
   }
 
   if (method === 'browser.detach') {

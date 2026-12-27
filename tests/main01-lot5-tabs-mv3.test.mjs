@@ -22,7 +22,7 @@ function directFixture(overrides = {}) {
     group: [], ungroup: [], discard: [], tabGroupsUpdate: [], saveAttachedTabs: 0,
     getTabMetadata: 0, attachActiveTab: [], summarizeTabRedacted: [], targetIdFor: [],
     assertTabsAttached: [], requireAttached: [], removeAttachedTab: [], detachTab: [],
-    resolveRoutedTabId: [],
+    resolveRoutedTabId: [], selectControl: [], ensureAttached: [], broadcastAttachedTabs: 0,
   };
   const store = new Map((overrides.tabs ?? [TAB_A, TAB_B]).map((tab) => [tab.id, { ...tab }]));
   let nextId = 100;
@@ -142,10 +142,22 @@ function directFixture(overrides = {}) {
     },
     resolveRoutedTabId: async (method, params) => {
       calls.resolveRoutedTabId.push({ method, params });
-      const tabId = params.tab_id;
+      // Mirrors the real fallback: without tab_id the selected attached tab wins.
+      const tabId = params.tab_id ?? selected;
       if (!attachedTabs.has(tabId)) throw new Error('not attached');
       return { tabId, guard: null };
     },
+    selectControl: async (...args) => {
+      calls.selectControl.push(args);
+      return { ref: args[1], selected: [{ value: 'a', label: 'A' }] };
+    },
+    ensureAttached: async (id) => {
+      calls.ensureAttached.push(id);
+      attachedTabs.set(id, true);
+      attachedTargets.set(id, `TARGET_${id}`);
+      return id;
+    },
+    broadcastAttachedTabs: async () => { calls.broadcastAttachedTabs += 1; },
   };
   const handler = createTabsHandler(deps);
   return { calls, deps, handler, store, attachedTabs, attachedTargets, getSelected: () => selected };
@@ -366,4 +378,47 @@ test('L5S7 search filters by query, window, and incognito, and limits the rows',
 
   const incognito = await f.handler.search({ incognito: true });
   assert.deepEqual(incognito.tabs, [], 'no incognito tabs in the fixture');
+});
+
+test('L5S8 select ref branch validates values, routes, and delegates to selectControl', async () => {
+  const invalid = directFixture();
+  await assert.rejects(invalid.handler.select({ ref: 'e1', values: 'nope' }), /values is required and must be an array/);
+  assert.equal(invalid.calls.resolveRoutedTabId.length, 0, 'validation precedes routing');
+
+  const f = directFixture({ attached: [1] });
+  const result = await f.handler.select({ ref: 'e1', values: ['a'] });
+  assert.deepEqual(result, { tab_id: 1, ref: 'e1', selected: [{ value: 'a', label: 'A' }] });
+  assert.deepEqual(f.calls.resolveRoutedTabId, [{ method: 'browser.select', params: { ref: 'e1', values: ['a'] } }]);
+  assert.deepEqual(f.calls.selectControl, [[1, 'e1', ['a'], false]]);
+
+  const foreground = directFixture({ attached: [1] });
+  await foreground.handler.select({ ref: 'e1', values: ['a'], foreground: true });
+  assert.deepEqual(foreground.calls.selectControl, [[1, 'e1', ['a'], true]]);
+});
+
+test('L5S8 select tab_id branch validates, checks the page, and runs the consent attach flow', async () => {
+  const invalid = directFixture();
+  await assert.rejects(invalid.handler.select({ tab_id: 'x', confirm: true }), /Provide tab_id from browser_tabs/);
+
+  const unconfirmed = directFixture();
+  await assert.rejects(unconfirmed.handler.select({ tab_id: 1 }), /requires confirm: true to attach a tab/);
+  assert.equal(unconfirmed.calls.ensureAttached.length, 0, 'the confirm check precedes the attach');
+
+  const missing = directFixture();
+  await assert.rejects(missing.handler.select({ tab_id: 99, confirm: true }), /No tab with id: 99/);
+
+  const chromePage = directFixture({
+    tabs: [{ id: 2, url: 'chrome://extensions', title: 'Ext', active: false, windowId: 1, groupId: -1 }],
+  });
+  await assert.rejects(chromePage.handler.select({ tab_id: 2, confirm: true }), /cannot be selected for control/);
+  assert.equal(chromePage.calls.ensureAttached.length, 0, 'the URL check precedes the attach');
+
+  const f = directFixture();
+  const result = await f.handler.select({ tab_id: 1, confirm: true });
+  assert.deepEqual(result, { tab_id: 1, selected: true, target_id: 'TARGET_1' });
+  assert.deepEqual(f.calls.ensureAttached, [1]);
+  assert.equal(f.getSelected(), 1, 'the tab becomes the selection');
+  assert.equal(f.calls.saveAttachedTabs, 1);
+  assert.equal(f.calls.broadcastAttachedTabs, 1);
+  assert.equal(f.attachedTabs.has(1), true);
 });

@@ -89,6 +89,21 @@ function createSyntheticControl(definition = {}) {
       return true;
     },
   };
+  // Opt-in select options (lot 5 slice 5.8): selectControl iterates
+  // el.options and reads el.selectedOptions. Defined AFTER construction via
+  // defineProperty: an object-literal spread would invoke an accessor getter
+  // once and freeze the initial selection as a plain data property.
+  if (Array.isArray(definition.options)) {
+    element.options = definition.options.map((option) => ({
+      value: String(option.value ?? ''),
+      label: String(option.label ?? option.value ?? ''),
+      selected: option.selected === true,
+    }));
+    Object.defineProperty(element, 'selectedOptions', {
+      configurable: true,
+      get() { return this.options.filter((option) => option.selected); },
+    });
+  }
   return element;
 }
 

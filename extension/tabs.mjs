@@ -1,4 +1,4 @@
-import { chooseDefaultTabId, normalizeBrowserUrl, waitForTabUrl } from './helpers.mjs';
+import { chooseDefaultTabId, normalizeBrowserUrl, validateStringValues, waitForTabUrl } from './helpers.mjs';
 import { assertUniqueTabIds, requireValidTabIds } from './tab-policy.mjs';
 
 /** MV3 tabs domain (browser.tabs and the tabs.* pre-switch operations), composed into background.js dispatch. selectedTabId stays owned by background.js and is accessed through the injected getters/setter. */
@@ -19,6 +19,9 @@ export function createTabsHandler({
   removeAttachedTab,
   detachTab,
   resolveRoutedTabId,
+  selectControl,
+  ensureAttached,
+  broadcastAttachedTabs,
 } = {}) {
   for (const [name, dependency] of Object.entries({
     chromeTabs,
@@ -37,6 +40,9 @@ export function createTabsHandler({
     removeAttachedTab,
     detachTab,
     resolveRoutedTabId,
+    selectControl,
+    ensureAttached,
+    broadcastAttachedTabs,
   })) {
     if (dependency == null) throw new TypeError(`${name} is required.`);
   }
@@ -184,6 +190,26 @@ export function createTabsHandler({
       });
       const selectedTabId = getSelectedTabId();
       return { tabs: rows.slice(0, Math.min(100, Math.max(1, Number(params.limit) || 50))).map((tab) => summarizeTabRedacted(tab, { selectedTabId, attached: attachedTabs.has(tab.id), targetId: targetIdFor(tab.id) })) };
+    },
+
+    async select(params = {}) {
+      if (typeof params.ref === 'string') {
+        const values = validateStringValues(params.values, { operation: 'browser.select', minLength: 1 });
+        const { tabId } = await resolveRoutedTabId('browser.select', params);
+        return { tab_id: tabId, ...(await selectControl(tabId, String(params.ref), values, params.foreground === true)) };
+      }
+      if (!Number.isInteger(params.tab_id)) throw new Error('Provide tab_id from browser_tabs to select a tab.');
+      // SEC-09 consent path: attaching a tab on demand is the narrow select/attach
+      // flow and now requires explicit confirmation (coordinated with the server
+      // owner, who adds confirm to the browser_select_tab schema).
+      if (params.confirm !== true) throw new Error('browser.select requires confirm: true to attach a tab for control.');
+      const tab = await chromeTabs.get(params.tab_id);
+      try { normalizeBrowserUrl(tab.url); } catch { throw new Error('This Chrome page cannot be selected for control. Choose a regular website or file tab.'); }
+      await ensureAttached(params.tab_id);
+      setSelectedTabId(params.tab_id);
+      await saveAttachedTabs();
+      await broadcastAttachedTabs();
+      return { tab_id: params.tab_id, selected: true, target_id: targetIdFor(params.tab_id) };
     },
   };
 }
