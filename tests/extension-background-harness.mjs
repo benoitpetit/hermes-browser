@@ -62,6 +62,11 @@ function createSyntheticControl(definition = {}) {
     files: [],
     events: [],
     scrollCalls: 0,
+    // Opt-in checked state (lot 5 slice 5.4): setChecked's fallback assigns
+    // el.checked only when 'checked' in el, so checkbox fixtures must declare
+    // it. Absent unless the definition owns the key, leaving every prior
+    // fixture byte-identical.
+    ...(Object.hasOwn(definition, 'checked') ? { checked: definition.checked === true } : {}),
     rect: { x: 10, y: 10, width: 200, height: 24, ...(definition.rect ?? {}) },
     style: { visibility: 'visible', display: 'block', opacity: '1', ...(definition.style ?? {}) },
     getAttribute(name) {
@@ -70,6 +75,13 @@ function createSyntheticControl(definition = {}) {
       if (name === 'name') return this.name || null;
       return Object.hasOwn(attributes, name) ? String(attributes[name]) : null;
     },
+    // Additive DOM surface for action-domain dispatch tests (lot 5 slice 5.4):
+    // background fill/click paths call el.focus()/el.click() and link detection
+    // calls el.hasAttribute(). None of these existed before; no prior test
+    // depended on their absence.
+    hasAttribute(name) { return this.getAttribute(name) !== null; },
+    focus() { this.focused = true; },
+    click() { this.dispatchEvent(new SyntheticEvent('click', { bubbles: true })); },
     getBoundingClientRect() { return { ...this.rect }; },
     scrollIntoView() { this.scrollCalls += 1; },
     dispatchEvent(event) {

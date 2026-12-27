@@ -4,6 +4,7 @@ import { inspectAllowlist } from './zip.mjs';
 // Explicit release inputs. Adding a file to a directory does not add it to a
 // release; the corresponding reviewed list entry is required.
 export const EXTENSION_ALLOWLIST = Object.freeze([
+  'actions.mjs',
   'background.js',
   'bookmarks.mjs',
   'bridge-transport.mjs',
