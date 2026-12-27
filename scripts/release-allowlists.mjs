@@ -13,6 +13,7 @@ export const EXTENSION_ALLOWLIST = Object.freeze([
   'cookies.mjs',
   'downloads.mjs',
   'emulation.mjs',
+  'extension-misc.mjs',
   'frame-targets.mjs',
   'helpers.mjs',
   'history.mjs',

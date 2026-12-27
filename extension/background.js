@@ -84,6 +84,7 @@ import { createObserveHandler } from './observe.mjs';
 import { createBatchHandler } from './batch.mjs';
 import { createTabsHandler } from './tabs.mjs';
 import { createTabGroupsHandler } from './tab-groups.mjs';
+import { createMiscHandler } from './extension-misc.mjs';
 
 let bridgePort = DEFAULT_BRIDGE_PORT;
 let BRIDGE_URL = bridgeWebSocketUrl(bridgePort);
@@ -288,6 +289,15 @@ const tabGroupsTools = createTabGroupsHandler({
   chromeTabs: chrome.tabs,
   chromeTabGroups: chrome.tabGroups,
   resolveRoutedTabId,
+});
+// Extension-level misc tools (browser.extension, browser.watch.events_*):
+// chrome.runtime and chrome.tabs are injected, and the eventStreamTabs Set is
+// shared by reference with the event-streaming handler.
+const miscTools = createMiscHandler({
+  runtime: chrome.runtime,
+  chromeTabs: chrome.tabs,
+  resolveRoutedTabId,
+  eventStreamTabs,
 });
 let bridgeOnline = false;
 // SEC-13: true only after the server's auth_ok confirms the nonce+HMAC proof.
@@ -1928,14 +1938,10 @@ async function handleRequest(message) {
   assertSec13PolicyConfirmed(sec13Policy, params);
 
   if (method === 'browser.watch.events_start') {
-    const { tabId } = await resolveRoutedTabId(method, params);
-    eventStreamTabs.add(tabId);
-    return { tab_id: tabId, mode: 'events', streaming: true };
+    return miscTools.watchStart(params);
   }
   if (method === 'browser.watch.events_stop') {
-    const { tabId } = await resolveRoutedTabId(method, params);
-    eventStreamTabs.delete(tabId);
-    return { tab_id: tabId, mode: 'events', streaming: false };
+    return miscTools.watchStop(params);
   }
 
   if (method === 'browser.trace') {
@@ -1944,30 +1950,7 @@ async function handleRequest(message) {
   }
 
   if (method === 'browser.extension') {
-    const action = params.action ?? 'status';
-    if (action === 'status') {
-      const manifest = chrome.runtime.getManifest();
-      return {
-        id: chrome.runtime.id,
-        name: String(manifest.name ?? ''),
-        version: String(manifest.version ?? ''),
-        manifest_version: Number(manifest.manifest_version ?? 0),
-        reload_available: true,
-        manual_reload_required: true,
-      };
-    }
-    if (action === 'open_page') {
-      if (params.confirm !== true) throw new Error('browser_extension open_page requires confirm: true.');
-      const url = `chrome://extensions/?id=${chrome.runtime.id}`;
-      const tab = await chrome.tabs.create({ url, active: true });
-      return { opened: true, tab_id: tab.id ?? null, url, manual_reload_required: true };
-    }
-    if (action === 'reload') {
-      if (params.confirm !== true) throw new Error('browser_extension reload requires confirm: true.');
-      setTimeout(() => chrome.runtime.reload(), 500);
-      return { reloading: true, confirm: true, note: 'The extension will reload and reconnect; active extension state resets.' };
-    }
-    throw new Error('browser_extension action must be status, open_page, or reload.');
+    return miscTools.extension(params);
   }
 
   if (method === 'browser.tab_groups') {
