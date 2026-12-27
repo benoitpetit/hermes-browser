@@ -263,6 +263,7 @@ let selectedTabId = null;
 const tabsTools = createTabsHandler({
   chromeTabs: chrome.tabs,
   chromeTabGroups: chrome.tabGroups,
+  chromeWindows: chrome.windows,
   attachedTabs,
   attachedTargets,
   getSelectedTabId: () => selectedTabId,
@@ -2030,20 +2031,10 @@ async function handleRequest(message) {
   const { tabId, guard } = await resolveRoutedTabId(method, params);
   switch (method) {
     case 'browser.activate':
-    case 'browser.tabs.focus': {
-      const tab = await chrome.tabs.get(tabId);
-      await chrome.windows.update(tab.windowId, { focused: true });
-      await chrome.tabs.update(tabId, { active: true });
-      selectedTabId = tabId;
-      await saveAttachedTabs();
-      await broadcastAttachedTabs();
-      return { tab_id: tabId, activated: true };
-    }
-    case 'browser.detach': {
-      if (!attachedTabs.has(tabId)) return { tab_id: tabId, attached: false };
-      await detachTab(tabId);
-      return { tab_id: tabId, attached: false };
-    }
+    case 'browser.tabs.focus':
+      return tabsTools.focus(tabId);
+    case 'browser.detach':
+      return tabsTools.detach(tabId);
     case 'browser.pdf':
       return pdfTools.render(tabId, params);
     case 'browser.snapshot':

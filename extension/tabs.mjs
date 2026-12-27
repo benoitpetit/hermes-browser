@@ -5,6 +5,7 @@ import { assertUniqueTabIds, requireValidTabIds } from './tab-policy.mjs';
 export function createTabsHandler({
   chromeTabs,
   chromeTabGroups,
+  chromeWindows,
   attachedTabs,
   attachedTargets,
   getSelectedTabId,
@@ -26,6 +27,7 @@ export function createTabsHandler({
   for (const [name, dependency] of Object.entries({
     chromeTabs,
     chromeTabGroups,
+    chromeWindows,
     attachedTabs,
     attachedTargets,
     getSelectedTabId,
@@ -210,6 +212,22 @@ export function createTabsHandler({
       await saveAttachedTabs();
       await broadcastAttachedTabs();
       return { tab_id: params.tab_id, selected: true, target_id: targetIdFor(params.tab_id) };
+    },
+
+    async focus(tabId) {
+      const tab = await chromeTabs.get(tabId);
+      await chromeWindows.update(tab.windowId, { focused: true });
+      await chromeTabs.update(tabId, { active: true });
+      setSelectedTabId(tabId);
+      await saveAttachedTabs();
+      await broadcastAttachedTabs();
+      return { tab_id: tabId, activated: true };
+    },
+
+    async detach(tabId) {
+      if (!attachedTabs.has(tabId)) return { tab_id: tabId, attached: false };
+      await detachTab(tabId);
+      return { tab_id: tabId, attached: false };
     },
   };
 }

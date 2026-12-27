@@ -23,6 +23,7 @@ function directFixture(overrides = {}) {
     getTabMetadata: 0, attachActiveTab: [], summarizeTabRedacted: [], targetIdFor: [],
     assertTabsAttached: [], requireAttached: [], removeAttachedTab: [], detachTab: [],
     resolveRoutedTabId: [], selectControl: [], ensureAttached: [], broadcastAttachedTabs: 0,
+    windowsUpdate: [],
   };
   const store = new Map((overrides.tabs ?? [TAB_A, TAB_B]).map((tab) => [tab.id, { ...tab }]));
   let nextId = 100;
@@ -103,6 +104,12 @@ function directFixture(overrides = {}) {
   const deps = {
     chromeTabs,
     chromeTabGroups,
+    chromeWindows: {
+      update: async (windowId, props) => {
+        calls.windowsUpdate.push({ windowId, props });
+        return { id: windowId, ...props };
+      },
+    },
     attachedTabs,
     attachedTargets,
     getSelectedTabId: () => selected,
@@ -421,4 +428,29 @@ test('L5S8 select tab_id branch validates, checks the page, and runs the consent
   assert.equal(f.calls.saveAttachedTabs, 1);
   assert.equal(f.calls.broadcastAttachedTabs, 1);
   assert.equal(f.attachedTabs.has(1), true);
+});
+
+test('L5S11 focus activates the resolved tab, focuses its window, and moves the selection', async () => {
+  const f = directFixture({ attached: [2] });
+  const result = await f.handler.focus(2);
+  assert.deepEqual(result, { tab_id: 2, activated: true });
+  assert.deepEqual(f.calls.get, [2]);
+  assert.deepEqual(f.calls.windowsUpdate, [{ windowId: 1, props: { focused: true } }]);
+  assert.deepEqual(f.calls.update, [{ id: 2, props: { active: true } }]);
+  assert.equal(f.getSelected(), 2, 'focus moves the selection');
+  assert.equal(f.calls.saveAttachedTabs, 1);
+  assert.equal(f.calls.broadcastAttachedTabs, 1);
+});
+
+test('L5S11 detach detaches attached tabs and no-ops on unattached ones', async () => {
+  const f = directFixture({ attached: [1] });
+  const result = await f.handler.detach(1);
+  assert.deepEqual(result, { tab_id: 1, attached: false });
+  assert.deepEqual(f.calls.detachTab, [1]);
+  assert.equal(f.attachedTabs.has(1), false);
+
+  const idle = directFixture();
+  const idleResult = await idle.handler.detach(1);
+  assert.deepEqual(idleResult, { tab_id: 1, attached: false });
+  assert.equal(idle.calls.detachTab.length, 0, 'an unattached tab is not detached again');
 });

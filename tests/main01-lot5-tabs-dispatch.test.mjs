@@ -219,3 +219,34 @@ test('L5S7 dispatch characterization: managed tabs methods all require confirm',
     );
   }
 });
+
+test('L5S11 dispatch characterization: tabs focus/activate are transient, attach-enforced, and move the selection', async () => {
+  const env = await tabsEnv();
+  await assert.rejects(env.request('browser.tabs.focus', { tab_id: 2 }), /not attached/i);
+  await selectTab(env, 2);
+  await selectTab(env, 1);
+  const focused = await env.request('browser.tabs.focus', { tab_id: 2 });
+  assert.deepEqual(focused, { tab_id: 2, activated: true });
+  assert.equal(env.state.tabs.get(2).active, true, 'the focused tab becomes active');
+  const rows = await env.request('browser.tabs', {});
+  assert.equal(rows[1].selected, true, 'focus moves the selection');
+  assert.equal(rows[0].selected, false);
+  const activated = await env.request('browser.activate', { tab_id: 2 });
+  assert.deepEqual(activated, { tab_id: 2, activated: true });
+});
+
+test('L5S11 dispatch characterization: detach is confirm-gated, validated, and idempotent', async () => {
+  const env = await tabsEnv();
+  await assert.rejects(
+    env.request('browser.detach', { tab_id: 1 }),
+    (error) => error?.code === 'CONFIRM_REQUIRED',
+  );
+  await assert.rejects(env.request('browser.detach', { tab_id: 0, confirm: true }), /Provide tab_id from browser_tabs to detach/);
+  await assert.rejects(env.request('browser.detach', { tab_id: 99, confirm: true }), /no longer exists/);
+  await selectTab(env, 1);
+  const detached = await env.request('browser.detach', { tab_id: 1, confirm: true });
+  assert.deepEqual(detached, { tab_id: 1, attached: false });
+  await assert.rejects(env.request('browser.tabs.pin', { tab_id: 1 }), /not attached/i, 'the tab is really detached');
+  const again = await env.request('browser.detach', { tab_id: 1, confirm: true });
+  assert.deepEqual(again, { tab_id: 1, attached: false }, 'detaching an unattached tab is a no-op');
+});
