@@ -13,12 +13,10 @@ import {
   redactUrl,
   summarizeTab,
   reconcileSelectedTabId,
-  chooseDefaultTabId,
   validateBatchSteps,
   validateStringValues,
   ensureTabForeground,
   mouseButtonBits,
-  waitForTabUrl,
 } from './helpers.mjs';
 import {
   assertSec13BatchConfirmed,
@@ -31,7 +29,6 @@ import {
   operationEnforcement,
   resolveOperationTab,
   assertUniqueTabIds,
-  requireValidTabIds,
   createAttachedTabGuard,
   ENFORCEMENT_BROWSER,
 } from './tab-policy.mjs';
@@ -85,6 +82,7 @@ import { createNavigationHandler } from './navigation.mjs';
 import { createActionHandler } from './actions.mjs';
 import { createObserveHandler } from './observe.mjs';
 import { createBatchHandler } from './batch.mjs';
+import { createTabsHandler } from './tabs.mjs';
 
 let bridgePort = DEFAULT_BRIDGE_PORT;
 let BRIDGE_URL = bridgeWebSocketUrl(bridgePort);
@@ -254,6 +252,30 @@ let keepAliveTimer = null;
 let reconnectDelay = 1000;
 let connecting = false;
 let selectedTabId = null;
+// Tabs domain: chrome.tabs/chrome.tabGroups are injected as chromeTabs/
+// chromeTabGroups (the baseline's local `const tabs` query results would
+// shadow a `tabs` dep). selectedTabId is a mutable module-level `let`, so it
+// is accessed through the injected getter/setter closures. The attach/detach
+// helpers stay here (shared with the select/detach consent paths and the
+// event handlers) and are passed by reference.
+const tabsTools = createTabsHandler({
+  chromeTabs: chrome.tabs,
+  chromeTabGroups: chrome.tabGroups,
+  attachedTabs,
+  attachedTargets,
+  getSelectedTabId: () => selectedTabId,
+  setSelectedTabId: (id) => { selectedTabId = id; },
+  saveAttachedTabs,
+  getTabMetadata,
+  attachActiveTab,
+  summarizeTabRedacted,
+  targetIdFor,
+  assertTabsAttached,
+  requireAttached,
+  removeAttachedTab,
+  detachTab,
+  resolveRoutedTabId,
+});
 let bridgeOnline = false;
 // SEC-13: true only after the server's auth_ok confirms the nonce+HMAC proof.
 // An open socket alone is NOT an authorized bridge, so status reporting must
@@ -2057,136 +2079,34 @@ async function handleRequest(message) {
   }
 
   if (method === 'browser.tabs') {
-    const tabs = await chrome.tabs.query({});
-    const nextSelectedTabId = chooseDefaultTabId(selectedTabId, tabs);
-    if (selectedTabId !== nextSelectedTabId) {
-      selectedTabId = nextSelectedTabId;
-      await saveAttachedTabs();
-    }
-    return getTabMetadata();
+    return tabsTools.list();
   }
   if (method === 'browser.tabs.open') {
-    const url = normalizeBrowserUrl(params.url ?? 'about:blank');
-    const tab = await chrome.tabs.create({ url, active: params.focus !== false });
-    selectedTabId = tab.id;
-    await waitForTabUrl({ tabId: tab.id, url, getTab: (id) => chrome.tabs.get(id), timeoutMs: 3000 });
-    await attachActiveTab(tab);
-    return summarizeTabRedacted(await chrome.tabs.get(tab.id), { selectedTabId, attached: true, targetId: targetIdFor(tab.id) });
+    return tabsTools.open(params);
   }
   if (method === 'browser.tabs.group' || method === 'browser.tabs.ungroup') {
-    const tabIds = requireValidTabIds(params.tab_ids, { method });
-    const openTabs = await Promise.all(tabIds.map((id) => chrome.tabs.get(id).catch(() => null)));
-    if (openTabs.some((tab) => !tab)) throw new Error('One or more requested tabs no longer exist.');
-    await assertTabsAttached(tabIds, method);
-    if (method === 'browser.tabs.ungroup') {
-      await chrome.tabs.ungroup(tabIds);
-      return { tab_ids: tabIds, ungrouped: true };
-    }
-    const groupId = await chrome.tabs.group({ tabIds });
-    const groupUpdate = { title: String(params.title ?? 'Hermes task').slice(0, 80) };
-    if (params.color !== undefined) groupUpdate.color = params.color;
-    if (params.collapsed !== undefined) groupUpdate.collapsed = params.collapsed !== false;
-    await chrome.tabGroups.update(groupId, groupUpdate);
-    return { tab_ids: tabIds, group_id: groupId };
+    return tabsTools.group(method, params);
   }
   if (method === 'browser.tabs.close') {
-    if (!Number.isInteger(params.tab_id) || params.tab_id < 1) throw new Error('Provide a positive integer tab_id from browser_tabs.');
-    // Fail closed on duplicate/ambiguous tab ids before closing anything.
-    assertUniqueTabIds(await chrome.tabs.query({}));
-    await chrome.tabs.get(params.tab_id);
-    requireAttached(params.tab_id);
-    await chrome.tabs.remove(params.tab_id);
-    if (attachedTabs.has(params.tab_id)) removeAttachedTab(params.tab_id);
-    return { tab_id: params.tab_id, closed: true };
+    return tabsTools.close(params);
   }
   if (method === 'browser.tabs.pin' || method === 'browser.tabs.unpin') {
-    const { tabId } = await resolveRoutedTabId(method, params);
-    const pinned = method === 'browser.tabs.pin';
-    await chrome.tabs.update(tabId, { pinned });
-    return { tab_id: tabId, pinned };
+    return tabsTools.pin(method, params);
   }
   if (method === 'browser.tabs.duplicate') {
-    const { tabId } = await resolveRoutedTabId(method, params);
-    const duplicated = await chrome.tabs.duplicate(tabId);
-    // SEC-09: the source tab must be attached, but the new copy is NOT
-    // auto-attached (attach-on-demand is reserved for the select/open consent
-    // paths). Report its real attachment state and stable target id.
-    return {
-      tab_id: tabId,
-      new_tab_id: duplicated.id,
-      tab: summarizeTabRedacted(await chrome.tabs.get(duplicated.id), { selectedTabId, attached: attachedTabs.has(duplicated.id), targetId: attachedTargets.get(duplicated.id) ?? null }),
-    };
+    return tabsTools.duplicate(params);
   }
   if (method === 'browser.tabs.move') {
-    const { tabId } = await resolveRoutedTabId(method, params);
-    const move = {};
-    if (params.window_id !== undefined) {
-      if (!Number.isInteger(params.window_id) || params.window_id < 1) throw new Error('window_id must be a positive tab window id.');
-      move.windowId = params.window_id;
-    }
-    if (params.index !== undefined) {
-      if (!Number.isInteger(params.index) || params.index < -1 || params.index > 100000) throw new Error('index must be -1 (append) or between 0 and 100000.');
-      move.index = params.index;
-    }
-    if (move.windowId === undefined && move.index === undefined) throw new Error('Provide window_id and/or index to move a tab.');
-    const moved = await chrome.tabs.move(tabId, move);
-    return { tab_id: tabId, window_id: moved.windowId, index: moved.index };
+    return tabsTools.move(params);
   }
   if (method === 'browser.tabs.close_many') {
-    const tabIds = requireValidTabIds(params.tab_ids, { method });
-    const openTabs = await Promise.all(tabIds.map((id) => chrome.tabs.get(id).catch(() => null)));
-    if (openTabs.some((tab) => !tab)) throw new Error('One or more requested tabs no longer exist.');
-    await assertTabsAttached(tabIds, method);
-    await chrome.tabs.remove(tabIds);
-    for (const tabId of tabIds) if (attachedTabs.has(tabId)) removeAttachedTab(tabId);
-    return { closed: tabIds.length, tab_ids: tabIds };
+    return tabsTools.closeMany(params);
   }
   if (method === 'browser.tabs.discard' || method === 'browser.tabs.restore') {
-    const rawIds = Array.isArray(params.tab_ids) ? params.tab_ids : (params.tab_id !== undefined && params.tab_id !== null ? [params.tab_id] : []);
-    const tabIds = requireValidTabIds(rawIds, { method });
-    const existingTabs = await chrome.tabs.query({});
-    const existingIds = new Set(existingTabs.map((tab) => tab.id));
-    const missingIds = tabIds.filter((id) => !existingIds.has(id));
-    if (missingIds.length) {
-      return { restored: 0, discarded: 0, tab_ids: tabIds, missing_ids: missingIds };
-    }
-    if (method === 'browser.tabs.discard') {
-      // Arbitrary operation on live tabs: require attached/approved, then
-      // detach + discard. Use the stable id Chrome returns; never re-map by
-      // URL/title heuristics (adversarial review: URL mapping can pick wrong tab).
-      await assertTabsAttached(tabIds, method);
-      const discardedIds = [];
-      const replaced = [];
-      for (const tabId of tabIds) {
-        if (attachedTabs.has(tabId)) await detachTab(tabId);
-        const discarded = await chrome.tabs.discard(tabId).catch(() => null);
-        const discardedId = Number.isInteger(discarded?.id) ? discarded.id : tabId;
-        discardedIds.push(discardedId);
-        if (discardedId !== tabId) replaced.push({ from: tabId, to: discardedId });
-      }
-      return { discarded: discardedIds.length, tab_ids: discardedIds, requested_tab_ids: tabIds, replaced, attached: false, note: 'Discarded tabs are detached; re-select with browser_select_tab before control.' };
-    }
-    // restore: re-activate DISCARDED tabs and return them UNATTACHED. Discarded
-    // tabs are detached, so restore neither requires nor performs an attach; the
-    // operator explicitly selects afterward (SEC-09 gates all later operations).
-    // Only currently-discarded tabs are restored; stable ids come from Chrome.
-    const restoredIds = [];
-    for (const tabId of tabIds) {
-      const tab = existingTabs.find((entry) => entry.id === tabId);
-      if (!tab || tab.discarded !== true) continue;
-      await chrome.tabs.update(tabId, { active: true }).catch(() => {});
-      restoredIds.push(tabId);
-    }
-    return { restored: restoredIds.length, tab_ids: restoredIds, attached: false, note: 'Restored tabs are NOT attached; call browser_select_tab (confirm: true) to attach before control.' };
+    return tabsTools.discardRestore(method, params);
   }
   if (method === 'browser.tabs.search') {
-    const query = String(params.query ?? '').trim().toLowerCase();
-    const tabs = await chrome.tabs.query({ windowId: Number.isInteger(params.window_id) ? params.window_id : undefined });
-    const rows = tabs.filter((tab) => {
-      if (params.incognito !== undefined && tab.incognito !== Boolean(params.incognito)) return false;
-      return !query || String(tab.title ?? '').toLowerCase().includes(query) || String(tab.url ?? '').toLowerCase().includes(query);
-    });
-    return { tabs: rows.slice(0, Math.min(100, Math.max(1, Number(params.limit) || 50))).map((tab) => summarizeTabRedacted(tab, { selectedTabId, attached: attachedTabs.has(tab.id), targetId: targetIdFor(tab.id) })) };
+    return tabsTools.search(params);
   }
   if (method === 'browser.downloads') {
     return downloadTools.list(params);

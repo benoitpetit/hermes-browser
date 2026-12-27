@@ -42,6 +42,7 @@ export const EXTENSION_ALLOWLIST = Object.freeze([
   'storage-kv-handler.mjs',
   'storage-kv.mjs',
   'tab-policy.mjs',
+  'tabs.mjs',
   'upload-policy.mjs',
   'url-policy.mjs',
   'visual-actions.mjs',
