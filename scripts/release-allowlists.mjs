@@ -24,6 +24,7 @@ export const EXTENSION_ALLOWLIST = Object.freeze([
   'navigation.mjs',
   'network-conditions.mjs',
   'network-intercept.mjs',
+  'observe.mjs',
   'options.html',
   'options.js',
   'page-controls.mjs',

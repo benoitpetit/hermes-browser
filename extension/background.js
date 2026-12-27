@@ -11,8 +11,6 @@ import {
   normalizeBrowserUrl,
   normalizeKeyChord,
   redactBodyText,
-  previewResponseBody,
-  isResponseBodyPreviewTruncated,
   redactUrl,
   summarizeTab,
   reconcileSelectedTabId,
@@ -42,9 +40,7 @@ import { assertHttpOnlyUrl } from './url-policy.mjs';
 import { redactTitleText, redactTabRecord } from './metadata-policy.mjs';
 import { computeBridgeProof, sendBridgeMessage } from './bridge-transport.mjs';
 import {
-  clearRequestLog,
   createRequestLog,
-  recentRequests,
   recordRequest as recordLogRequest,
 } from './request-log.mjs';
 import { collectPage } from './page-controls.mjs';
@@ -88,7 +84,7 @@ import { createNetworkInterceptHandler } from './network-intercept.mjs';
 import { createPageQueryHandler } from './page-query.mjs';
 import { createNavigationHandler } from './navigation.mjs';
 import { createActionHandler } from './actions.mjs';
-import { boundResult } from './result-bounds.mjs';
+import { createObserveHandler } from './observe.mjs';
 
 let bridgePort = DEFAULT_BRIDGE_PORT;
 let BRIDGE_URL = bridgeWebSocketUrl(bridgePort);
@@ -214,6 +210,21 @@ const actions = createActionHandler({
 const visualContexts = new Map();
 const dialogState = new Map();
 const consoleLogs = new Map();
+// Observe state maps (dialogState, requestLogs, consoleLogs) remain owned by
+// this module (shared with the dialog/console/network event handlers and
+// detach cleanup); they are passed by reference so the handler operates on
+// the exact same state. captureScreenshot stays here (overlay/tab deps) and
+// is injected like waitForDocumentReady in the navigation slice.
+const observe = createObserveHandler({
+  sendCommand: (tabId, method, params) => params === undefined
+    ? chrome.debugger.sendCommand({ tabId }, method)
+    : chrome.debugger.sendCommand({ tabId }, method, params),
+  evaluate,
+  captureScreenshot,
+  dialogState,
+  requestLogs,
+  consoleLogs,
+});
 let socket = null;
 let reconnectTimer = null;
 let keepAliveTimer = null;
@@ -2231,10 +2242,8 @@ async function handleRequest(message) {
       return pageQuery.frames(tabId);
     case 'browser.find':
       return pageQuery.find(tabId, params);
-    case 'browser.evaluate': {
-      const result = await evaluate(tabId, String(params.script ?? ''), params.frame_id ?? null);
-      return { tab_id: tabId, result: boundResult(result) };
-    }
+    case 'browser.evaluate':
+      return observe.evaluate(tabId, params);
     case 'browser.accessibility_snapshot':
       return pageQuery.accessibilitySnapshot(tabId, params);
     case 'browser.navigate':
@@ -2270,58 +2279,18 @@ async function handleRequest(message) {
     case 'browser.wait':
       return navigation.wait(tabId, params);
     case 'browser.screenshot':
-      return captureScreenshot(tabId, params);
-    case 'browser.dialog': {
-      const dialog = dialogState.get(tabId);
-      if (params.action === 'get') return dialog ?? { open: false };
-      if (!dialog) throw new Error('No JavaScript dialog is currently open.');
-      await chrome.debugger.sendCommand({ tabId }, 'Page.handleJavaScriptDialog', { accept: params.action === 'accept', ...(params.action === 'accept' && dialog.type === 'prompt' ? { promptText: String(params.prompt_text ?? '') } : {}) });
-      dialogState.delete(tabId);
-      return { open: false, handled: params.action };
-    }
+      return observe.screenshot(tabId, params);
+    case 'browser.dialog':
+      return observe.dialog(tabId, params);
     case 'browser.requests':
-    case 'browser.network.list': {
-      const limit = Math.min(500, Math.max(1, Number(params.limit) || 50));
-      const rows = recentRequests(requestLogs.get(tabId) ?? createRequestLog(), limit);
-      return rows.filter((row) => (!params.url_contains || row.url.includes(String(params.url_contains))) && (!params.resource_type || row.type === params.resource_type));
-    }
-    case 'browser.network.get': {
-      const log = requestLogs.get(tabId);
-      const request = log?.byId.get(String(params.request_id));
-      if (!request) throw new Error('Request is no longer retained. Call browser_network_list and use a current request_id.');
-      const result = { ...recentRequests({ capacity: 1, rows: [request], byId: new Map([[request.requestId, request]]) }, 1)[0] };
-      if (params.include_body === true) {
-        const body = await chrome.debugger.sendCommand({ tabId }, 'Network.getResponseBody', { requestId: request.requestId }).catch(() => null);
-        if (body) {
-          const limit = Math.min(20000, Math.max(100, Number(params.max_body_chars) || 20000));
-          const preview = previewResponseBody(body, request.mimeType, limit);
-          result.response_body = redactBodyText(preview, request.mimeType, limit);
-          result.response_body_truncated = isResponseBodyPreviewTruncated(body, request.mimeType, limit);
-        }
-      }
-      if (params.include_request_body === true) {
-        const body = await chrome.debugger.sendCommand({ tabId }, 'Network.getRequestPostData', { requestId: request.requestId }).catch(() => null);
-        if (body?.postData) {
-          const limit = Math.min(20000, Math.max(100, Number(params.max_body_chars) || 20000));
-          const rawBody = String(body.postData);
-          result.request_body = redactBodyText(rawBody.slice(0, limit * 10 + 1), request.requestMimeType ?? '', limit);
-          result.request_body_truncated = rawBody.length > limit;
-        }
-      }
-      return result;
-    }
-    case 'browser.clear_requests': {
-      const log = requestLogs.get(tabId) ?? createRequestLog();
-      requestLogs.set(tabId, log);
-      clearRequestLog(log);
-      return { tab_id: tabId, cleared: true };
-    }
-    case 'browser.console': {
-      const levelOrder = { debug: 0, log: 0, info: 1, warn: 2, error: 3 };
-      const requestedLevel = levelOrder[params.level] ?? 0;
-      const rows = (consoleLogs.get(tabId) ?? []).filter((row) => levelOrder[row.level] >= requestedLevel);
-      return rows.slice(-Math.min(500, Math.max(1, Number(params.limit) || 100)));
-    }
+    case 'browser.network.list':
+      return observe.requests(tabId, params);
+    case 'browser.network.get':
+      return observe.networkGet(tabId, params);
+    case 'browser.clear_requests':
+      return observe.clearRequests(tabId, params);
+    case 'browser.console':
+      return observe.console(tabId, params);
     case 'browser.batch': {
       const steps = validateBatchSteps(params);
       const foreground = params.foreground === true;
