@@ -228,6 +228,29 @@ test('REL-10 npm run check syntax-checks the generated state-store worker and it
   }
 });
 
+test('MAIN-01 npm run check syntax-checks every top-level source module exactly once', async () => {
+  const pkg = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
+  const checkedEntries = [...pkg.scripts.check.matchAll(/node --check (\S+)/g)].map((match) => match[1]);
+  const checked = new Set(checkedEntries);
+  const sourceFiles = new Set();
+  const missing = [];
+  for (const directory of ['extension', 'scripts', 'server', 'src']) {
+    const entries = await readdir(path.join(root, directory), { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isFile() || !/\.(?:js|mjs)$/.test(entry.name)) continue;
+      const relative = `${directory}/${entry.name}`;
+      sourceFiles.add(relative);
+      if (!checked.has(relative)) missing.push(relative);
+    }
+  }
+  const duplicates = checkedEntries.filter((entry, index) => checkedEntries.indexOf(entry) !== index);
+  const generatedArtifacts = new Set(ARTIFACT_ORDER.map((name) => `server/${name}`));
+  const stale = [...checked].filter((entry) => !sourceFiles.has(entry) && !generatedArtifacts.has(entry));
+  assert.deepEqual(missing, [], `npm run check must syntax-check every top-level source module; missing:\n${missing.join('\n')}`);
+  assert.deepEqual(duplicates, [], `npm run check must not duplicate syntax entries:\n${duplicates.join('\n')}`);
+  assert.deepEqual(stale, [], `npm run check must not retain stale syntax entries:\n${stale.join('\n')}`);
+});
+
 test('REL-04/REL-10 bundle check accepts all three artifacts when they match fresh esbuild output', async (t) => {
   const fresh = await freshArtifactPaths(t);
   const paths = ARTIFACT_ORDER.map((name) => fresh[name]);

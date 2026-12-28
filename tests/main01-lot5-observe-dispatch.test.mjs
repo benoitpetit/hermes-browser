@@ -125,3 +125,60 @@ test('L5S5 dispatch characterization: observe CDP calls keep their params argume
   assert.equal(capture[0].argc, 3, 'Page.captureScreenshot keeps its params argument (arity 3, inline baseline)');
   assert.equal(capture[0].params.format, 'png');
 });
+
+test('L5S5 dispatch characterization: dialog and network body CDP wrappers keep defined params (arity 3)', async () => {
+  const env = await attachedEnv();
+  env.state.events.debuggerEvent.fire({ tabId: 1 }, 'Page.javascriptDialogOpening', {
+    type: 'alert',
+    message: 'Synthetic dialog',
+    defaultPrompt: '',
+  });
+  env.state.events.debuggerEvent.fire({ tabId: 1 }, 'Network.requestWillBeSent', {
+    requestId: 'r1',
+    request: {
+      url: 'https://app.example.test/api',
+      method: 'POST',
+      headers: { 'content-type': 'text/plain' },
+    },
+    type: 'XHR',
+  });
+  env.state.events.debuggerEvent.fire({ tabId: 1 }, 'Network.responseReceived', {
+    requestId: 'r1',
+    response: {
+      url: 'https://app.example.test/api',
+      status: 200,
+      mimeType: 'text/plain',
+      headers: {},
+    },
+    type: 'XHR',
+  });
+
+  const original = env.chrome.debugger.sendCommand;
+  const calls = [];
+  env.chrome.debugger.sendCommand = function (...args) {
+    const call = { method: args[1], argc: args.length, params: args[2] };
+    calls.push(call);
+    if (call.method === 'Network.getResponseBody') return Promise.resolve({ body: 'response body', base64Encoded: false });
+    if (call.method === 'Network.getRequestPostData') return Promise.resolve({ postData: 'request body' });
+    return original.apply(this, args);
+  };
+
+  await env.request('browser.dialog', { tab_id: 1, action: 'accept' });
+  await env.request('browser.network.get', {
+    tab_id: 1,
+    request_id: 'r1',
+    include_body: true,
+    include_request_body: true,
+  });
+
+  const observed = calls.filter((call) => [
+    'Page.handleJavaScriptDialog',
+    'Network.getResponseBody',
+    'Network.getRequestPostData',
+  ].includes(call.method));
+  assert.deepEqual(observed, [
+    { method: 'Page.handleJavaScriptDialog', argc: 3, params: { accept: true } },
+    { method: 'Network.getResponseBody', argc: 3, params: { requestId: 'r1' } },
+    { method: 'Network.getRequestPostData', argc: 3, params: { requestId: 'r1' } },
+  ]);
+});

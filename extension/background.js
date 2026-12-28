@@ -32,7 +32,6 @@ import {
   createAttachedTabGuard,
   ENFORCEMENT_BROWSER,
 } from './tab-policy.mjs';
-import { assertHttpOnlyUrl } from './url-policy.mjs';
 import { redactTitleText, redactTabRecord } from './metadata-policy.mjs';
 import { computeBridgeProof, sendBridgeMessage } from './bridge-transport.mjs';
 import {
@@ -1508,11 +1507,6 @@ async function waitForDocumentReady(tabId) {
     }
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
-}
-
-async function describeTab(tabId) {
-  const page = await evaluate(tabId, '({ title: document.title, url: location.href })');
-  return { id: tabId, title: redactTitleText(String(page?.title ?? ''), 300), url: redactUrl(String(page?.url ?? '')).slice(0, 2000), selected: tabId === selectedTabId, target_id: targetIdFor(tabId) };
 }
 
 // PRIV-02: summarizeTab redacts URLs but leaves titles raw; titles are
