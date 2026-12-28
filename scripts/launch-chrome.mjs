@@ -105,15 +105,31 @@ if (parsed.pairTokenFile) {
 const launcher = new BrowserLauncher({
   extensionDir: parsed.extension,
   extensionId,
-  token,
+  token: token,
   chromePath: resolveChromePath(),
+  startTimeoutMs: 90000,
   onUnexpectedExit: handleUnexpectedExit,
 });
 
+let terminationSignals = 0;
 // Arm cleanup before start/readiness can emit output. BrowserLauncher.stop()
 // deliberately aborts active start requests, so a signal in any phase cannot
-// leave a child, broker credential, or temporary profile behind.
-const cleanup = () => finalizeStandalone();
+// leave a child, broker credential, or temporary profile behind. A second
+// termination signal is an explicit operator override: it forces exit(1)
+// with a fixed secret-free line instead of waiting on a bounded cleanup that
+// may be stuck in a non-cooperative launcher or process.
+const cleanup = () => {
+  terminationSignals += 1;
+  if (terminationSignals >= 2) {
+    try {
+      process.stderr.write('FAIL second termination signal received; forcing exit.\n');
+    } catch {
+      // The nonzero exit is still the explicit operator-requested outcome.
+    }
+    process.exit(1);
+  }
+  void finalizeStandalone();
+};
 process.on('SIGTERM', cleanup);
 process.on('SIGINT', cleanup);
 

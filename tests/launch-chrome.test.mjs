@@ -115,6 +115,9 @@ async function buildWithFakeLauncher(iso) {
         this.options = options;
         this.running = false;
         this.startPending = false;
+        if (process.env.FAKE_LAUNCHER_OPTIONS_MARKER) {
+          writeFileSync(process.env.FAKE_LAUNCHER_OPTIONS_MARKER, JSON.stringify({ startTimeoutMs: options.startTimeoutMs }));
+        }
         // Keep the synthetic standalone process alive until its signal-owned
         // exit, just as a real broker/child would keep the production process.
         this.keepAlive = setTimeout(() => {}, 60000);
@@ -145,6 +148,13 @@ async function buildWithFakeLauncher(iso) {
       }
       getRemoteConfig() { return null; }
       async stop() {
+        this.running = false;
+        if (process.env.FAKE_LAUNCHER_STOP_MARKER) {
+          writeFileSync(process.env.FAKE_LAUNCHER_STOP_MARKER, 'stopping');
+        }
+        if (process.env.FAKE_LAUNCHER_STOP_HANG === '1') {
+          await new Promise(() => {});
+        }
         if (process.env.FAKE_LAUNCHER_STOP_ERROR === '1') {
           throw new Error(process.env.FAKE_LAUNCHER_STOP_ERROR_MESSAGE || 'synthetic stop failure');
         }
@@ -438,6 +448,52 @@ test('launch-chrome SIGTERM during a pending start never treats stopped:false as
   assert.equal(code, 1, 'a pending start is not the idle nothing-to-stop case');
   assert.match(output().stderr, /shutdown incomplete/i);
   assert.equal(output().stdout.includes('"status":"ready"'), false);
+});
+
+test('launch-chrome passes a bounded start timeout to the launcher', async (t) => {
+  const iso = registerIsolation(t, { prefix: 'hermes-sec08-launch-start-timeout-option-' });
+  const entry = await buildWithFakeLauncher(iso);
+  const optionsMarker = path.join(iso.root, 'launcher-options.json');
+  const { child, output } = spawnScript(iso, ['--headless', '--json'], {
+    entry,
+    env: {
+      CHROME_PATH: path.join(iso.root, 'unused-chrome'),
+      FAKE_LAUNCHER_OPTIONS_MARKER: optionsMarker,
+    },
+  });
+  await waitForJsonLine(child, output);
+  assert.equal(existsSync(optionsMarker), true);
+  const options = JSON.parse(readFileSync(optionsMarker, 'utf8'));
+  assert.equal(options.startTimeoutMs, 90000, 'standalone launches must be bounded by default');
+  child.kill('SIGTERM');
+  const [code] = await within(once(child, 'exit'), 10000, 'graceful stop did not exit');
+  assert.equal(code, 0, `graceful stop exited ${code}\nstdout=${output().stdout}\nstderr=${output().stderr}`);
+});
+
+test('launch-chrome second termination signal forces exit when cleanup is stuck', async (t) => {
+  const iso = registerIsolation(t, { prefix: 'hermes-sec08-launch-second-signal-' });
+  const entry = await buildWithFakeLauncher(iso);
+  const stopMarker = path.join(iso.root, 'stop-started');
+  const { child, output } = spawnScript(iso, ['--headless', '--json'], {
+    entry,
+    env: {
+      CHROME_PATH: path.join(iso.root, 'unused-chrome'),
+      FAKE_LAUNCHER_STOP_MARKER: stopMarker,
+      FAKE_LAUNCHER_STOP_HANG: '1',
+    },
+  });
+  const exited = once(child, 'exit');
+  await waitForJsonLine(child, output);
+  child.kill('SIGTERM');
+  await waitForFile(stopMarker);
+  child.kill('SIGTERM');
+  const [code, signal] = await within(exited, 10000, 'second termination signal did not force standalone exit');
+  assert.equal(signal, null, 'forced exit must be a normal nonzero exit, not death by signal');
+  assert.equal(code, 1);
+  assert.match(output().stderr, /second termination signal/i);
+  const allOutput = output().stdout + output().stderr;
+  assert.equal(allOutput.includes(iso.root), false, 'forced-exit output must not leak synthetic paths');
+  assert.equal(allOutput.includes('unused-chrome'), false);
 });
 
 test('launch-chrome reports a nonzero sanitized exit when Chrome dies after readiness', async (t) => {

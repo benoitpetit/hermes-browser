@@ -67,6 +67,11 @@ export class BrowserLauncher {
     killImpl = null,
     termGraceMs = DEFAULT_LAUNCH_TERM_GRACE_MS,
     exitTimeoutMs = DEFAULT_LAUNCH_EXIT_TIMEOUT_MS,
+    // Optional overall bound for the public start() promise. 0 disables it.
+    // Production entry points configure a bound; a timed-out start cancels the
+    // request and leaves marked state for late-handle cleanup instead of
+    // deleting a profile a non-cooperative launch could still use.
+    startTimeoutMs = 0,
     tempRoot = tmpdir(),
     registerTempDirImpl = registerActiveTempDir,
     unregisterTempDirImpl = unregisterActiveTempDir,
@@ -77,6 +82,9 @@ export class BrowserLauncher {
     }
     if (!Number.isInteger(exitTimeoutMs) || exitTimeoutMs <= 0) {
       throw new Error('exitTimeoutMs must be a positive integer.');
+    }
+    if (!Number.isInteger(startTimeoutMs) || startTimeoutMs < 0) {
+      throw new Error('startTimeoutMs must be a non-negative integer.');
     }
     this.extensionDir = extensionDir;
     this.extensionId = extensionId;
@@ -96,6 +104,7 @@ export class BrowserLauncher {
     this.killImpl = killImpl;
     this.termGraceMs = termGraceMs;
     this.exitTimeoutMs = exitTimeoutMs;
+    this.startTimeoutMs = startTimeoutMs;
     this.tempRoot = tempRoot;
     this.registerTempDirImpl = registerTempDirImpl;
     this.unregisterTempDirImpl = unregisterTempDirImpl;
@@ -191,7 +200,18 @@ export class BrowserLauncher {
       () => this.#finishRequest(request),
       () => this.#finishRequest(request),
     );
+    let startTimer = null;
+    if (this.startTimeoutMs > 0) {
+      startTimer = setTimeout(() => {
+        if (request.settled) return;
+        const error = new Error('Browser launch did not settle within the configured start timeout; cancellation was requested and marked profile state is retained until it settles.');
+        error.name = 'TimeoutError';
+        error.code = 'LAUNCH_TIMEOUT';
+        this.#cancelRequest(request, error);
+      }, this.startTimeoutMs);
+    }
     return raceWithSignal(operation, controller.signal).finally(() => {
+      if (startTimer) clearTimeout(startTimer);
       request.callerSignal?.removeEventListener('abort', onCallerAbort);
     });
   }

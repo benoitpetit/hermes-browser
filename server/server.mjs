@@ -71,6 +71,9 @@ const launcher = new BrowserLauncher({
   extensionDir: resourceRoots.extensionDir,
   extensionId,
   tokenProvider: loadPairingToken,
+  // Bound the standalone readiness request even if a launch implementation
+  // stops honoring cancellation; stops still report stopped:false honestly.
+  startTimeoutMs: 90000,
   onSpawn: (child, context) => {
     childRegistry.track(child, context);
   },

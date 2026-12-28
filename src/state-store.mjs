@@ -115,6 +115,31 @@ function versionLabel(version) {
   return 'unknown';
 }
 
+// Read only the envelope header needed to detect a legacy v1 collection at
+// store open. The full file is not loaded here; authenticated decryption and
+// atomic v2 re-encryption happen through the normal queue only when this
+// restricted POSIX preflight sees version 1. Windows reopen stays governed by
+// PRIV-04 and performs no automatic write without native ACL evidence.
+async function legacyEnvelopeHeader(filePath, security = {}) {
+  if (security.platform === 'win32') return false;
+  let handle = null;
+  try {
+    const info = await lstat(filePath);
+    if (!info || info.isSymbolicLink() || !info.isFile()) return false;
+    handle = await open(filePath, 'r');
+    const buffer = Buffer.alloc(512);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    const head = buffer.subarray(0, bytesRead).toString('utf8');
+    return /"version"\s*:\s*1(?=\s*[,}])/.test(head);
+  } catch {
+    return false;
+  } finally {
+    if (handle) {
+      try { await handle.close(); } catch { /* Best-effort descriptor cleanup. */ }
+    }
+  }
+}
+
 function lockedError(message) {
   return codedError(STATE_STORE_ERROR_CODES.LOCKED, message);
 }
@@ -1423,6 +1448,23 @@ export function createStateStore({ dir = resolveStateDir(), env = process.env, k
         }
       }
       if (error instanceof StateStoreError) throw error;
+      const prePublication = !renameCompleted && !originalMoved && !installed && !backupLinked;
+      if (prePublication) {
+        // Nothing was published and the previous collection is still at its
+        // path: classify the write failure as retryable I/O (same origin-based
+        // class as read failures) instead of implying corruption/recovery.
+        const causeCode = sanitizeErrnoCode(error?.code)
+          ?? sanitizeErrnoCode(error?.cause?.code)
+          ?? undefined;
+        throw codedError(
+          STATE_STORE_ERROR_CODES.WRITE_FAILED,
+          `State collection "${name}" could not be written because of an I/O error (${causeCode ?? 'unknown'}). No new state was published and the previous state was preserved. Retry the operation once the I/O condition clears.`,
+          name,
+          false,
+          causeCode,
+          true,
+        );
+      }
       throw codedError(
         STATE_STORE_ERROR_CODES.WRITE_FAILED,
         windows
@@ -1556,11 +1598,34 @@ export function createStateStore({ dir = resolveStateDir(), env = process.env, k
     return state.closePromise;
   };
 
+  // Startup migration for legacy v1 collections present at open time. Runs
+  // only while the writer lock is held, before ready resolves, and leaves the
+  // original bytes untouched on any failure. Collections written after open
+  // still migrate on their next successful write.
+  const migrateLegacyCollectionsInQueue = async () => {
+    for (const name of COLLECTIONS) {
+      if (!await legacyEnvelopeHeader(fileFor(name), entry.security)) continue;
+      try {
+        const items = await readInQueue(name);
+        if (!state.legacyCollections.has(name)) continue;
+        try {
+          await writeInQueue(name, items);
+        } catch {
+          state.legacyCollections.add(name);
+        }
+      } catch {
+        // Read/validation failure is already tracked (corruption issue or
+        // transient I/O); leave the original file exactly as it is.
+      }
+    }
+  };
+
   let store;
   const ready = (async () => {
     try {
       await entry.initPromise;
       await enqueue(entry, loadKey);
+      await enqueue(entry, migrateLegacyCollectionsInQueue);
       return store;
     } catch (error) {
       state.closed = true;

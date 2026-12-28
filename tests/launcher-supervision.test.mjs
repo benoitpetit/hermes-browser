@@ -785,6 +785,32 @@ test('SEC-08 supervision: writer rejection after file creation preserves credent
   assert.equal(launcher.status().running, false);
 });
 
+test('SEC-08 supervision: start timeout bounds a never-settling launch and late settlement is cleaned', async (t) => {
+  const iso = registerIsolation(t, { prefix: 'hermes-sec08-supervision-start-timeout-' });
+  const profile = path.join(iso.root, 'profile');
+  const launched = syntheticLaunch(profile);
+  let releaseLaunch;
+  const launcher = launcherFor(iso, () => new Promise((resolve) => {
+    releaseLaunch = () => resolve(launched);
+  }), { startTimeoutMs: 40 });
+
+  const startOutcome = outcome(launcher.start({ profile, pair: false }));
+  const startResult = await within(startOutcome, 500);
+  assert.equal(startResult.ok, false, 'a never-settling launch must not hang the public start promise');
+  assert.equal(startResult.error?.code, 'LAUNCH_TIMEOUT');
+  assert.match(startResult.error?.message ?? '', /did not settle/i);
+  assert.equal(launcher.getShutdownState().startPending, true, 'the underlying launch remains tracked');
+  assert.equal(existsSync(path.join(profile, ACTIVE_MARKER_NAME)), true, 'marked state is retained while a late handle may appear');
+  assert.equal(await within(launcher.stop(), 500).then((result) => result.stopped), false, 'stop stays honest instead of claiming cleanup');
+
+  releaseLaunch();
+  assert.ok(await waitFor(() => launched.stopCalls > 0 && launcher.status().running === false), 'late handle must be adopted and stopped');
+  assert.equal(launched.child.signals.includes('SIGTERM'), true);
+  assert.equal(existsSync(path.join(profile, ACTIVE_MARKER_NAME)), false);
+  assert.equal(existsSync(launched.tokenFile), false);
+  assert.equal(launcher.getShutdownState().startPending, false);
+});
+
 test('SEC-08 supervision: late pre-spawn resolution is adopted and terminated before cleanup', async (t) => {
   const iso = registerIsolation(t, { prefix: 'hermes-sec08-supervision-late-spawn-' });
   const profile = path.join(iso.root, 'profile');

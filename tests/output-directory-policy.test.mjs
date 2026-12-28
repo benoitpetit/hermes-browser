@@ -24,9 +24,15 @@ testPosix('PRIV-04 private directory creation is independent of umask and preser
   const previous = process.umask(0o777);
   t.after(() => process.umask(previous));
   const target = path.join(root, 'new-parent', 'capture');
+  const pathChmodCalls = [];
   assert.equal(typeof policy.ensurePrivateDirectory, 'function');
-  const result = await policy.ensurePrivateDirectory(target, { roots: [root], label: 'test capture' });
+  const result = await policy.ensurePrivateDirectory(target, {
+    roots: [root],
+    label: 'test capture',
+    chmod: async () => { pathChmodCalls.push('chmod'); },
+  });
   assert.equal(result.realPath, target);
+  assert.deepEqual(pathChmodCalls, [], 'new directories must be created 0700 without a path-based chmod');
   assert.equal((await stat(root)).mode & 0o777, 0o755);
   assert.equal((await stat(path.join(root, 'new-parent'))).mode & 0o777, 0o700);
   assert.equal((await stat(target)).mode & 0o777, 0o700);

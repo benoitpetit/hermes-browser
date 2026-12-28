@@ -80,11 +80,22 @@ This register records explicit risk decisions; it does not mark the underlying i
 - **Accountable owners:** Security lead and extension runtime owner.
 - **Retirement criteria:** Provide a native-messaging or extension-provisioned credential channel that avoids CDP/DOM token exposure, then prove automated pairing and log/DOM canaries on every supported Chrome version.
 
+## Closed or narrowed residual changes (local V15, 2026-12-28)
+
+These changes are local and documented after a full gate; they narrow or close specific entries without expanding the accepted-risk register or changing published release state.
+
+- **SEC-08-SHUTDOWN-01 (narrowed):** a non-cooperative start is bounded by `startTimeoutMs` (default 0; 90,000 ms in the server/CLI). When the deadline fires, the public start fails with `LAUNCH_TIMEOUT`, cancellation is recorded, and a late handle is adopted/stopped while marked profile state is retained until it settles. A second SIGTERM/SIGINT forces `exit(1)` with a fixed sanitized message instead of a duplicate memoized cleanup. Focused tests cover late settlement, timeout retention, stop honesty, and the forced exit. Remaining: real OS signal delivery/scheduler ordering and the default timeout as product behavior.
+- **SEC-05-DIR-01 (narrowed):** `ensurePrivateDirectory` no longer chmods a newly created directory by path. It creates 0700, verifies the identity, and applies `fchmod(0700)` on the directory fd, then opens by identity; existing targets are not chmodded by path. A throwing path-based `chmod` is now a no-op for new directories. Focused PRIV-04/path-policy tests pass. Residual analysis of directory rename/unlink ordering is not claimed eliminated.
+- **REL-10-LOCK-LEGACY-01 (closed for explicit migration):** `scripts/clear-malformed-state-lock.mjs --confirm` preserves the exact malformed bytes in a private 0600 `state.lock.malformed-<hex>.bak` and removes only the exact regular lock after checking it is unchanged; zero-byte and malformed JSON are handled, while valid live/stale lock metadata is refused and normal open/stop handles it. Missing/symlink/unsafe/oversized locks fail closed. Five focused tests pass. Remaining: power-loss durability/fsync, inactive `.tmp` debris, and automatic deletion are still not claimed.
+- **REL-10-LEGACY-ENVELOPE-01 (narrowed):** a v1 envelope is now migrated to collection-bound v2 during store open, before `ready`, through the same serialized queue; if the open-time migration cannot complete, a later successful write retries it and failures leave the original bytes while reporting `legacy_collections`. A failed migration at open still leaves the unbonded residual only while the I/O condition persists; normal retries and writes converge. The swap-undetectable window before first migration remains narrowed to the pre-open/failed-migration case, not to every write.
+- **REL-10-WRITE-IO-01 (narrowed):** a collection write that fails before publication is classified `STATE_WRITE_FAILED` with `transient:true` and `recoveryRequired:false` (I/O errno exposed), leaves the original bytes untouched and reports health OK; a failure after publication is explicitly not classified transient. Automatic write retry and uncertain post-publication outcomes remain open; recovery decisions still require explicit review.
+- **REL-13-RETENTION-01 (narrowed):** automatic exact-file expiry is wired at startup after readiness for captures and watcher outputs, with root confinement, current-UID verification, identity/symlink/prefix checks, finite maxAge validation, and honest non-secure-erasure metadata; exports and recordings remain explicit-deletion-only and are not unwired broadly. Crash-before-registration, replacement races, and the 50 ms recorder debounce window remain open.
+
 ## Open residuals — not accepted and not closed
 
 ### REL-10-LOCK-LEGACY-01 — Existing malformed locks require explicit migration
 
-Atomic publication prevents new empty/partial `state.lock` files, but a legacy zero-byte or malformed lock remains fail-closed and byte-for-byte untouched because ownership cannot be established safely. Manual migration is required after confirming that no live owner exists; automatic deletion is deliberately not implemented. A hard kill can also leave an inactive `.state.lock.*.tmp` dotfile, and power-loss durability without fsync is out of scope. These limitations are not covered by the stale-lock/PID-reuse acceptance.
+Atomic publication prevents new empty/partial `state.lock` files, but a legacy zero-byte or malformed lock remains fail-closed and byte-for-byte untouched in normal store open because ownership cannot be established safely. An operator can now run `node scripts/clear-malformed-state-lock.mjs --confirm` after confirming that no live owner exists; the helper preserves the exact bytes in a private 0600 backup, refuses valid live/stale metadata, missing/symlink/unsafe/oversized locks, and removes only the exact regular lock. Automatic deletion is still deliberately not implemented. A hard kill can also leave an inactive `.state.lock.*.tmp` dotfile, and power-loss durability without fsync is out of scope. These limitations are not covered by the stale-lock/PID-reuse acceptance.
 
 ### REL-10-ASYNC-01 — Async conversion implemented; residual delay and memory need lot-gate review
 
@@ -92,11 +103,11 @@ The synchronous largest ratified fixture measured a 4,265.61 ms maximum event-lo
 
 ### REL-10-LEGACY-ENVELOPE-01 — Legacy v1 collections await bound migration
 
-New state writes use versioned v2 envelopes with AES-GCM AAD domain-separated by collection, so v2 file swaps and collection-field tampering fail authentication. Legacy v1 envelopes remain decrypt-only for backward compatibility and are **not collection-bound** until each collection's next successful write migrates it to v2. `health.legacy_collections` exposes pending migrations. A swap of legacy v1 files is therefore not detectable before migration; this residual is open and is not covered by the colocated-key or stale-lock acceptances.
+New state writes use versioned v2 envelopes with AES-GCM AAD domain-separated by collection, so v2 file swaps and collection-field tampering fail authentication. Legacy v1 envelopes remain decrypt-only for backward compatibility and are **not collection-bound** until migration; v1 files are now migrated automatically during store open, before `ready`, through the serialized queue, and a failed open-time migration is retried on the first successful later write while leaving the original bytes and reporting `legacy_collections`. A swap of legacy v1 files is therefore not detectable before migration; this residual is narrowed to the pre-open/failed-migration window and is not covered by the colocated-key or stale-lock acceptances.
 
 ### REL-10-WRITE-IO-01 — Write-path I/O classification needs review
 
-Transient classification currently covers collection **read** failures. Write failures still use the existing fail-closed latch and may lead to `STATE_RECOVERY_REQUIRED`; automatic write retry is not claimed because rename/install outcome can be uncertain. The original/backup preservation controls remain in force, but distinguishing retryable write I/O from proven corruption without risking duplicate or uncertain writes requires separate design and tests. This residual is open and REL-10 must not be described as eliminating all I/O recovery cases.
+Transient classification now covers collection **read** failures and pre-publication **write** I/O: a write that fails before publication raises `STATE_WRITE_FAILED` with `transient:true`, `recoveryRequired:false`, the original errno, untouched original bytes, and a healthy health report, while a failure after publication is explicitly not classified transient. Automatic write retry is not claimed because rename/install outcome can be uncertain, and uncertain post-publication outcomes remain sticky; the original/backup preservation controls remain in force. Distinguishing retryable pre-publication write I/O from proven corruption without risking duplicate or uncertain writes is now tested, but automatic retry and uncertain post-publication cases still require separate design and review. This residual is open and REL-10 must not be described as eliminating all I/O recovery cases.
 
 ### PRIV-04-WIN-01 — Windows ACL validation required
 
@@ -104,7 +115,7 @@ POSIX 0600/0700 behavior is tested, including restrictive umask, symlink, strict
 
 ### SEC-05-DIR-01 — New-directory chmod race needs review
 
-`ensurePrivateDirectory` corrects a newly created directory by path when a restrictive umask makes it mode 000, then reopens it with no-follow where available. A determined local attacker able to win a rename race between creation and that chmod requires separate analysis; this residual is not covered by the earlier parent-directory acceptance and is not claimed eliminated. Existing targets are not chmodded by path and must pass the no-follow open.
+`ensurePrivateDirectory` no longer chmods a newly created directory by path. It creates 0700 with a temporary restrictive umask, captures the new identity, opens the directory by identity with no-follow, and applies `fchmod(0700)` on that directory fd; existing targets are not chmodded by path. A path-based `chmod` hook is therefore not used for new directories, and a throwing path hook no longer breaks creation. A determined local attacker able to win a rename/unlink race between creation and the identity-checked open, or elsewhere in the parent/rename ordering, still requires separate analysis; this residual is not covered by the earlier parent-directory acceptance and is not claimed eliminated.
 
 ### REL-11-ATTRIB-01 — Corroboration attribution and coverage gaps
 
@@ -145,7 +156,7 @@ Simultaneous busy workflow entries are never evicted to satisfy the map cap; the
 
 ### REL-13-RETENTION-01 — Retention and crash windows remain open
 
-Automatic expiry for caller-selected exports remains open; legacy ephemeral output files are not backfilled. Crash-before-registration retains artifacts with `retention_registered:false`; registry/check-unlink replacement races are not claimed eliminated; and the recorder's ratified 50 ms debounce retains a disclosed crash window. Ordinary unlink is not secure erasure.
+Automatic exact-file expiry for captures and watcher outputs is wired at startup after readiness (validated registry records only, root/UID/symlink/identity/prefix checks); exports and recordings remain explicit-deletion-only and are not deleted broadly. Legacy ephemeral output files are not backfilled. Crash-before-registration retains artifacts with `retention_registered:false`; registry/check-unlink replacement races are not claimed eliminated; and the recorder's ratified 50 ms debounce retains a disclosed crash window. Ordinary unlink is not secure erasure.
 
 ### CI-03-AUDIT-POSIX-01 — Audit parent races, cross-process writers, and crash atomicity remain open
 

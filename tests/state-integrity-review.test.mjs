@@ -223,6 +223,66 @@ testPosix('REVIEW-2 persistent read I/O failure never instructs destructive reco
   assert.deepEqual(await store.jobs.read(), [{ id: 'sched_1', secret: 'keep-me' }]);
 });
 
+testPosix('REVIEW-2 store classifies a pre-publication write I/O failure as transient and preserves the original', async (t) => {
+  const iso = registerIsolation(t, { prefix: 'hermes-review2-write-transient-' });
+  let failWrites = false;
+  const security = {
+    chmod: async (target, mode) => {
+      if (failWrites && path.basename(String(target)).startsWith('.jobs.')) {
+        throw Object.assign(new Error('synthetic ENOSPC'), { code: 'ENOSPC' });
+      }
+      return chmod(target, mode);
+    },
+  };
+  const store = createStateStore({ dir: iso.stateDir, env: iso.env, key: TEST_KEY, security });
+  t.after(async () => { await store.close?.(); });
+  await store.ready;
+  await store.jobs.write([{ id: 'sched_keep', secret: 'keep-me' }]);
+  const jobsPath = path.join(iso.stateDir, 'jobs.json');
+  const before = await readFile(jobsPath, 'utf8');
+
+  failWrites = true;
+  const error = await captureError(() => store.jobs.write([{ id: 'sched_replacement' }]));
+  assert.equal(error.code, 'STATE_WRITE_FAILED');
+  assert.equal(error.transient, true, 'pre-publication write I/O must be classified transient');
+  assert.equal(error.recoveryRequired, false, 'transient write I/O must not require destructive recovery');
+  assert.equal(error.causeCode, 'ENOSPC');
+  assert.match(error.message, /ENOSPC/);
+  assert.doesNotMatch(error.message, /recover|acceptDataLoss/i);
+  assert.equal(await readFile(jobsPath, 'utf8'), before, 'the previous state bytes are untouched');
+  let health = await store.health();
+  assert.equal(health.corruptions.length, 0);
+  assert.equal(health.ok, true);
+
+  failWrites = false;
+  await store.jobs.write([{ id: 'sched_retry' }]);
+  assert.deepEqual(await store.jobs.read(), [{ id: 'sched_retry' }]);
+  health = await store.health();
+  assert.equal(health.ok, true);
+});
+
+testPosix('REVIEW-2 post-publication write failure is not falsely classified transient', async (t) => {
+  const iso = registerIsolation(t, { prefix: 'hermes-review2-write-postpublish-' });
+  let failPublished = false;
+  const security = {
+    chmod: async (target, mode) => {
+      if (failPublished && path.basename(String(target)) === 'jobs.json') {
+        throw Object.assign(new Error('synthetic EIO'), { code: 'EIO' });
+      }
+      return chmod(target, mode);
+    },
+  };
+  const store = createStateStore({ dir: iso.stateDir, env: iso.env, key: TEST_KEY, security });
+  t.after(async () => { await store.close?.(); });
+  await store.ready;
+  await store.jobs.write([{ id: 'sched_initial' }]);
+  failPublished = true;
+  const error = await captureError(() => store.jobs.write([{ id: 'sched_published' }]));
+  assert.equal(error.code, 'STATE_WRITE_FAILED');
+  assert.equal(error.transient, false, 'a failure after rename publication must not claim a retryable pre-publication outcome');
+  failPublished = false;
+});
+
 test('REVIEW-2 recorder retries a one-shot transient restore read and then operates normally', async (t) => {
   const store = {
     items: [validRecording()],
@@ -456,6 +516,57 @@ test('REVIEW-3 legacy v1 envelopes still decrypt and migrate to the bound v2 env
   // The migrated data survives a restart.
   const reopened = await openStore(t, iso);
   assert.deepEqual(await reopened.jobs.read(), [{ id: 'sched_2' }]);
+});
+
+test('REVIEW-3 legacy v1 collections present at open migrate to bound v2 before ready', async (t) => {
+  const iso = registerIsolation(t, { prefix: 'hermes-review3-auto-migrate-' });
+  const seedStore = createStateStore({ dir: iso.stateDir, env: iso.env, key: TEST_KEY });
+  await seedStore.ready;
+  await seedStore.recordings.write([{ id: 'rec_keep' }]);
+  await seedStore.close();
+
+  const recordingsPath = path.join(iso.stateDir, 'recordings.json');
+  await writeFile(recordingsPath, legacyEnvelope('recordings', JSON.stringify([{ id: 'legacy_auto' }])), { mode: 0o600 });
+
+  const store = createStateStore({ dir: iso.stateDir, env: iso.env, key: TEST_KEY });
+  t.after(async () => { await store.close?.(); });
+  await store.ready;
+
+  assert.equal(JSON.parse(await readFile(recordingsPath, 'utf8')).version, 2, 'a v1 collection must be migrated during open');
+  assert.deepEqual(await store.recordings.read(), [{ id: 'legacy_auto' }]);
+  assert.deepEqual((await store.health()).legacy_collections, []);
+});
+
+test('REVIEW-3 failed startup migration keeps legacy bytes and retries on a later write', async (t) => {
+  const iso = registerIsolation(t, { prefix: 'hermes-review3-auto-migrate-fail-' });
+  const seedStore = createStateStore({ dir: iso.stateDir, env: iso.env, key: TEST_KEY });
+  await seedStore.ready;
+  await seedStore.jobs.write([{ id: 'seed' }]);
+  await seedStore.close();
+
+  const jobsPath = path.join(iso.stateDir, 'jobs.json');
+  const legacyBytes = legacyEnvelope('jobs', JSON.stringify([{ id: 'legacy_fail' }]));
+  await writeFile(jobsPath, legacyBytes, { mode: 0o600 });
+  let failMigration = true;
+  const security = {
+    chmod: async (target, mode) => {
+      if (failMigration && path.basename(String(target)).startsWith('.jobs.')) {
+        throw Object.assign(new Error('synthetic EACCES'), { code: 'EACCES' });
+      }
+      return chmod(target, mode);
+    },
+  };
+  const store = createStateStore({ dir: iso.stateDir, env: iso.env, key: TEST_KEY, security });
+  t.after(async () => { await store.close?.(); });
+  await store.ready;
+
+  assert.equal(await readFile(jobsPath, 'utf8'), legacyBytes, 'failed migration must leave the v1 bytes untouched');
+  assert.deepEqual((await store.health()).legacy_collections, ['jobs']);
+  failMigration = false;
+  await store.jobs.write([{ id: 'migrated_now' }]);
+  assert.equal(JSON.parse(await readFile(jobsPath, 'utf8')).version, 2);
+  assert.deepEqual((await store.health()).legacy_collections, []);
+  assert.deepEqual(await store.jobs.read(), [{ id: 'migrated_now' }]);
 });
 
 test('REVIEW-3 documented legacy limitation: v1 envelopes predate collection binding until migrated', async (t) => {

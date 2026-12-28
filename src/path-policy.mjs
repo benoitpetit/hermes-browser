@@ -1,8 +1,7 @@
 import path from 'node:path';
 import os from 'node:os';
-import { constants as fsConstants } from 'node:fs';
+import { constants as fsConstants, mkdirSync } from 'node:fs';
 import {
-  chmod,
   lstat,
   mkdir,
   open,
@@ -309,6 +308,19 @@ export async function resolveInputPath(input, options = {}) {
   return { path: resolved, realPath, root: matchingRoot, size: targetStat.size, exists: true, isDirectory: false };
 }
 
+// POSIX mkdir applies the process-wide umask. Setting a temporary 077 mask
+// and restoring it in the same synchronous block guarantees a new private
+// directory is owner-only 0700 without a path-based chmod that a rename race
+// could redirect. No await or event-loop turn can observe the temporary mask.
+function createPrivateDirectoryPosix(directory) {
+  const previous = process.umask(0o077);
+  try {
+    mkdirSync(directory, { mode: 0o700 });
+  } finally {
+    process.umask(previous);
+  }
+}
+
 async function openPrivateDirectory(target, label, options = {}) {
   const platform = options.platform ?? process.platform;
   const lstatImpl = options.lstat ?? lstat;
@@ -337,6 +349,9 @@ async function openPrivateDirectory(target, label, options = {}) {
     if (!statFlag(opened, 'isDirectory')) throw new OutputPathError(`${label} is not a directory.`);
     if (!sameFileIdentity(before, opened)) {
       throw new OutputPathError(`${label} changed while being opened without following symlinks.`);
+    }
+    if (options.expectedIdentity && !sameFileIdentity(options.expectedIdentity, opened)) {
+      throw new OutputPathError(`${label} changed after it was created.`);
     }
     if (platform === 'win32') {
       // Do not call chmod on win32: its mode-bit emulation is not an ACL.
@@ -394,7 +409,6 @@ export async function ensurePrivateDirectory(input, options = {}) {
     platform = process.platform,
     lstat: lstatImpl = lstat,
     mkdir: mkdirImpl = mkdir,
-    chmod: chmodImpl = chmod,
     rmdir: rmdirImpl = rmdir,
   } = options;
   const createdDirectories = [];
@@ -439,22 +453,23 @@ export async function ensurePrivateDirectory(input, options = {}) {
       }
     }
     for (const directory of missing.reverse()) {
-      let created = false;
+      let createdIdentity = null;
       try {
-        await mkdirImpl(directory, { mode: 0o700 });
-        created = true;
-      } catch (error) {
-        if (error.code !== 'EEXIST') throw error;
-      }
-      if (created) {
+        if (platform === 'win32') await mkdirImpl(directory, { mode: 0o700 });
+        else createPrivateDirectoryPosix(directory);
         const entry = { path: directory, info: null };
         createdDirectories.push(entry);
         entry.info = await lstatImpl(directory);
-        // A restrictive umask can make a new POSIX directory mode 000, which
-        // cannot be opened for fchmod. Never use this path chmod on win32.
-        if (platform !== 'win32') await chmodImpl(directory, 0o700);
+        createdIdentity = entry.info;
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
       }
-      await openPrivateDirectory(directory, label, { ...options, platform, lstat: lstatImpl });
+      await openPrivateDirectory(directory, label, {
+        ...options,
+        platform,
+        lstat: lstatImpl,
+        ...(createdIdentity ? { expectedIdentity: createdIdentity } : {}),
+      });
     }
 
     const latest = await resolve();

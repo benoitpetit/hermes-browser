@@ -66542,6 +66542,14 @@ async function resolveInputPath(input2, options = {}) {
   }
   return { path: resolved, realPath, root: matchingRoot2, size: targetStat.size, exists: true, isDirectory: false };
 }
+function createPrivateDirectoryPosix(directory) {
+  const previous = process.umask(63);
+  try {
+    (0, import_node_fs5.mkdirSync)(directory, { mode: 448 });
+  } finally {
+    process.umask(previous);
+  }
+}
 async function openPrivateDirectory(target, label, options = {}) {
   const platform = options.platform ?? process.platform;
   const lstatImpl = options.lstat ?? import_promises3.lstat;
@@ -66568,6 +66576,9 @@ async function openPrivateDirectory(target, label, options = {}) {
     if (!statFlag2(opened, "isDirectory")) throw new OutputPathError(`${label} is not a directory.`);
     if (!sameFileIdentity(before, opened)) {
       throw new OutputPathError(`${label} changed while being opened without following symlinks.`);
+    }
+    if (options.expectedIdentity && !sameFileIdentity(options.expectedIdentity, opened)) {
+      throw new OutputPathError(`${label} changed after it was created.`);
     }
     if (platform === "win32") {
       await applyWindowsAcl(target, {
@@ -66619,7 +66630,6 @@ async function ensurePrivateDirectory(input2, options = {}) {
     platform = process.platform,
     lstat: lstatImpl = import_promises3.lstat,
     mkdir: mkdirImpl = import_promises3.mkdir,
-    chmod: chmodImpl = import_promises3.chmod,
     rmdir: rmdirImpl = import_promises3.rmdir
   } = options;
   const createdDirectories = [];
@@ -66660,20 +66670,23 @@ async function ensurePrivateDirectory(input2, options = {}) {
       }
     }
     for (const directory of missing.reverse()) {
-      let created = false;
+      let createdIdentity = null;
       try {
-        await mkdirImpl(directory, { mode: 448 });
-        created = true;
-      } catch (error62) {
-        if (error62.code !== "EEXIST") throw error62;
-      }
-      if (created) {
+        if (platform === "win32") await mkdirImpl(directory, { mode: 448 });
+        else createPrivateDirectoryPosix(directory);
         const entry = { path: directory, info: null };
         createdDirectories.push(entry);
         entry.info = await lstatImpl(directory);
-        if (platform !== "win32") await chmodImpl(directory, 448);
+        createdIdentity = entry.info;
+      } catch (error62) {
+        if (error62.code !== "EEXIST") throw error62;
       }
-      await openPrivateDirectory(directory, label, { ...options, platform, lstat: lstatImpl });
+      await openPrivateDirectory(directory, label, {
+        ...options,
+        platform,
+        lstat: lstatImpl,
+        ...createdIdentity ? { expectedIdentity: createdIdentity } : {}
+      });
     }
     const latest = await resolve();
     if (first.realPath !== latest.realPath) {
@@ -77642,6 +77655,28 @@ function versionLabel(version2) {
   if (typeof version2 === "string" && /^[0-9]+$/.test(version2)) return version2;
   return "unknown";
 }
+async function legacyEnvelopeHeader(filePath, security = {}) {
+  if (security.platform === "win32") return false;
+  let handle = null;
+  try {
+    const info = await (0, import_promises12.lstat)(filePath);
+    if (!info || info.isSymbolicLink() || !info.isFile()) return false;
+    handle = await (0, import_promises12.open)(filePath, "r");
+    const buffer = Buffer.alloc(512);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    const head = buffer.subarray(0, bytesRead).toString("utf8");
+    return /"version"\s*:\s*1(?=\s*[,}])/.test(head);
+  } catch {
+    return false;
+  } finally {
+    if (handle) {
+      try {
+        await handle.close();
+      } catch {
+      }
+    }
+  }
+}
 function lockedError(message) {
   return codedError(STATE_STORE_ERROR_CODES.LOCKED, message);
 }
@@ -78791,6 +78826,18 @@ function createStateStore({ dir = resolveStateDir(), env = process.env, key, sec
         }
       }
       if (error62 instanceof StateStoreError) throw error62;
+      const prePublication = !renameCompleted && !originalMoved && !installed && !backupLinked;
+      if (prePublication) {
+        const causeCode = sanitizeErrnoCode(error62?.code) ?? sanitizeErrnoCode(error62?.cause?.code) ?? void 0;
+        throw codedError(
+          STATE_STORE_ERROR_CODES.WRITE_FAILED,
+          `State collection "${name}" could not be written because of an I/O error (${causeCode ?? "unknown"}). No new state was published and the previous state was preserved. Retry the operation once the I/O condition clears.`,
+          name,
+          false,
+          causeCode,
+          true
+        );
+      }
       throw codedError(
         STATE_STORE_ERROR_CODES.WRITE_FAILED,
         windows ? `State collection "${name}" could not be written securely. The previous state was preserved.` : `State collection "${name}" could not be written securely. No corrupt state was intentionally discarded.`,
@@ -78914,11 +78961,27 @@ function createStateStore({ dir = resolveStateDir(), env = process.env, key, sec
     })();
     return state.closePromise;
   };
+  const migrateLegacyCollectionsInQueue = async () => {
+    for (const name of COLLECTIONS) {
+      if (!await legacyEnvelopeHeader(fileFor(name), entry.security)) continue;
+      try {
+        const items = await readInQueue(name);
+        if (!state.legacyCollections.has(name)) continue;
+        try {
+          await writeInQueue(name, items);
+        } catch {
+          state.legacyCollections.add(name);
+        }
+      } catch {
+      }
+    }
+  };
   let store;
   const ready = (async () => {
     try {
       await entry.initPromise;
       await enqueue(entry, loadKey);
+      await enqueue(entry, migrateLegacyCollectionsInQueue);
       return store;
     } catch (error62) {
       state.closed = true;
@@ -81990,6 +82053,11 @@ var BrowserLauncher = class {
     killImpl = null,
     termGraceMs = DEFAULT_LAUNCH_TERM_GRACE_MS,
     exitTimeoutMs = DEFAULT_LAUNCH_EXIT_TIMEOUT_MS,
+    // Optional overall bound for the public start() promise. 0 disables it.
+    // Production entry points configure a bound; a timed-out start cancels the
+    // request and leaves marked state for late-handle cleanup instead of
+    // deleting a profile a non-cooperative launch could still use.
+    startTimeoutMs = 0,
     tempRoot = (0, import_node_os11.tmpdir)(),
     registerTempDirImpl = registerActiveTempDir,
     unregisterTempDirImpl = unregisterActiveTempDir,
@@ -82000,6 +82068,9 @@ var BrowserLauncher = class {
     }
     if (!Number.isInteger(exitTimeoutMs) || exitTimeoutMs <= 0) {
       throw new Error("exitTimeoutMs must be a positive integer.");
+    }
+    if (!Number.isInteger(startTimeoutMs) || startTimeoutMs < 0) {
+      throw new Error("startTimeoutMs must be a non-negative integer.");
     }
     this.extensionDir = extensionDir;
     this.extensionId = extensionId2;
@@ -82019,6 +82090,7 @@ var BrowserLauncher = class {
     this.killImpl = killImpl;
     this.termGraceMs = termGraceMs;
     this.exitTimeoutMs = exitTimeoutMs;
+    this.startTimeoutMs = startTimeoutMs;
     this.tempRoot = tempRoot;
     this.registerTempDirImpl = registerTempDirImpl;
     this.unregisterTempDirImpl = unregisterTempDirImpl;
@@ -82109,7 +82181,18 @@ var BrowserLauncher = class {
       () => this.#finishRequest(request),
       () => this.#finishRequest(request)
     );
+    let startTimer = null;
+    if (this.startTimeoutMs > 0) {
+      startTimer = setTimeout(() => {
+        if (request.settled) return;
+        const error62 = new Error("Browser launch did not settle within the configured start timeout; cancellation was requested and marked profile state is retained until it settles.");
+        error62.name = "TimeoutError";
+        error62.code = "LAUNCH_TIMEOUT";
+        this.#cancelRequest(request, error62);
+      }, this.startTimeoutMs);
+    }
     return raceWithSignal(operation, controller.signal).finally(() => {
+      if (startTimer) clearTimeout(startTimer);
       request.callerSignal?.removeEventListener("abort", onCallerAbort);
     });
   }
@@ -82814,6 +82897,9 @@ async function start() {
     extensionDir: resourceRoots.extensionDir,
     extensionId,
     tokenProvider: loadPairingToken,
+    // Bound the standalone readiness request even if a launch implementation
+    // stops honoring cancellation; stops still report stopped:false honestly.
+    startTimeoutMs: 9e4,
     onSpawn: (child, context) => {
       childRegistry.track(child, context);
     }
