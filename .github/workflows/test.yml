@@ -39,7 +39,7 @@ jobs:
         run: npm run validate:manifest
 
   live:
-    name: Live Chrome stable ${{ matrix.os }} / Node ${{ matrix.node }}
+    name: Live Chromium ${{ matrix.os }} / Node ${{ matrix.node }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -56,32 +56,43 @@ jobs:
           cache: npm
       - name: Install development dependencies
         run: npm ci
-      - name: Point to Chrome stable
+      - name: Point to Chromium
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then
-            candidate='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+            brew install --formula chromium
+            candidate="$(command -v chromium || echo "$(brew --prefix chromium)/bin/chromium")"
           else
-            candidate='/usr/bin/google-chrome-stable'
+            candidate='/usr/bin/chromium'
+            if [ ! -x "$candidate" ]; then
+              sudo apt-get update
+              sudo apt-get install -y chromium
+              candidate="$(command -v chromium)"
+            fi
           fi
           echo "CHROME_CANDIDATES=$candidate" >> "$GITHUB_ENV"
-      - name: Prepare Chrome sandbox helper
+      - name: Prepare Chromium sandbox helper
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          # Install the reviewed setuid helper for the selected stable build.
+          # Install a usable setuid helper for the selected Chromium build.
           # The active renderer/zygote proof is enforced separately by ci-chrome
           # and the live harness; helper presence alone is not sufficient.
           candidate="${CHROME_CANDIDATES%%:*}"
           if [ -z "$candidate" ] || [ ! -x "$candidate" ]; then
-            echo "ERROR: selected Chrome stable is not executable: $candidate" >&2
+            echo "ERROR: selected Chromium is not executable: $candidate" >&2
             exit 1
           fi
           real="$(readlink -f "$candidate")"
           dir="$(dirname "$real")"
           helper="$dir/chrome-sandbox"
-          if [ ! -f "$helper" ] && [ -f /opt/google/chrome/chrome-sandbox ]; then
-            sudo install -o root -g root -m 4755 /opt/google/chrome/chrome-sandbox "$helper"
+          if [ ! -f "$helper" ]; then
+            for source in /usr/lib/chromium/chrome-sandbox /opt/google/chrome/chrome-sandbox; do
+              if [ -f "$source" ]; then
+                sudo install -o root -g root -m 4755 "$source" "$helper"
+                break
+              fi
+            done
           fi
           if [ ! -x "$helper" ]; then
             echo "ERROR: no usable chrome-sandbox helper for $real" >&2
@@ -90,7 +101,7 @@ jobs:
           sudo chown root:root "$helper"
           sudo chmod 4755 "$helper"
           echo "using sandbox helper: $helper"
-      - name: Probe Chrome stable and active sandbox
+      - name: Probe Chromium and active sandbox
         shell: bash
         run: |
           unset CHROME_PATH
@@ -104,7 +115,7 @@ jobs:
             sleep 10
           done
           if [ -z "$selected" ]; then
-            echo "No usable Chrome stable build with active sandbox proof after 3 attempts." >&2
+            echo "No usable Chromium build with active sandbox proof after 3 attempts." >&2
             exit 1
           fi
           printf 'Using CHROME_PATH=%s\n' "$selected"

@@ -103,6 +103,11 @@ async function assertFinalNotSymlink(target, label, lstatImpl) {
   return info;
 }
 
+// macOS exposes /var and /tmp as symlinks into /private/... . They are OS
+// aliases, not user-created path components; allow them while still rejecting
+// symlinks anywhere below the OS prefix.
+const OS_SYMLINK_ALIASES = process.platform === 'darwin' ? new Set(['/var', '/tmp']) : new Set();
+
 async function assertNoSymlinkComponents(target, label, lstatImpl) {
   const chain = [];
   let current = path.resolve(target);
@@ -120,7 +125,7 @@ async function assertNoSymlinkComponents(target, label, lstatImpl) {
       if (error.code === 'ENOENT') continue;
       throw new OutputPathError(`${label} could not inspect every path component without following symlinks.`);
     }
-    if (!info || statFlag(info, 'isSymbolicLink')) {
+    if (!info || (statFlag(info, 'isSymbolicLink') && !OS_SYMLINK_ALIASES.has(component))) {
       throw new OutputPathError(`${label} contains a symbolic-link or uninspectable component: ${component}.`);
     }
   }

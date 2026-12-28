@@ -12,6 +12,7 @@
 // credential is presented, the client verifies the public broker proof from
 // src/cdp-broker-protocol.mjs and negotiates the hermes-cdp-v1 subprotocol,
 // so a native or foreign DevTools endpoint can never receive the credential.
+import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import { accessSync, constants as fsConstants, readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -89,6 +90,13 @@ function readExtensionId(extensionDir) {
   } catch {
     return DEFAULT_EXTENSION_ID;
   }
+}
+
+// Chrome may ignore an unpacked extension's manifest key and derive the ID from
+// its install path instead. Both IDs are legitimate; try each when probing.
+function pathDerivedExtensionId(extensionDir) {
+  const digest = createHash('sha256').update(path.resolve(extensionDir)).digest('hex').slice(0, 16);
+  return digest.split('').map((nibble) => String.fromCharCode(97 + parseInt(nibble, 16))).join('');
 }
 
 function redact(text, credential) {
@@ -307,6 +315,13 @@ export async function probeChrome(options = {}) {
     throw new Error('Fixed debugPort is disabled; the probe uses the ephemeral authenticated pipe broker.');
   }
   const profile = await mkdtemp(path.join(tmpdir(), 'hermes-ci-chrome-'));
+  const probeServer = createServer((request, response) => {
+    response.writeHead(200, { 'content-type': 'text/html' });
+    response.end('<!doctype html><title>ci-chrome</title><h1>ci-chrome</h1>');
+  });
+  await new Promise((resolve) => probeServer.listen(0, '127.0.0.1', resolve));
+  const probePort = probeServer.address().port;
+  const probeUrl = `http://127.0.0.1:${probePort}/`;
   let launched = null;
   try {
     launched = await launchImpl({
@@ -314,7 +329,7 @@ export async function probeChrome(options = {}) {
       profile,
       extension,
       headless: true,
-      url: 'about:blank',
+      url: probeUrl,
       timeoutMs,
       env,
       fetchImpl,
@@ -322,9 +337,18 @@ export async function probeChrome(options = {}) {
       ...(credentialFactory ? { credentialFactory } : {}),
     });
     await launched.waitForDevTools();
-    const check = await checkExtension(launched, extensionId, extensionCheckMs, { fetchImpl, WebSocketImpl });
+    const extensionIds = [...new Set([extensionId, pathDerivedExtensionId(extension)])];
+    let check;
+    for (const id of extensionIds) {
+      check = await checkExtension(launched, id, extensionCheckMs, { fetchImpl, WebSocketImpl });
+      if (check.ok) break;
+    }
     if (!check.ok) {
-      return { ok: false, reason: redact(check.reason, launched.credential), output: launched.getLog?.().slice(-2000) };
+      return {
+        ok: false,
+        reason: `extension IDs ${extensionIds.join(' / ')}: ${redact(check.reason, launched.credential)}`,
+        output: launched.getLog?.().slice(-2000),
+      };
     }
     const sandboxProof = await sandboxProofImpl({
       platform,
@@ -353,6 +377,7 @@ export async function probeChrome(options = {}) {
     };
   } finally {
     if (launched) await launched.stop().catch(() => {});
+    await new Promise((resolve) => probeServer.close(resolve));
     await rm(profile, { recursive: true, force: true }).catch(() => {});
   }
 }

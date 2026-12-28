@@ -7,7 +7,7 @@ const EXE_FALLBACKS = new Set(['git', 'gh', 'node']);
 // Batch files are parsed by cmd.exe and then commonly reparsed through %*.
 // There is no reliable general escaping rule for that second parser. Only a
 // conservative character set is accepted; everything else fails closed.
-const SAFE_WINDOWS_BATCH_VALUE = /^[A-Za-z0-9_.,:;/\\@+=? -]+$/;
+const SAFE_WINDOWS_BATCH_VALUE = /^[A-Za-z0-9_.,:;/\\@+=? ~-]+$/;
 
 function commandError(code, message) {
   const error = new Error(`${code}: ${message}`);
@@ -83,7 +83,7 @@ export function toolInvocation(name, args, {
     : 'cmd.exe');
   for (const value of [processor, file, ...args]) {
     if (!SAFE_WINDOWS_BATCH_VALUE.test(value)) {
-      throw commandError('UNSAFE_WINDOWS_COMMAND_ARGUMENT', 'Windows batch paths and arguments allow only letters, digits, spaces, and _ . , : ; / \\ @ + = ? -');
+      throw commandError('UNSAFE_WINDOWS_COMMAND_ARGUMENT', 'Windows batch paths and arguments allow only letters, digits, spaces, and _ . , : ; / \\ @ + = ? - ~');
     }
   }
   const quoted = [file, ...args].map((value) => `"${value}"`).join(' ');

@@ -70,6 +70,13 @@ test('CI-03 invocation fails closed for relative Windows tools and unsafe batch 
       argument,
     );
   }
+  assert.doesNotThrow(
+    () => toolInvocation('C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\hermes.cmd', ['run', 'test'], {
+      platform: 'win32',
+      env: windowsEnv(''),
+    }),
+    'Windows short-name tilde in a legitimate temp path',
+  );
   assert.throws(
     () => toolInvocation('C:\\Tools & Evil\\hermes.cmd', ['--version'], { platform: 'win32', env: windowsEnv('') }),
     /UNSAFE_WINDOWS_COMMAND_ARGUMENT/,
