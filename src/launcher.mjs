@@ -63,6 +63,7 @@ export class BrowserLauncher {
     launchImpl = launchChrome,
     pairImpl = pairExtension,
     onSpawn = null,
+    onUnexpectedExit = null,
     killImpl = null,
     termGraceMs = DEFAULT_LAUNCH_TERM_GRACE_MS,
     exitTimeoutMs = DEFAULT_LAUNCH_EXIT_TIMEOUT_MS,
@@ -91,6 +92,7 @@ export class BrowserLauncher {
     this.launchImpl = launchImpl;
     this.pairImpl = pairImpl;
     this.onSpawn = onSpawn;
+    this.onUnexpectedExit = onUnexpectedExit;
     this.killImpl = killImpl;
     this.termGraceMs = termGraceMs;
     this.exitTimeoutMs = exitTimeoutMs;
@@ -474,6 +476,7 @@ export class BrowserLauncher {
   }
 
   async #stopCurrent(current, { retryFailed = true } = {}) {
+    current.stopRequested = true;
     if (isFullyCleaned(current)) return { running: false, stopped: true };
     if (current.stopPromise) return current.stopPromise;
     const stopGeneration = current.stopGeneration + 1;
@@ -684,6 +687,8 @@ export class BrowserLauncher {
       lastStopResult: null,
       cleanupPromise: null,
       request,
+      stopRequested: false,
+      unexpectedExitNotified: false,
     };
   }
 
@@ -723,16 +728,41 @@ export class BrowserLauncher {
     const { launched } = resource;
     const child = launched.child;
     const transport = launched.broker?.transport;
+    const claimUnexpected = () => {
+      // Only a settled launch is "after readiness"; a pending start reports
+      // through its start rejection instead. stop()-initiated exits are
+      // expected and must never notify. Claim before initiating cleanup so a
+      // stop triggered by the same loss cannot mask the unexpected event.
+      if (current.request?.settled !== true) return false;
+      if (current.stopRequested || current.unexpectedExitNotified) return false;
+      current.unexpectedExitNotified = true;
+      return true;
+    };
+    const handleLoss = (reason, cleanup) => {
+      const unexpected = claimUnexpected();
+      const done = Promise.resolve().then(cleanup).catch(() => {});
+      if (!unexpected) {
+        void done;
+        return;
+      }
+      void done.finally(() => {
+        try {
+          this.onUnexpectedExit?.({ reason });
+        } catch {
+          // An observer failure must not break launcher cleanup.
+        }
+      });
+    };
     const onExit = () => {
       if (resource.cleaned) return;
       this.#abortCurrentStart(current, new Error('Chrome exited during launch.'));
-      void this.#cleanupCurrent(current).catch(() => {});
+      handleLoss('chrome-exited', () => this.#cleanupCurrent(current));
     };
     const onTransportClose = () => {
       if (resource.cleaned) return;
       this.#abortCurrentStart(current, new Error('Chrome transport closed during launch.'));
-      if (!hasExited(child)) void this.#stopCurrent(current).catch(() => {});
-      else void this.#cleanupCurrent(current).catch(() => {});
+      if (!hasExited(child)) handleLoss('transport-closed', () => this.#stopCurrent(current));
+      else handleLoss('chrome-exited', () => this.#cleanupCurrent(current));
     };
     if (child && typeof child.once === 'function'
       && !resource.listeners.some((entry) => entry.emitter === child && entry.event === 'exit')) {

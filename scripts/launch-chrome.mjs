@@ -28,16 +28,47 @@ const usage = [
   '  --pair-token-file <path> Pair the extension with the bridge using this token file',
   '  --help                   Show this help',
   '',
-  'The process stays alive to own Chrome. Stop it with SIGINT/SIGTERM; it cleans up a temporary profile.',
+  'The process stays alive to own Chrome and exits nonzero if Chrome is lost. Stop it with SIGINT/SIGTERM; it cleans up a temporary profile.',
 ].join('\n');
 
 let cleanupPromise = null;
+let unexpectedExitReason = null;
 function fail(message) {
   // A signal received during startup owns the exit path. Do not replace its
   // orderly cleanup/exit 0 with a secondary startup-error exit 1.
   if (cleanupPromise) return;
   console.error(`FAIL ${message}`);
   process.exit(1);
+}
+
+// One exit path owns cleanup for signals and for Chrome/broker loss after
+// readiness. An unexpected loss is never reported as a clean stop, and the
+// fixed message carries no paths, PIDs, credentials, or endpoints.
+function finalizeStandalone() {
+  if (!cleanupPromise) {
+    cleanupPromise = (async () => {
+      const statusBefore = readLauncherShutdownState(launcher);
+      const stopResult = await launcher.stop().then(
+        (result) => result,
+        (error) => ({ running: true, stopped: false, error }),
+      );
+      const statusAfter = readLauncherShutdownState(launcher);
+      if (unexpectedExitReason !== null) {
+        console.error('FAIL Chrome exited unexpectedly after launch.');
+        process.exit(1);
+      }
+      const evaluation = evaluateShutdownStop({ stopResult, statusBefore, statusAfter, livePids: [] });
+      // Never turn stopped:false after a launch, or a stop error, into a
+      // false-success exit. The reporter emits fixed reason identifiers only.
+      process.exit(reportShutdownStop(evaluation));
+    })();
+  }
+  return cleanupPromise;
+}
+
+function handleUnexpectedExit() {
+  unexpectedExitReason = 'lost';
+  void finalizeStandalone();
 }
 
 let parsed;
@@ -76,28 +107,13 @@ const launcher = new BrowserLauncher({
   extensionId,
   token,
   chromePath: resolveChromePath(),
+  onUnexpectedExit: handleUnexpectedExit,
 });
 
 // Arm cleanup before start/readiness can emit output. BrowserLauncher.stop()
 // deliberately aborts active start requests, so a signal in any phase cannot
 // leave a child, broker credential, or temporary profile behind.
-const cleanup = () => {
-  if (!cleanupPromise) {
-    cleanupPromise = (async () => {
-      const statusBefore = readLauncherShutdownState(launcher);
-      const stopResult = await launcher.stop().then(
-        (result) => result,
-        (error) => ({ running: true, stopped: false, error }),
-      );
-      const statusAfter = readLauncherShutdownState(launcher);
-      const evaluation = evaluateShutdownStop({ stopResult, statusBefore, statusAfter, livePids: [] });
-      // Never turn stopped:false after a launch, or a stop error, into a
-      // false-success exit. The reporter emits fixed reason identifiers only.
-      process.exit(reportShutdownStop(evaluation));
-    })();
-  }
-  return cleanupPromise;
-};
+const cleanup = () => finalizeStandalone();
 process.on('SIGTERM', cleanup);
 process.on('SIGINT', cleanup);
 

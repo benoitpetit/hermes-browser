@@ -111,7 +111,8 @@ async function buildWithFakeLauncher(iso) {
   writeFileSync(fakeModule, `
     import { writeFileSync } from 'node:fs';
     export class BrowserLauncher {
-      constructor() {
+      constructor(options = {}) {
+        this.options = options;
         this.running = false;
         this.startPending = false;
         // Keep the synthetic standalone process alive until its signal-owned
@@ -134,6 +135,12 @@ async function buildWithFakeLauncher(iso) {
         }
         this.startPending = false;
         this.running = true;
+        if (process.env.FAKE_LAUNCHER_EXIT_AFTER_READY === '1') {
+          setTimeout(() => {
+            this.running = false;
+            this.options.onUnexpectedExit?.({ reason: 'chrome-exited' });
+          }, 50);
+        }
         return { running: true, pid: 4242, transport: 'remote-debugging-pipe' };
       }
       getRemoteConfig() { return null; }
@@ -431,6 +438,27 @@ test('launch-chrome SIGTERM during a pending start never treats stopped:false as
   assert.equal(code, 1, 'a pending start is not the idle nothing-to-stop case');
   assert.match(output().stderr, /shutdown incomplete/i);
   assert.equal(output().stdout.includes('"status":"ready"'), false);
+});
+
+test('launch-chrome reports a nonzero sanitized exit when Chrome dies after readiness', async (t) => {
+  const iso = registerIsolation(t, { prefix: 'hermes-sec08-launch-unexpected-exit-' });
+  const entry = await buildWithFakeLauncher(iso);
+  const { child, output } = spawnScript(iso, ['--headless', '--json'], {
+    entry,
+    env: {
+      CHROME_PATH: path.join(iso.root, 'unused-chrome'),
+      FAKE_LAUNCHER_EXIT_AFTER_READY: '1',
+    },
+  });
+  const exited = once(child, 'exit');
+  const ready = await waitForJsonLine(child, output);
+  assert.equal(ready.status, 'ready');
+  const [code, signal] = await within(exited, 10000, 'standalone launch did not exit after unexpected Chrome loss');
+  assert.equal(signal, null, 'unexpected-loss cleanup must exit normally rather than by signal');
+  assert.equal(code, 1, 'Chrome loss after readiness is not a clean stop');
+  assert.match(output().stderr, /FAIL Chrome exited unexpectedly after launch\./);
+  assert.doesNotMatch(output().stderr, /hermes-sec08-launch-unexpected-exit/);
+  assert.equal(output().stdout.includes('"status":"ready"'), true);
 });
 
 test('launch-chrome reports a nonzero sanitized exit when a launched browser does not stop', async (t) => {

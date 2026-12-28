@@ -357,3 +357,42 @@ test('SEC-08 synchronous transport close cannot re-enter stop or cleanup', async
   assert.equal(launched.stopCalls, 1, 'synchronous close must share the in-flight stop');
   assert.equal(launched.cleanupCalls, 1, 'exit and stop must share one cleanup');
 });
+
+test('SEC-08 unexpected Chrome exit after readiness notifies once after cleanup', async (t) => {
+  const iso = registerIsolation(t, { prefix: 'hermes-sec08-launcher-unexpected-exit-' });
+  const profile = path.join(iso.root, 'profile-unexpected');
+  const launched = fakeLaunched(profile, { exitOnStop: false });
+  const events = [];
+  const launcher = launcherFor(iso, launched, {
+    onUnexpectedExit: (info) => events.push(info),
+  });
+  t.after(() => launcher.stop());
+  await launcher.start({ profile, pair: false });
+  assert.equal(launcher.status().running, true);
+  launched.child.exitCode = 0;
+  launched.child.emit('exit', 0);
+  assert.equal(await waitFor(() => events.length === 1), true);
+  assert.deepEqual(events, [{ reason: 'chrome-exited' }]);
+  assert.equal(await waitFor(() => launcher.status().running === false), true);
+  assert.equal(launched.broker.closed, true, 'broker cleanup must complete before the notification');
+  assert.equal(existsSync(launched.tokenFile), false, 'credential cleanup must complete before the notification');
+  // Duplicate exit events or a later stop never replay the notification.
+  launched.child.emit('exit', 0);
+  await launcher.stop();
+  assert.equal(events.length, 1);
+});
+
+test('SEC-08 stop-initiated exit does not trigger onUnexpectedExit', async (t) => {
+  const iso = registerIsolation(t, { prefix: 'hermes-sec08-launcher-expected-stop-' });
+  const profile = path.join(iso.root, 'profile-expected');
+  const launched = fakeLaunched(profile, { exitOnStop: true });
+  const events = [];
+  const launcher = launcherFor(iso, launched, {
+    onUnexpectedExit: (info) => events.push(info),
+  });
+  t.after(() => launcher.stop());
+  await launcher.start({ profile, pair: false });
+  const result = await launcher.stop();
+  assert.equal(result.stopped, true);
+  assert.equal(events.length, 0, 'a requested stop is expected, not an unexpected loss');
+});
