@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "contract": "hermes-browser-tools/3",
-  "version": "0.2.15",
+  "version": "0.2.16",
   "tool_count": 107,
   "policy": {
     "additive": "Within a contract version, tool names, annotations and result shapes evolve additively; existing fields are not renamed or removed.",

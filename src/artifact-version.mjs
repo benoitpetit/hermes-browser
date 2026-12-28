@@ -24,7 +24,7 @@
 // artifact build identity.
 
 export const ARTIFACT_FAMILY = 'hermes-browser';
-export const ARTIFACT_VERSION = '0.2.15';
+export const ARTIFACT_VERSION = '0.2.16';
 
 // The handshake payload a parent bundle stamps into workerData when starting
 // a worker. Structured-clone safe: two plain strings, nothing sensitive.

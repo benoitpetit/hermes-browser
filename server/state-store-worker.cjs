@@ -4,7 +4,7 @@ var import_node_worker_threads = require("node:worker_threads");
 
 // src/artifact-version.mjs
 var ARTIFACT_FAMILY = "hermes-browser";
-var ARTIFACT_VERSION = "0.2.15";
+var ARTIFACT_VERSION = "0.2.16";
 function artifactHandshakeMatches(candidate) {
   return Boolean(candidate) && typeof candidate === "object" && candidate.artifactFamily === ARTIFACT_FAMILY && candidate.artifactVersion === ARTIFACT_VERSION;
 }

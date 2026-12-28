@@ -70337,7 +70337,7 @@ var import_node_worker_threads = require("node:worker_threads");
 
 // src/artifact-version.mjs
 var ARTIFACT_FAMILY = "hermes-browser";
-var ARTIFACT_VERSION = "0.2.15";
+var ARTIFACT_VERSION = "0.2.16";
 function artifactHandshake() {
   return { artifactFamily: ARTIFACT_FAMILY, artifactVersion: ARTIFACT_VERSION };
 }
@@ -82943,7 +82943,7 @@ async function start() {
   }
   const boundAddress = httpServer.address();
   const port = typeof boundAddress === "object" && boundAddress !== null ? boundAddress.port : requestedPort;
-  const mcp = new McpServer({ name: "hermes-browser", version: "0.2.15" });
+  const mcp = new McpServer({ name: "hermes-browser", version: "0.2.16" });
   const tools = createBrowserTools(broker, {
     extensionId,
     port,

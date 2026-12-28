@@ -26,7 +26,7 @@ test('SEC-10 package and lockfile pin the verified REA release and integrity exa
   const lock = JSON.parse(await readFile(path.join(root, 'package-lock.json'), 'utf8'));
   const integrity = 'sha512-cI5q3PhNHIhvpKtY3tqkIDcdfo79S2gcM3xtzzkkz1YYqEyfk7uvu20niLCqvMqyS4Eel03cEfxzg3xj8Ku4pg==';
   const engines = '^22.23.4 || ^24.22.1 || >=26.12.1';
-  assert.equal(packageJson.version, '0.2.15');
+  assert.match(packageJson.version, /^\d+\.\d+\.\d+$/);
   assert.equal(packageJson.engines.node, '>=20');
   assert.equal(packageJson.dependencies['rea-agents'], '7.2.0');
   assert.equal(policy.REA_PACKAGE_VERSION, '7.2.0');

@@ -2,12 +2,15 @@
 // file invokes Hermes, a browser, a real home, or a network service.
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { writeFakeExecutable } from './fake-bin.mjs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { crc32, makeZip } from '../scripts/zip.mjs';
 export { crc32, makeZip } from '../scripts/zip.mjs';
 
-export const SEC13_VERSION = '0.2.15';
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+export const SEC13_VERSION = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 export const SEC13_COMMIT = 'a'.repeat(40);
 export const SEC13_REPO = 'benoitpetit/hermes-browser';
 

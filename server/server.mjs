@@ -136,7 +136,7 @@ try {
 const boundAddress = httpServer.address();
 const port = typeof boundAddress === 'object' && boundAddress !== null ? boundAddress.port : requestedPort;
 
-const mcp = new McpServer({ name: 'hermes-browser', version: '0.2.15' });
+const mcp = new McpServer({ name: 'hermes-browser', version: '0.2.16' });
 const tools = createBrowserTools(broker, {
   extensionId,
   port,

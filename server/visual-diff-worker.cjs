@@ -2471,7 +2471,7 @@ function drawGrayPixel(output, i, img, alpha) {
 
 // src/artifact-version.mjs
 var ARTIFACT_FAMILY = "hermes-browser";
-var ARTIFACT_VERSION = "0.2.15";
+var ARTIFACT_VERSION = "0.2.16";
 function artifactHandshake() {
   return { artifactFamily: ARTIFACT_FAMILY, artifactVersion: ARTIFACT_VERSION };
 }

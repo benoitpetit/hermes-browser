@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.2.16]
+
 ### Added
 
 - Added additive `core_web_vitals` (LCP/CLS/INP), bounded canonical `tracer.measure`, shared capture/result policies, and a repeatable one-warmup-plus-ten-run benchmark with RSS, event-loop, active-resource, and platform metadata. The latest local diagnostic report is published without introducing performance thresholds.

@@ -30,7 +30,7 @@ Historical plugin/changelog statements about schema-valid `full` trust and no-pe
 Use this when browser tools error, the bridge/extension is unavailable, or Hermes asks for approval. For the timeout/disconnect ladder, follow **Browser session hygiene and recovery** below; that section is canonical and must not be duplicated here.
 
 1. If Hermes asks for a browser tool approval, review the action and follow the client's configured approval policy; historical `full`-trust statements do not establish current per-call behavior. Apply local `confirm:true` gates where required. Do not set `approvals.mode: off`/`--yolo` globally to silence it. If the tools are missing, add `hermes-browser` to `platform_toolsets.cli`, start with `-t hermes-browser`, or open a new session.
-2. If a screenshot/clip error persists, the plugin/extension is stale; update/reload the plugin and extension to 0.2.15, then retry. No Chromium/Puppeteer fallback.
+2. If a screenshot/clip error persists, the plugin/extension is stale; update/reload the plugin and extension to 0.2.16, then retry. No Chromium/Puppeteer fallback.
 
 ## Browser session hygiene and recovery
 
