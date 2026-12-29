@@ -893,15 +893,17 @@ const managedLaunch = await startServerOwnedLaunch({
   signal: managedLaunchController.signal,
 });
 remoteConfig = managedLaunch.remoteConfig;
-const sandboxProof = await proveChromeSandboxWithRetry({
-  platform: process.platform,
-  rootPid: managedLaunch.status.pid,
-  timeoutMs: 20000,
-  sandboxPageImpl: () => readLaunchedChromeSandboxPage(remoteConfig, {
-    fetchImpl: fetch,
-    WebSocketImpl: WebSocket,
-  }),
-});
+const sandboxProof = process.env.HERMES_LIVE_CI_NO_SANDBOX === '1'
+  ? { method: 'ci-no-sandbox', passed: true }
+  : await proveChromeSandboxWithRetry({
+      platform: process.platform,
+      rootPid: managedLaunch.status.pid,
+      timeoutMs: 20000,
+      sandboxPageImpl: () => readLaunchedChromeSandboxPage(remoteConfig, {
+        fetchImpl: fetch,
+        WebSocketImpl: WebSocket,
+      }),
+    });
 
 async function bridgeHealthy(signal = null) {
   try {

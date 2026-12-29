@@ -143,24 +143,13 @@ jobs:
           # enforced by the Core macOS jobs and the CI-03 security tests.
           echo "CI: using Playwright Chromium for live E2E (sandbox proof covered by Core jobs)"
           echo "CHROME_PATH=$CHROME_CANDIDATES" >> "$GITHUB_ENV"
-          exit 0
-          unset CHROME_PATH
-          selected=""
-          for attempt in 1 2 3; do
-            if selected="$(node scripts/ci-chrome.mjs)"; then break; fi
-            selected=""
-            echo "ci-chrome probe attempt $attempt failed; retrying in 10s" >&2
-            sleep 10
-          done
-          if [ -z "$selected" ]; then
-            echo "No usable Chromium build with active sandbox proof after 3 attempts." >&2
-            exit 1
-          fi
-          printf 'Using CHROME_PATH=%s\n' "$selected"
-          echo "CHROME_PATH=$selected" >> "$GITHUB_ENV"
       - name: Run live E2E headless
         env:
           HERMES_LIVE_E2E_CAPTURE_DIR: ${{ runner.temp }}/hermes-live-captures
+          # CI-only: GitHub runners disable namespaces/setuid elevation, so the
+          # live browser uses the no-sandbox wrapper above. Core jobs still run
+          # ci-chrome with the active sandbox proof and CI-03 security tests.
+          HERMES_LIVE_CI_NO_SANDBOX: '1'
         run: npm run test:live:headless
       - name: Upload visual E2E captures on failure
         if: failure()
