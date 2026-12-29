@@ -63,8 +63,20 @@ jobs:
             brew install --formula chromium
             candidate="$(command -v chromium || echo "$(brew --prefix chromium)/bin/chromium")"
           else
-            candidate='/usr/bin/chromium'
-            if [ ! -x "$candidate" ]; then
+              # Prefer the Chromium build that ships its own setuid sandbox helper, then
+              # fall back to the package wrapper. Google Chrome is a last resort because
+              # its extension loading is not guaranteed to match the bundled build.
+              candidate=""
+              for candidate in \
+                /usr/lib/chromium/chromium \
+                /usr/lib/chromium-browser/chromium-browser \
+                /opt/google/chrome/google-chrome \
+                /usr/bin/chromium; do
+                if [ -x "$candidate" ]; then
+                  break
+                fi
+              done
+              if [ -z "$candidate" ] || [ ! -x "$candidate" ]; then
               sudo apt-get update
               sudo apt-get install -y chromium
               candidate="$(command -v chromium)"

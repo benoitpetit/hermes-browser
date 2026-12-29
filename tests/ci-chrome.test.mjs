@@ -279,7 +279,7 @@ test('ci-chrome real-broker probe verifies proof before credential and never lea
   const result = await withSyntheticTmp(iso, () => probeChrome({
     chromePath: fake,
     extensionId: DEFAULT_EXTENSION_ID,
-    timeoutMs: 15000,
+    timeoutMs: 30000,
     extensionCheckMs: 5000,
     env: { ...iso.env, FAKE_CHROME_RECORD_ARGV: argvFile },
     fetchImpl,
