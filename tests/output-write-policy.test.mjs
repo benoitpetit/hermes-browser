@@ -52,11 +52,12 @@ testPosix('CI-03 output writer refuses missing or zero inode identity evidence b
   const target = path.join(root, 'identity.txt');
   for (const identity of [{}, { dev: 0, ino: 0 }]) {
     await writeFile(target, 'original', { mode: 0o600 });
+    const realTarget = await realpath(target);
     await assert.rejects(writeOutputFile(target, 'replacement', {
       roots: [root],
       overwrite: true,
       platform: 'linux',
-      lstat: async (current) => current === target
+      lstat: async (current) => current === target || current === realTarget
         ? {
           ...identity,
           isSymbolicLink: () => false,

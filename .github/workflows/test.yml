@@ -59,19 +59,53 @@ jobs:
       - name: Point to Chromium
         shell: bash
         run: |
-          # Use the Chromium build Playwright downloads: it is a real Chromium
-          # (not Google Chrome) and supports extension loading in headless mode.
-          # The path is kept in runner temp to avoid host browser variability.
-          echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/ms-playwright" >> "$GITHUB_ENV"
-          npx -y playwright@1.55.0 install chromium
-          candidate=""
-          for dir in "$RUNNER_TEMP/ms-playwright"/chromium-*; do
-            if [ -x "$dir/chrome-linux/chromium" ]; then candidate="$dir/chrome-linux/chromium"; break; fi
-            if [ -x "$dir/chrome-mac/Chromium.app/Contents/MacOS/Chromium" ]; then candidate="$dir/chrome-mac/Chromium.app/Contents/MacOS/Chromium"; break; fi
-          done
-          if [ -z "$candidate" ] || [ ! -x "$candidate" ]; then
-            echo "ERROR: Playwright Chromium build not found" >&2
-            exit 1
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            # Prefer the distribution Chromium; its sandbox helper is installed
+            # below. Do not fall back to Google Chrome: this build is the one
+            # whose extension loading the live tests exercise.
+            if [ ! -x /usr/bin/chromium ] \
+              && [ ! -x /usr/lib/chromium/chromium ] \
+              && [ ! -x /usr/lib/chromium-browser/chromium-browser ]; then
+              sudo apt-get update
+              sudo apt-get install -y chromium
+            fi
+            candidate=""
+            for candidate in \
+              /usr/lib/chromium/chromium \
+              /usr/lib/chromium-browser/chromium-browser \
+              /usr/bin/chromium; do
+              if [ -x "$candidate" ]; then break; fi
+            done
+            if [ -z "$candidate" ] || [ ! -x "$candidate" ]; then
+              echo "ERROR: no Chromium build with a usable sandbox helper found" >&2
+              exit 1
+            fi
+          else
+            # Playwright downloads a real Chromium build (not Google Chrome)
+            # that supports extension loading in headless mode. It may be
+            # installed in the runner temp or the user cache depending on the
+            # npm/npx environment, so search all of them.
+            echo "PLAYWRIGHT_BROWSERS_PATH=$HOME/Library/Caches/ms-playwright" >> "$GITHUB_ENV"
+            npx -y playwright@1.55.0 install chromium
+            candidate=""
+            for root in "$RUNNER_TEMP/ms-playwright" "$HOME/.cache/ms-playwright" "$HOME/Library/Caches/ms-playwright"; do
+              for dir in "$root"/chromium-*; do
+                if [ -x "$dir/chrome-linux/chromium" ]; then candidate="$dir/chrome-linux/chromium"; break 2; fi
+                if [ -x "$dir/chrome-mac/Chromium.app/Contents/MacOS/Chromium" ]; then candidate="$dir/chrome-mac/Chromium.app/Contents/MacOS/Chromium"; break 2; fi
+              done
+            done
+            if [ -z "$candidate" ] || [ ! -x "$candidate" ]; then
+              if brew install --cask chromium; then
+                candidate="/Applications/Chromium.app/Contents/MacOS/Chromium"
+              else
+                brew install --cask google-chrome
+                candidate="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+              fi
+            fi
+            if [ -z "$candidate" ] || [ ! -x "$candidate" ]; then
+              echo "ERROR: no usable Chromium build on macOS" >&2
+              exit 1
+            fi
           fi
           echo "CHROME_CANDIDATES=$candidate" >> "$GITHUB_ENV"
           echo "Using Chromium: $candidate"
