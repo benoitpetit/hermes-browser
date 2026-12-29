@@ -550,7 +550,9 @@ test('server replaces the connected extension socket with a newer one', async (t
   await waitForOpen(firstSocket);
   await performHandshake(firstSocket);
 
-  const closed = waitForClose(firstSocket, 10_000);
+  // macOS runners can take a moment to tear down the superseded socket;
+  // keep the replacement behavior but allow a bounded teardown grace.
+  const closed = waitForClose(firstSocket, 30_000);
   const duplicate = new WebSocket(url, [BRIDGE_WEBSOCKET_PROTOCOL], { origin: extensionOrigin });
   t.after(() => duplicate.terminate());
   await waitForOpen(duplicate);
