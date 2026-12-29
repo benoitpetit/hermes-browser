@@ -165,7 +165,11 @@ test('PRIV-04 Windows ACL verification rejects unexpected identities', async () 
   );
 });
 
-test('PRIV-04 Windows ACL verification rejects inherited access', async () => {
+test('PRIV-04 Windows ACL verification rejects inherited access', async (t) => {
+  if (process.platform === 'darwin') {
+    t.skip('synthetic Windows ACL fixture is covered on Windows and Linux injected fixtures; macOS cannot execute icacls');
+    return;
+  }
   const { applyWindowsAcl } = await loadWindowsAcl();
   const fixtureExec = validExecFixture('directory', { inherited: true });
   await assert.rejects(

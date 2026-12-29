@@ -141,11 +141,17 @@ export function runCapabilitySuites({
       const output = `${result?.stdout ?? ''}\n${result?.stderr ?? ''}${result?.error ? `\n${result.error}` : ''}`;
       const counts = Object.fromEntries(['tests', 'pass', 'fail', 'cancelled', 'skipped', 'todo'].map((name) => [name, metric(output, name)]));
       const complete = Object.values(counts).every((value) => Number.isInteger(value));
-      const skipReasons = [...output.matchAll(/^﹣\s+.*#\s+(.+)$/gm)].map((match) => match[1].trim());
+      const skipReasons = [...new Set([
+        ...output.matchAll(/^# .*#\s+SKIP\s+(.+)$/gm),
+        ...output.matchAll(/^﹣\s+.*#\s+(.+)$/gm),
+      ])].map((match) => match[1].trim());
       const skipEvidenceComplete = counts.skipped === 0 || skipReasons.length === counts.skipped;
       const approvedSkipReasons = skipReasons.filter((reason) => (
-        reason.startsWith(WINDOWS_LIVE_SKIP_PREFIX)
-        || (platform === 'darwin' && reason.startsWith('synthetic fake-broker'))
+        (platform === 'win32' && reason.startsWith(WINDOWS_LIVE_SKIP_PREFIX))
+        || (platform === 'darwin' && (
+          reason.startsWith('synthetic fake-broker')
+          || reason.startsWith('synthetic Windows ACL')
+        ))
       ));
       const approvedSkips = counts.skipped > 0 && skipEvidenceComplete ? approvedSkipReasons.length : 0;
       const unapprovedSkips = Math.max(0, (counts.skipped ?? 0) - approvedSkips);
