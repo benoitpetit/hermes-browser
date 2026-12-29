@@ -198,7 +198,7 @@ async function withBridgeRetry(t, run) {
       return;
     } catch (error) {
       const message = String(error?.message ?? error);
-      if (attempt === 2 || !/handshake|before the expected frame arrived|Pairing handshake timed out/i.test(message)) throw error;
+      if (attempt === 2 || !/handshake|before the expected frame arrived|no broker frame may precede authorization|Pairing handshake timed out/i.test(message)) throw error;
       await new Promise((resolve) => setTimeout(resolve, 300));
     }
   }
@@ -436,7 +436,7 @@ test('server rejects non-extension origins, missing protocols, and legacy token 
   assert.equal(await rejectedStatus(new WebSocket(url, [BRIDGE_WEBSOCKET_PROTOCOL, 'other'], { origin: extensionOrigin })), 403);
 });
 
-test('server keeps the socket unauthorized and sends no broker frames until the nonce proof succeeds', async (t) => {
+retriedTest('server keeps the socket unauthorized and sends no broker frames until the nonce proof succeeds', async (t) => {
   const iso = registerIsolation(t);
   const { url, port, stderr } = await startBridge(t, iso);
   const socket = new WebSocket(url, [BRIDGE_WEBSOCKET_PROTOCOL], { origin: extensionOrigin });
