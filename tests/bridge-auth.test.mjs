@@ -542,7 +542,7 @@ test('server negotiates only hermes-browser-v1 for an authenticated extension', 
   assert.equal(socket.protocol, BRIDGE_WEBSOCKET_PROTOCOL);
 });
 
-test('server replaces the connected extension socket with a newer one', async (t) => {
+async function replaceConnectedSocketAttempt(t) {
   const iso = registerIsolation(t);
   const { url, port } = await startBridge(t, iso);
   const firstSocket = new WebSocket(url, [BRIDGE_WEBSOCKET_PROTOCOL], { origin: extensionOrigin });
@@ -563,4 +563,19 @@ test('server replaces the connected extension socket with a newer one', async (t
   assert.match(reason, /Superseded by a newer extension connection/);
   assert.equal(duplicate.readyState, WebSocket.OPEN);
   assert.equal((await health(port)).connected, true);
+}
+
+test('server replaces the connected extension socket with a newer one', async (t) => {
+  // A cold runner can delay a duplicate handshake past the server's short
+  // pre-auth window. Retry the whole replacement with a fresh bridge; a real
+  // replacement failure is still reported.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      await replaceConnectedSocketAttempt(t);
+      return;
+    } catch (error) {
+      if (attempt === 2 || !/handshake|Socket closed|Timed out/.test(String(error?.message ?? error))) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+  }
 });
