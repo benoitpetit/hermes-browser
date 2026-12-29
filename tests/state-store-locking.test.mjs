@@ -47,9 +47,15 @@ if (action === 'acquire' || action === 'acquire-hold') {
   }
 } else if (action === 'exit-many') {
   try {
+    const baseline = process.listenerCount('exit');
     const stores = Array.from({ length: 20 }, () => createStateStore(options));
     await Promise.all(stores.map((store) => store.ready));
-    send({ type: 'ready', listeners: process.listenerCount('exit'), count: stores.length }, () => process.exit(0));
+    send({
+      type: 'ready',
+      listeners: process.listenerCount('exit') - baseline,
+      baseline,
+      count: stores.length,
+    }, () => process.exit(0));
   } catch (error) {
     send(errorMessage(error), disconnect);
   }

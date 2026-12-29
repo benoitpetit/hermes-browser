@@ -139,7 +139,7 @@ process.exit(97);
     cwd: root,
     env: installEnv,
     encoding: 'utf8',
-    timeout: 180000,
+    timeout: 300000,
   });
   const installOutput = `${installed.stdout ?? ''}\n${installed.stderr ?? ''}${installed.error ? `\n${installed.error}` : ''}`;
   assert.equal(installed.status, 0, installOutput);

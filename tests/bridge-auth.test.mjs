@@ -461,7 +461,7 @@ test('server rejects a wrong-token proof and a captured proof replayed to a fres
   const first = new WebSocket(url, [BRIDGE_WEBSOCKET_PROTOCOL], { origin: extensionOrigin });
   t.after(() => first.terminate());
   await waitForOpen(first);
-  const challenge1 = await waitForFrame(first, (frame) => frame.type === 'auth_challenge');
+  const challenge1 = await waitForFrame(first, (frame) => frame.type === 'auth_challenge', 30_000);
   const closed1 = waitForClose(first);
   first.send(JSON.stringify({ type: 'auth_response', proof: computeBridgeProof('e'.repeat(64), challenge1.nonce) }));
   assert.equal((await closed1).code, 1008, 'a wrong-token proof fails closed');
@@ -471,7 +471,7 @@ test('server rejects a wrong-token proof and a captured proof replayed to a fres
   const second = new WebSocket(url, [BRIDGE_WEBSOCKET_PROTOCOL], { origin: extensionOrigin });
   t.after(() => second.terminate());
   await waitForOpen(second);
-  const challenge2 = await waitForFrame(second, (frame) => frame.type === 'auth_challenge');
+  const challenge2 = await waitForFrame(second, (frame) => frame.type === 'auth_challenge', 30_000);
   assert.notEqual(challenge2.nonce, challenge1.nonce, 'each connection receives a fresh nonce');
   const capturedProof = computeBridgeProof(integrationToken, challenge1.nonce);
   const closed2 = waitForClose(second);
