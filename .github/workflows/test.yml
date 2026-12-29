@@ -83,6 +83,9 @@ jobs:
               exit 1
             fi
           else
+            # Prefer the distribution Chromium cask: the Playwright build has
+            # been exiting immediately on hosted macOS 15 runners.
+            brew install --cask chromium >/dev/null 2>&1 || true
             # Playwright downloads a real Chromium build (not Google Chrome)
             # that supports extension loading in headless mode. It may be
             # installed in the runner temp or the user cache depending on the
@@ -109,8 +112,11 @@ jobs:
               exit 1
             fi
           fi
-          echo "CHROME_CANDIDATES=$candidate" >> "$GITHUB_ENV"
-          echo "Using Chromium: $candidate"
+          if [ -x /Applications/Chromium.app/Contents/MacOS/Chromium ]; then
+              candidate="/Applications/Chromium.app/Contents/MacOS/Chromium"
+            fi
+            echo "CHROME_CANDIDATES=$candidate" >> "$GITHUB_ENV"
+            echo "Using Chromium: $candidate"
       - name: Prepare Chromium sandbox mode
         shell: bash
         run: |
