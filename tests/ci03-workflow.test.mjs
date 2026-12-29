@@ -228,15 +228,6 @@ test('CI-04 same-run artifact download needs no actions:read and the workflow do
   assert.match(comments, /runtime token/i);
 });
 
-test('CI-04 Dependabot v2 covers npm and github-actions weekly with no auto-merge', async () => {
-  const dependabot = await read('.github/dependabot.yml');
-  assert.match(dependabot, /^version:\s*2\s*$/m);
-  const ecosystems = [...dependabot.matchAll(/package-ecosystem:\s*([a-z-]+)/g)].map((match) => match[1]);
-  assert.deepEqual(ecosystems.sort(), ['github-actions', 'npm']);
-  const intervals = [...dependabot.matchAll(/interval:\s*([a-z]+)/g)].map((match) => match[1]);
-  assert.deepEqual(intervals, ['weekly', 'weekly']);
-  assert.equal([...dependabot.matchAll(/directory:\s*["']?\/["']?\s*$/gm)].length, 2);
-  // No auto-merge may be configured; comments documenting that fact are fine.
-  const config = dependabot.split('\n').filter((line) => !line.trimStart().startsWith('#')).join('\n');
-  assert.doesNotMatch(config, /auto-?merge/i);
+test('CI-04 does not enable automated Dependabot pull requests', async () => {
+  await assert.rejects(read('.github/dependabot.yml'), /ENOENT/);
 });
