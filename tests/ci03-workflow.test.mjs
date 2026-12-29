@@ -105,7 +105,7 @@ test('CI-03 generated CJS artifacts always check out with LF bytes', async () =>
 test('CI-04 core matrix is Ubuntu/macOS only with Node 20/22/24/26 and no Windows boundary step', async () => {
   const workflow = await read('.github/workflows/test.yml');
   const core = jobBlock(workflow, 'core');
-  assert.deepEqual(matrixValues(core, 'os'), ['ubuntu-latest', 'macos-latest']);
+  assert.deepEqual(matrixValues(core, 'os'), ['ubuntu-latest', 'macos-15']);
   assert.deepEqual(matrixValues(core, 'node'), ['20', '22', '24', '26']);
   assert.match(core, /fail-fast:\s*false/);
   assert.match(core, /runs-on:\s*\$\{\{ matrix\.os \}\}/);
@@ -129,7 +129,7 @@ test('CI-04 windows-latest survives only inside the REA job matrix', async () =>
 test('CI-03 live matrix is Chromium on Ubuntu/macOS only with active proof', async () => {
   const workflow = await read('.github/workflows/test.yml');
   const live = jobBlock(workflow, 'live');
-  assert.deepEqual(matrixValues(live, 'os'), ['ubuntu-latest', 'macos-latest']);
+  assert.deepEqual(matrixValues(live, 'os'), ['ubuntu-latest', 'macos-15']);
   assert.deepEqual(matrixValues(live, 'node'), ['22', '24', '26']);
   assert.match(live, /fail-fast:\s*false/);
   assert.match(live, /if:\s*runner\.os == 'Linux'/);
@@ -147,7 +147,7 @@ test('CI-03 REA matrix uses three OS and only versions satisfying the pinned eng
   const workflow = await read('.github/workflows/test.yml');
   const rea = jobBlock(workflow, 'rea');
   const versions = matrixValues(rea, 'node');
-  assert.deepEqual(matrixValues(rea, 'os'), ['ubuntu-latest', 'windows-latest', 'macos-latest']);
+  assert.deepEqual(matrixValues(rea, 'os'), ['ubuntu-latest', 'windows-latest', 'macos-15']);
   assert.deepEqual(versions, ['22.23.4', '24.22.1', '26.12.1']);
   assert.equal(REA_NODE_ENGINES, '^22.23.4 || ^24.22.1 || >=26.12.1');
   for (const version of versions) assert.equal(nodeVersionSatisfies(version, REA_NODE_ENGINES), true, version);
