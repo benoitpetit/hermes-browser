@@ -38,26 +38,30 @@ const files = requested.length > 0 ? requested : readdirSync(path.join(root, 'te
   .map((entry) => path.join(root, 'tests', entry));
 if (files.length === 0) throw new Error('No unit test files were found.');
 
-// Node 20 predates --test-isolation; keep files isolated where supported.
-const testIsolation = Number(process.versions.node.split('.')[0]) >= 22
-  ? ['--test-isolation=process']
-  : [];
-const child = spawn(
-  process.execPath,
-  ['--test', ...testIsolation, '--test-concurrency=1', ...files],
-  {
-    cwd: root,
-    env,
-    stdio: 'inherit',
-  },
-);
-const result = await new Promise((resolve, reject) => {
-  child.once('error', reject);
-  child.once('exit', (code, signal) => resolve({ code, signal }));
-});
-if (result.signal) {
-  console.error(`Unit test process terminated by ${result.signal}.`);
+// Run each file in its own process. This keeps cross-file state and
+// module mocks from leaking between suites on every supported Node version,
+// and avoids relying on --test-isolation (absent on Node 20/22 LTS).
+let failedFiles = 0;
+for (const file of files) {
+  const child = spawn(
+    process.execPath,
+    ['--test', '--test-concurrency=1', file],
+    {
+      cwd: root,
+      env,
+      stdio: 'inherit',
+    },
+  );
+  const result = await new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('exit', (code, signal) => resolve({ code, signal }));
+  });
+  if (result.signal || result.code !== 0) {
+    failedFiles += 1;
+    console.error(`FAIL ${path.relative(root, file)}`);
+  }
+}
+if (failedFiles > 0) {
+  console.error(`${failedFiles} test file(s) failed.`);
   process.exitCode = 1;
-} else {
-  process.exitCode = result.code ?? 1;
 }

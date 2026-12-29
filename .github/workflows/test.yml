@@ -86,12 +86,13 @@ jobs:
           real="$(readlink -f "$candidate")"
           dir="$(dirname "$real")"
           helper="$dir/chrome-sandbox"
-          if [ -f /opt/google/chrome/chrome-sandbox ]; then
-            # The reviewed Google helper is known-good for this runner image and
-            # is compatible with the bundled Chromium build.
-            sudo install -o root -g root -m 4755 /opt/google/chrome/chrome-sandbox "$helper"
-          elif [ ! -f "$helper" ]; then
-            for source in /usr/lib/chromium/chrome-sandbox /opt/google/chrome/chrome-sandbox; do
+          if [ ! -f "$helper" ]; then
+            # Prefer the helper shipped with the selected Chromium build; the
+            # Google helper is only a fallback and is not guaranteed compatible.
+            for source in \
+              /usr/lib/chromium/chrome-sandbox \
+              /usr/lib/chromium-browser/chrome-sandbox \
+              /opt/google/chrome/chrome-sandbox; do
               if [ -f "$source" ]; then
                 sudo install -o root -g root -m 4755 "$source" "$helper"
                 break
