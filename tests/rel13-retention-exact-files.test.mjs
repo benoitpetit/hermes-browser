@@ -188,10 +188,15 @@ test('EXACT-FILE: injected symlink evidence at a registered path is refused and 
 test('EXACT-FILE: identity mismatch (replaced file at the registered path) survives', async (t) => {
   const apply = retentionModule.applyExactFileRetention;
   const fixture = await fileFixture(t, { rel: 'watch.jsonl', ageMs: 31 * DAY_MS });
-  // Replace the file: same path, new identity (delete + recreate).
-  const { rm, writeFile: wf } = await import('node:fs/promises');
+  // Replace the file: same path, new identity. Create the replacement
+  // first and rename it into place so tmpfs/inode reuse cannot make the
+  // replacement look like the old registered file.
+  const { rename, rm, writeFile: wf } = await import('node:fs/promises');
+  const replacement = `${fixture.absolute}.replacement-${process.pid}-${Date.now()}`;
+  await wf(replacement, 'replacement\n');
+  await setAge(replacement, 31 * DAY_MS);
   await rm(fixture.absolute);
-  await wf(fixture.absolute, 'replacement\n');
+  await rename(replacement, fixture.absolute);
   await setAge(fixture.absolute, 31 * DAY_MS);
 
   const result = await apply({ root: fixture.root, files: [fixture.identity], now: NOW, uid: fixture.uid });

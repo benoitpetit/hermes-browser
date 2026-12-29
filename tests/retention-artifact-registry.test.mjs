@@ -22,7 +22,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { lstat, link, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, link, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -127,8 +127,12 @@ test('RETENTION-REGISTRY: root replacement (stale recorded root identity) fails 
 test('RETENTION-REGISTRY: file replacement at a registered path survives (identity-mismatch)', async (t) => {
   const fixture = await makeCaptureFixture(t, { id: 'case', ageDays: 31 });
   const target = path.join(fixture.root, 'manifest.json');
+  // Replace via a pre-created temp file so tmpfs inode reuse cannot make the
+  // replacement look identical to the registered file.
+  const replacement = `${target}.replacement-${process.pid}-${Date.now()}`;
+  await writeFile(replacement, 'replacement\n');
   await rm(target);
-  await writeFile(target, 'replacement\n');
+  await rename(replacement, target);
   const { registry } = await registryFor([fixture.record]);
   const result = await applyArtifactRegistryRetention({ registry, now: NOW, uid: fixture.uid });
   assert.equal(existsSync(target), true, 'a replaced file at the registered path is not deleted');
