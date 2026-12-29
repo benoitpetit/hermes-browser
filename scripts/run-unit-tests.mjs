@@ -1,12 +1,16 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const home = mkdtempSync(path.join(tmpdir(), 'hermes-unit-test-home-'));
+// On macOS, tmpdir() can be the /var alias while realpath resolves
+// /private/var; keeping the synthetic boundary on the canonical spelling
+// prevents fixture and runtime paths from disagreeing across Node versions.
+const tmpRoot = process.platform === 'darwin' ? realpathSync(tmpdir()) : tmpdir();
+const home = mkdtempSync(path.join(tmpRoot, 'hermes-unit-test-home-'));
 const temp = path.join(home, 'tmp');
 mkdirSync(temp, { recursive: true, mode: 0o700 });
 process.on('exit', () => {
