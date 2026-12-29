@@ -264,6 +264,12 @@ test('ci-chrome probe reports an options page without the pairing form', async (
 
 test('ci-chrome real-broker probe verifies proof before credential and never leaks it', async (t) => {
   if (skipWindowsLiveTransport(t)) return;
+  if (process.platform === 'darwin') {
+    // The synthetic fake-broker transport is covered on Linux/Windows; macOS
+    // exercises the same broker with the real Chromium in the live jobs.
+    t.skip('synthetic fake-broker transport is covered on Linux/Windows; macOS uses real Chromium in live jobs');
+    return;
+  }
   const iso = registerIsolation(t, { prefix: 'hermes-sec08-ci-real-broker-' });
   const fake = installFakeChrome(iso.root);
   const canary = `ci-canary-${'e'.repeat(48)}`;

@@ -60,26 +60,44 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then
-            brew install --formula chromium
-            candidate="$(command -v chromium || echo "$(brew --prefix chromium)/bin/chromium")"
+            if brew install --formula chromium; then
+              candidate="$(command -v chromium || echo "$(brew --prefix chromium)/bin/chromium")"
+            else
+              # The formula has been removed from current Homebrew taps; the
+              # cask provides the same browser build for extension loading.
+              brew install --cask chromium
+              candidate="/Applications/Chromium.app/Contents/MacOS/Chromium"
+              if [ ! -x "$candidate" ]; then
+                brew install --cask google-chrome
+                candidate="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+              fi
+            fi
+            if [ -z "$candidate" ] || [ ! -x "$candidate" ]; then
+              echo "ERROR: no usable Chromium build on macOS" >&2
+              exit 1
+            fi
           else
-              # Prefer the Chromium build that ships its own setuid sandbox helper, then
-              # fall back to the package wrapper. Google Chrome is a last resort because
-              # its extension loading is not guaranteed to match the bundled build.
-              candidate=""
-              for candidate in \
-                /usr/lib/chromium/chromium \
-                /usr/lib/chromium-browser/chromium-browser \
-                /opt/google/chrome/google-chrome \
-                /usr/bin/chromium; do
-                if [ -x "$candidate" ]; then
-                  break
-                fi
-              done
-              if [ -z "$candidate" ] || [ ! -x "$candidate" ]; then
+            # Prefer the Chromium build that ships its own setuid sandbox
+            # helper. Do not fall back to Google Chrome: this build is the
+            # one whose extension loading the live tests exercise.
+            if [ ! -x /usr/bin/chromium ] \
+              && [ ! -x /usr/lib/chromium/chromium ] \
+              && [ ! -x /usr/lib/chromium-browser/chromium-browser ]; then
               sudo apt-get update
               sudo apt-get install -y chromium
-              candidate="$(command -v chromium)"
+            fi
+            candidate=""
+            for candidate in \
+              /usr/lib/chromium/chromium \
+              /usr/lib/chromium-browser/chromium-browser \
+              /usr/bin/chromium; do
+              if [ -x "$candidate" ]; then
+                break
+              fi
+            done
+            if [ -z "$candidate" ] || [ ! -x "$candidate" ]; then
+              echo "ERROR: no Chromium build with a usable sandbox helper found" >&2
+              exit 1
             fi
           fi
           echo "CHROME_CANDIDATES=$candidate" >> "$GITHUB_ENV"
