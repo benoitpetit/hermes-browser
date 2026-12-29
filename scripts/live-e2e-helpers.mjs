@@ -1394,9 +1394,10 @@ export async function startServerOwnedLaunch({
     timeout_ms: timeoutMs,
     pair: false,
   };
+  const clientTimeoutMs = Math.max(timeoutMs, 60000);
   const status = signal === null
-    ? await callTool('browser_launch', args)
-    : await callTool('browser_launch', args, { signal });
+    ? await callTool('browser_launch', args, { timeoutMs: clientTimeoutMs })
+    : await callTool('browser_launch', args, { signal, timeoutMs: clientTimeoutMs });
   if (!status || status.running !== true || status.paired !== false
     || status.transport !== 'remote-debugging-pipe'
     || !Number.isInteger(status.pid) || status.pid <= 0
