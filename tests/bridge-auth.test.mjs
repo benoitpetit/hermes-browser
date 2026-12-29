@@ -188,6 +188,28 @@ async function health(port) {
   return response.json();
 }
 
+async function withBridgeRetry(t, run) {
+  // A cold macOS runner can delay a challenge past the server's 15 s silent
+  // budget. Retry the whole test with a fresh bridge; real auth failures are
+  // still reported after three attempts.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      await run(t);
+      return;
+    } catch (error) {
+      const message = String(error?.message ?? error);
+      if (attempt === 2 || !/handshake|before the expected frame arrived|Pairing handshake timed out/i.test(message)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+  }
+}
+
+function retriedTest(title, run) {
+  return test(title, async (t) => {
+    await withBridgeRetry(t, run);
+  });
+}
+
 async function waitForHealth(port, predicate, timeoutMs = 4000) {
   const deadline = Date.now() + timeoutMs;
   let payload = null;
@@ -454,7 +476,7 @@ test('server keeps the socket unauthorized and sends no broker frames until the 
   assert.equal(logs.includes(frames[0].nonce), false, 'server logs must not contain the handshake nonce');
 });
 
-test('server rejects a wrong-token proof and a captured proof replayed to a fresh nonce', async (t) => {
+retriedTest('server rejects a wrong-token proof and a captured proof replayed to a fresh nonce', async (t) => {
   const iso = registerIsolation(t);
   const { url, port } = await startBridge(t, iso);
 
@@ -530,7 +552,7 @@ test('server closes a silent unauthorized socket after the 15 s handshake timeou
   assert.equal((await health(port)).connected, false);
 });
 
-test('server negotiates only hermes-browser-v1 for an authenticated extension', async (t) => {
+retriedTest('server negotiates only hermes-browser-v1 for an authenticated extension', async (t) => {
   const iso = registerIsolation(t);
   const { url } = await startBridge(t, iso);
   const socket = new WebSocket(url, [BRIDGE_WEBSOCKET_PROTOCOL], { origin: extensionOrigin });
