@@ -78,8 +78,11 @@ export const CAPABILITY_SUITES = Object.freeze([
 ].map((suite) => Object.freeze({ ...suite, files: Object.freeze([...suite.files]) })));
 
 function metric(output, name) {
-  const match = new RegExp(`ℹ ${name} (\\d+)`).exec(output);
-  return match ? Number(match[1]) : null;
+  const spec = new RegExp(`ℹ ${name} (\\d+)`).exec(output);
+  if (spec) return Number(spec[1]);
+  // Node's TAP reporter (used when stdout is not a TTY) uses `# name N`.
+  const tap = new RegExp(`^# ${name} (\\d+)$`, 'm').exec(output);
+  return tap ? Number(tap[1]) : null;
 }
 
 export const WINDOWS_LIVE_SKIP_PREFIX = 'WINDOWS_LIVE_UNSUPPORTED:';
@@ -118,7 +121,9 @@ export function runCapabilitySuites({
     for (const suite of CAPABILITY_SUITES) {
       const args = [
         '--test',
+        '--test-isolation=process',
         '--test-concurrency=1',
+        '--test-reporter=spec',
         '--test-name-pattern=.*',
         ...suite.files.map((file) => path.join(root, file)),
       ];
