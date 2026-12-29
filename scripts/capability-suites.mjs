@@ -121,9 +121,7 @@ export function runCapabilitySuites({
     for (const suite of CAPABILITY_SUITES) {
       const args = [
         '--test',
-        '--test-isolation=process',
         '--test-concurrency=1',
-        '--test-reporter=spec',
         '--test-name-pattern=.*',
         ...suite.files.map((file) => path.join(root, file)),
       ];

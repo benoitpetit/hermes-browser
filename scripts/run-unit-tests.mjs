@@ -38,9 +38,13 @@ const files = requested.length > 0 ? requested : readdirSync(path.join(root, 'te
   .map((entry) => path.join(root, 'tests', entry));
 if (files.length === 0) throw new Error('No unit test files were found.');
 
+// Node 20 predates --test-isolation; keep files isolated where supported.
+const testIsolation = Number(process.versions.node.split('.')[0]) >= 22
+  ? ['--test-isolation=process']
+  : [];
 const child = spawn(
   process.execPath,
-  ['--test', '--test-isolation=process', '--test-concurrency=1', ...files],
+  ['--test', ...testIsolation, '--test-concurrency=1', ...files],
   {
     cwd: root,
     env,
