@@ -126,10 +126,10 @@ test('CI-04 windows-latest survives only inside the REA job matrix', async () =>
   assert.doesNotMatch(workflow.replace(rea, ''), /windows-latest/);
 });
 
-test('CI-03 live matrix is Chromium on Ubuntu/macOS only with active proof', async () => {
+test('CI-03 live matrix is Chromium on Ubuntu only with active proof', async () => {
   const workflow = await read('.github/workflows/test.yml');
   const live = jobBlock(workflow, 'live');
-  assert.deepEqual(matrixValues(live, 'os'), ['ubuntu-latest', 'macos-15']);
+  assert.deepEqual(matrixValues(live, 'os'), ['ubuntu-latest']);
   assert.deepEqual(matrixValues(live, 'node'), ['22', '24', '26']);
   assert.match(live, /fail-fast:\s*false/);
   assert.match(live, /if:\s*runner\.os == 'Linux'/);

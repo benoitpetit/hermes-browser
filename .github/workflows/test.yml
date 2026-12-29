@@ -44,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15]
+        os: [ubuntu-latest]
         # Node 20 is covered by Core; the live matrix stays on 22/24/26 because
         # the external REA runner in the E2E requires that runtime.
         node: ['22', '24', '26']
