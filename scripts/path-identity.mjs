@@ -45,6 +45,10 @@ export async function assertNoSymbolicLinkComponents(value, {
 } = {}) {
   if (typeof lstatImpl !== 'function') throw new TypeError('an lstat implementation is required');
   const api = platformPath(platform, pathImpl);
+  // macOS exposes /var and /tmp as aliases for /private/var and /private/tmp.
+  // These are OS-provided spellings, not user-controlled symlink components.
+  // Allow only the alias itself; any symlink below it remains rejected.
+  const osAliases = platform === 'darwin' ? new Set(['/var', '/tmp']) : new Set();
   const resolved = api.resolve(value);
   const root = api.parse(resolved).root;
   const relative = api.relative(root, resolved);
@@ -56,7 +60,7 @@ export async function assertNoSymbolicLinkComponents(value, {
   for (const segment of [null, ...segments]) {
     if (segment !== null) current = api.join(current, segment);
     const info = await lstatImpl(current);
-    if (info.isSymbolicLink()) {
+    if (info.isSymbolicLink() && !osAliases.has(current)) {
       throw new Error(`path component is a symbolic link or junction: ${current}`);
     }
   }

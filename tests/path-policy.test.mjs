@@ -36,9 +36,9 @@ test('path policy allows the current directory and temp directory by default', a
   try {
     const roots = configuredOutputRoots({ env: {}, cwd: base });
     const insideCwd = await resolveOutputPath(path.join(base, 'out'), { roots, cwd: base });
-    assert.equal(insideCwd.realPath, path.join(base, 'out'));
+    assert.equal(insideCwd.realPath, path.join(await realpath(base), 'out'));
     const insideTmp = await resolveOutputPath(path.join(tmpdir(), 'hermes-outside-test'), { roots });
-    assert.equal(insideTmp.realPath, path.join(tmpdir(), 'hermes-outside-test'));
+    assert.equal(insideTmp.realPath, path.join(await realpath(tmpdir()), 'hermes-outside-test'));
   } finally {
     await cleanup();
   }

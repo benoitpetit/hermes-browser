@@ -64,6 +64,29 @@ test('CI-03 Windows case and short-name spelling do not require literal realpath
   ], 'win32');
 });
 
+test('CI-03 macOS /var and /tmp aliases are allowed but descendants are still checked', async () => {
+  const visited = [];
+  const lstatImpl = async (file) => {
+    visited.push(file);
+    if (file === '/var' || file === '/tmp' || file === '/var/link') return symlink();
+    if (['/', '/var/folders', '/var/folders/x', '/tmp/cli'].includes(file)) return directory();
+    throw new Error(`unexpected lstat: ${file}`);
+  };
+  const resolved = await assertNoSymbolicLinkComponents('/var/folders/x', {
+    platform: 'darwin',
+    lstatImpl,
+  });
+  assert.equal(resolved, '/var/folders/x');
+  assert.deepEqual(visited, ['/', '/var', '/var/folders', '/var/folders/x']);
+  await assert.rejects(
+    assertNoSymbolicLinkComponents('/var/link/x', {
+      platform: 'darwin',
+      lstatImpl: async (file) => (file === '/var/link' ? symlink() : directory()),
+    }),
+    /symlink|symbolic link/i,
+  );
+});
+
 test('CI-03 missing path components remain an error', async () => {
   await assert.rejects(
     assertNoSymbolicLinkComponents(path.join(path.sep, 'synthetic', 'missing'), {
