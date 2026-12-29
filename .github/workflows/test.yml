@@ -113,7 +113,9 @@ jobs:
               exit 1
             fi
           fi
-          if [ -x /Applications/Chromium.app/Contents/MacOS/Chromium ]; then
+          if [ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]; then
+              candidate="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+            elif [ -x /Applications/Chromium.app/Contents/MacOS/Chromium ]; then
               candidate="/Applications/Chromium.app/Contents/MacOS/Chromium"
             fi
             if [ "$RUNNER_OS" = "macOS" ]; then

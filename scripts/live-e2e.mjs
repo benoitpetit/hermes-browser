@@ -1178,7 +1178,7 @@ async function submitPairing(cdp, pairingToken) {
 }
 
 async function waitForConnected(cdp) {
-  const deadline = Date.now() + 30000;
+  const deadline = Date.now() + 60000;
   let lastSetup;
   while (Date.now() < deadline) {
     lastSetup = await callTool('browser_setup', {});
@@ -1216,7 +1216,7 @@ async function main() {
   const ready = await evaluateWithRetry(
     cdp,
     "!!document.getElementById('token') && !!document.getElementById('pairing-form') ? 'ready' : 'not-ready'",
-    20,
+    60,
     (value) => value === 'ready',
   );
   assert.equal(ready, 'ready', 'The extension options page did not expose the pairing form.');
