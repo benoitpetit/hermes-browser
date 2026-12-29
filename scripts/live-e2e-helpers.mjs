@@ -1384,6 +1384,9 @@ export async function startServerOwnedLaunch({
     || typeof headless !== 'boolean') throw new Error('invalid server-owned launch arguments');
   positiveInteger(timeoutMs, 'server-owned launch timeoutMs');
   const profile = path.resolve(profileDir);
+  // Give the server tool at least a minute: Chrome startup can legitimately
+  // take longer on cold runners, and the client must not outlive it.
+  const effectiveLaunchTimeoutMs = Math.max(timeoutMs, 60000);
   // No endpoint, credential, token file, or environment fallback is accepted.
   const args = {
     action: 'start',
@@ -1391,10 +1394,10 @@ export async function startServerOwnedLaunch({
     profile: profile,
     headless,
     url,
-    timeout_ms: timeoutMs,
+    timeout_ms: effectiveLaunchTimeoutMs,
     pair: false,
   };
-  const clientTimeoutMs = Math.max(timeoutMs, 60000);
+  const clientTimeoutMs = effectiveLaunchTimeoutMs;
   const status = signal === null
     ? await callTool('browser_launch', args, { timeoutMs: clientTimeoutMs })
     : await callTool('browser_launch', args, { signal, timeoutMs: clientTimeoutMs });
