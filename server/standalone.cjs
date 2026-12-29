@@ -66349,6 +66349,7 @@ async function assertFinalNotSymlink(target, label, lstatImpl) {
   }
   return info;
 }
+var OS_SYMLINK_ALIASES = process.platform === "darwin" ? /* @__PURE__ */ new Set(["/var", "/tmp"]) : /* @__PURE__ */ new Set();
 async function assertNoSymlinkComponents(target, label, lstatImpl) {
   const chain = [];
   let current = import_node_path3.default.resolve(target);
@@ -66366,7 +66367,7 @@ async function assertNoSymlinkComponents(target, label, lstatImpl) {
       if (error62.code === "ENOENT") continue;
       throw new OutputPathError(`${label} could not inspect every path component without following symlinks.`);
     }
-    if (!info || statFlag2(info, "isSymbolicLink")) {
+    if (!info || statFlag2(info, "isSymbolicLink") && !OS_SYMLINK_ALIASES.has(component)) {
       throw new OutputPathError(`${label} contains a symbolic-link or uninspectable component: ${component}.`);
     }
   }

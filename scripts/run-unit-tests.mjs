@@ -38,11 +38,15 @@ const files = requested.length > 0 ? requested : readdirSync(path.join(root, 'te
   .map((entry) => path.join(root, 'tests', entry));
 if (files.length === 0) throw new Error('No unit test files were found.');
 
-const child = spawn(process.execPath, ['--test', '--test-concurrency=1', ...files], {
-  cwd: root,
-  env,
-  stdio: 'inherit',
-});
+const child = spawn(
+  process.execPath,
+  ['--test', '--test-isolation=process', '--test-concurrency=1', ...files],
+  {
+    cwd: root,
+    env,
+    stdio: 'inherit',
+  },
+);
 const result = await new Promise((resolve, reject) => {
   child.once('error', reject);
   child.once('exit', (code, signal) => resolve({ code, signal }));

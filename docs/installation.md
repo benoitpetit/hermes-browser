@@ -3,7 +3,7 @@
 Hermes Browser has two supported paths: install the Hermes plugin (recommended for normal use) or run it from a source checkout (when you want the CLI scripts directly). Both load the same unpacked extension and use the same local bridge/pairing model.
 
 ## Requirements
-- Chrome stable on Ubuntu/macOS is the CI target. The manifest floor is 116; it is not evidence of support. Historical live evidence is limited to Chromium 159.0.8154.112. Other Chrome/Chromium versions and OS combinations are unproven. Set `CHROME_PATH` if the executable is not auto-detected.
+- Chromium on Ubuntu/macOS is the CI target. The manifest floor is 116; it is not evidence of support. Historical live evidence is limited to Chromium 159.0.8154.112. Other Chrome/Chromium versions and OS combinations are unproven. Set `CHROME_PATH` if the executable is not auto-detected.
 - Node.js 20+ for the MCP server and setup/capture scripts. External REA run/report additionally requires Node.js `^22.23.4 || ^24.22.1 || >=26.12.1` and the exact locked `rea-agents@7.2.0` production dependency.
 - Hermes Agent with MCP support, or another MCP client that can speak the plugin's MCP server.
 - A local browser profile on an explicitly validated combination; extension loading on other browsers, versions, and OS combinations is unproven.

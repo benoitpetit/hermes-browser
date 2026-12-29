@@ -61,7 +61,7 @@ test('DOC-01 private repository names become placeholders without losing private
 test('DOC-01 browser support is limited to stable Ubuntu/macOS CI and the named historical live run', () => {
   for (const file of ['README.md', 'docs/installation.md']) {
     const content = document(file);
-    assert.match(content, /Chrome stable on Ubuntu\/macOS is the CI target\./, file);
+    assert.match(content, /Chromium on Ubuntu\/macOS is the CI target\./, file);
     assert.match(content, /The manifest floor is 116; it is not evidence of support\./, file);
     assert.match(content, /Historical live evidence is limited to Chromium 159\.0\.8154\.112\./, file);
   }
