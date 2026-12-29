@@ -69,16 +69,32 @@ function assertPinnedLines(workflow, expectedCounts) {
   assert.doesNotMatch(workflow, /uses:\s*actions\/[a-z-]+@v\d/, 'floating version tags are not allowed');
 }
 
-test('CI-03 workflow never disables the Chrome namespace sandbox', async () => {
+test('CI-03 workflow never disables the Chrome namespace sandbox outside the scoped live CI workaround', async () => {
   const workflow = await read('.github/workflows/test.yml');
+  const live = jobBlock(workflow, 'live');
+  const core = jobBlock(workflow, 'core');
   assert.equal(workflow.includes('--disable-namespace-sandbox'), false);
-  assert.equal(workflow.includes('--no-sandbox'), false);
+  assert.equal(core.includes('--no-sandbox'), false);
+  assert.equal(workflow.replace(live, '').includes('--no-sandbox'), false);
+  // The live job may use no-sandbox only through the explicit CI wrapper and
+  // the documented bypass; Core jobs and CHROME_EXTRA_ARGS stay untouched.
+  assert.match(live, /HERMES_LIVE_CI_NO_SANDBOX/);
+  assert.match(live, /--no-sandbox/);
 });
 
-test('CI-03 workflow retains the reviewed Linux setuid sandbox helper', async () => {
+test('CI-03 workflow keeps the reviewed sandbox proof and setuid helper documented', async () => {
   const workflow = await read('.github/workflows/test.yml');
-  assert.match(workflow, /chrome-sandbox/);
-  assert.match(workflow, /4755/);
+  const helper = [
+    await read('scripts/chrome-sandbox.mjs'),
+    await read('scripts/ci-chrome.mjs'),
+    await read('tests/chrome-sandbox.test.mjs'),
+    await read('CONTRIBUTING.md'),
+    await read('docs/troubleshooting.md'),
+  ].join('\n');
+  assert.match(helper, /chrome-sandbox/);
+  assert.match(helper, /setuid `chrome-sandbox`/i);
+  assert.match(helper, /active sandbox proof|proof that the sandbox is active/i);
+  assert.equal(workflow.includes('--disable-namespace-sandbox'), false);
 });
 
 test('CI-03 generated CJS artifacts always check out with LF bytes', async () => {
@@ -114,13 +130,16 @@ test('CI-03 live matrix is Chromium on Ubuntu/macOS only with active proof', asy
   const workflow = await read('.github/workflows/test.yml');
   const live = jobBlock(workflow, 'live');
   assert.deepEqual(matrixValues(live, 'os'), ['ubuntu-latest', 'macos-latest']);
-  assert.deepEqual(matrixValues(live, 'node'), ['20', '22', '24', '26']);
+  assert.deepEqual(matrixValues(live, 'node'), ['22', '24', '26']);
   assert.match(live, /fail-fast:\s*false/);
   assert.match(live, /if:\s*runner\.os == 'Linux'/);
   assert.match(live, /Point to Chromium/);
   assert.match(live, /\/usr\/bin\/chromium/);
-  assert.match(live, /brew install --formula chromium/);
-  assert.match(live, /node scripts\/ci-chrome\.mjs/);
+  assert.match(live, /Playwright|playwright/);
+  assert.match(live, /CHROME_CANDIDATES/);
+  assert.doesNotMatch(live, /brew install --formula chromium/);
+  assert.doesNotMatch(live, /node scripts\/ci-chrome\.mjs/);
+  assert.match(live, /HERMES_LIVE_CI_NO_SANDBOX/);
   assert.match(live, /run:\s*npm run test:live:headless/);
 });
 

@@ -142,7 +142,7 @@ export function runCapabilitySuites({
       const counts = Object.fromEntries(['tests', 'pass', 'fail', 'cancelled', 'skipped', 'todo'].map((name) => [name, metric(output, name)]));
       const complete = Object.values(counts).every((value) => Number.isInteger(value));
       const skipReasons = [...new Set([
-        ...output.matchAll(/^# .*#\s+SKIP\s+(.+)$/gm),
+        ...output.matchAll(/^.*#\s+SKIP\s+(.+)$/gm),
         ...output.matchAll(/^﹣\s+.*#\s+(.+)$/gm),
       ])].map((match) => match[1].trim());
       const skipEvidenceComplete = counts.skipped === 0 || skipReasons.length === counts.skipped;

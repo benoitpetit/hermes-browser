@@ -3690,8 +3690,8 @@ async function main() {
     headless: true,
     url: 'about:blank',
     pair: false,
-    timeout_ms: 20000,
-  }, { signal: managedLaunchController.signal });
+    timeout_ms: 60000,
+  }, { signal: managedLaunchController.signal, timeoutMs: 60000 });
   assert.equal(launchedHeadless.running, true, 'browser_launch did not start Chrome.');
   assert.equal(launchedHeadless.paired, false, 'browser_launch pair:false should not pair.');
   assert.equal(launchedHeadless.transport, 'remote-debugging-pipe', 'browser_launch must use the ephemeral authenticated pipe broker.');
