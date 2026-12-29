@@ -23,7 +23,7 @@
 // This file intentionally does NOT match *.test.mjs, so the test runner never
 // executes it as a suite; it is imported by the owned test files.
 
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -53,7 +53,12 @@ export function stripHermesEnv(env = process.env) {
  * EXTENSION_ID / PORT values added. No real home is read or written.
  */
 export function createIsolationRoot(prefix = 'hermes-test-isolation-') {
-  const root = mkdtempSync(path.join(tmpdir(), prefix));
+  const logicalRoot = mkdtempSync(path.join(tmpdir(), prefix));
+  // macOS exposes /var and /tmp as symlinks into /private/var and /private/tmp.
+  // Keeping the logical path here preserves the old synthetic-path guarantees,
+  // while exposing realRoot for assertions that inspect files actually created.
+  const realRoot = realpathSync(logicalRoot);
+  const root = logicalRoot;
   const homeDirectory = path.join(root, 'home');
   const stateDir = path.join(root, 'state');
   const auditDir = path.join(root, 'audit');
@@ -79,7 +84,7 @@ export function createIsolationRoot(prefix = 'hermes-test-isolation-') {
     HERMES_BROWSER_PORT: String(SYNTHETIC_PORT),
   };
 
-  return { root, homeDirectory, stateDir, auditDir, tokenFile, tempDir, env };
+  return { root, realRoot, homeDirectory, stateDir, auditDir, tokenFile, tempDir, env };
 }
 
 /** Terminate a child process (SIGTERM, then SIGKILL after a grace period). */
@@ -119,6 +124,7 @@ export function registerIsolation(t, { prefix, env: extraEnv = {} } = {}) {
 
   const api = {
     root: iso.root,
+    realRoot: iso.realRoot,
     homeDirectory: iso.homeDirectory,
     stateDir: iso.stateDir,
     auditDir: iso.auditDir,

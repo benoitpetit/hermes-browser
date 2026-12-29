@@ -25,7 +25,7 @@ async function loadWindowsAcl() {
 
 async function fixture(t) {
   const iso = registerIsolation(t, { prefix: 'hermes-priv04-windows-acl-' });
-  const root = path.join(iso.root, 'output');
+  const root = path.join(iso.realRoot, 'output');
   await mkdir(root);
   return { iso, root };
 }

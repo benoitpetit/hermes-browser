@@ -13,9 +13,9 @@ import { linkDirectory } from './fake-bin.mjs';
 
 async function fixture(t) {
   const iso = registerIsolation(t, { prefix: 'hermes-rea-policy-' });
-  const root = path.join(iso.root, 'input');
-  const output = path.join(iso.root, 'output');
-  const outside = path.join(iso.root, 'outside');
+  const root = path.join(iso.realRoot, 'input');
+  const output = path.join(iso.realRoot, 'output');
+  const outside = path.join(iso.realRoot, 'outside');
   const capture = path.join(root, 'capture');
   await Promise.all([
     mkdir(path.join(capture, 'scripts'), { recursive: true }),

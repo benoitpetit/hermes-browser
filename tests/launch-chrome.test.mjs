@@ -102,9 +102,9 @@ async function within(promise, timeoutMs, message) {
 // signal registration, readiness output, cleanup and process exit behavior
 // without adding production test hooks or touching a real browser/profile.
 async function buildWithFakeLauncher(iso) {
-  const fakeModule = path.join(iso.root, 'fake-launcher.mjs');
-  const fakeCiChrome = path.join(iso.root, 'fake-ci-chrome.mjs');
-  const entry = path.join(iso.root, 'launch-chrome-under-test.mjs');
+  const fakeModule = path.join(iso.realRoot, 'fake-launcher.mjs');
+  const fakeCiChrome = path.join(iso.realRoot, 'fake-ci-chrome.mjs');
+  const entry = path.join(iso.realRoot, 'launch-chrome-under-test.mjs');
   // Bundling would otherwise make ci-chrome's import.meta.url equal the test
   // entry and accidentally run its CLI main. These cleanup tests never pair.
   writeFileSync(fakeCiChrome, 'export async function verifyBrokerProof() { return true; }\n');
@@ -189,7 +189,7 @@ async function buildWithFakeLauncher(iso) {
 // requests refused. The ci-chrome CLI main check is disabled because bundling
 // changes import.meta.url; its real verifyBrokerProof implementation remains.
 async function buildWithDeniedBrokerProof(iso) {
-  const entry = path.join(iso.root, 'launch-chrome-denied-proof.mjs');
+  const entry = path.join(iso.realRoot, 'launch-chrome-denied-proof.mjs');
   await build({
     absWorkingDir: root,
     entryPoints: [script],
@@ -239,7 +239,7 @@ async function buildWithDeniedBrokerProof(iso) {
 
 test('launch-chrome --help works from a foreign cwd and does not advertise fixed debug ports', async (t) => {
   const iso = registerIsolation(t, { prefix: 'hermes-sec08-launch-help-' });
-  const foreignCwd = path.join(iso.root, 'foreign-cwd');
+  const foreignCwd = path.join(iso.realRoot, 'foreign-cwd');
   mkdirSync(foreignCwd, { recursive: true });
   const { child, output } = spawnScript(iso, ['--help'], { cwd: foreignCwd });
   const [code] = await once(child, 'exit');
@@ -251,8 +251,8 @@ test('launch-chrome --help works from a foreign cwd and does not advertise fixed
 
 test('launch-chrome rejects --debug-port before spawning Chrome', async (t) => {
   const iso = registerIsolation(t, { prefix: 'hermes-sec08-launch-fixed-' });
-  const fake = installFakeChrome(iso.root);
-  const argvFile = path.join(iso.root, 'argv.txt');
+  const fake = installFakeChrome(iso.realRoot);
+  const argvFile = path.join(iso.realRoot, 'argv.txt');
   const { child, output } = spawnScript(iso, ['--debug-port', '9222'], {
     env: { CHROME_PATH: fake, FAKE_CHROME_RECORD_ARGV: argvFile },
   });
@@ -265,11 +265,11 @@ test('launch-chrome rejects --debug-port before spawning Chrome', async (t) => {
 test('launch-chrome launches through the ephemeral pipe broker and prints a secret-free status', async (t) => {
   if (skipWindowsLiveTransport(t)) return;
   const iso = registerIsolation(t, { prefix: 'hermes-sec08-launch-pipe-' });
-  const fake = installFakeChrome(iso.root);
-  const foreignCwd = path.join(iso.root, 'foreign-cwd');
+  const fake = installFakeChrome(iso.realRoot);
+  const foreignCwd = path.join(iso.realRoot, 'foreign-cwd');
   mkdirSync(foreignCwd, { recursive: true });
-  const profile = path.join(iso.root, 'profile');
-  const argvFile = path.join(iso.root, 'argv.txt');
+  const profile = path.join(iso.realRoot, 'profile');
+  const argvFile = path.join(iso.realRoot, 'argv.txt');
   const { child, output } = spawnScript(iso, ['--profile', profile, '--headless', '--json'], {
     cwd: foreignCwd,
     env: { CHROME_PATH: fake, FAKE_CHROME_RECORD_ARGV: argvFile },
@@ -321,13 +321,13 @@ test('launch-chrome pairing uses the broker proof flow and never leaks secrets',
   const iso = registerIsolation(t, { prefix: 'hermes-sec08-launch-pair-' });
   // Proof-served phase: full authenticated pairing must complete. The next
   // test independently refuses proof and proves the fail-closed cleanup path.
-  const fake = installFakeChrome(iso.root);
-  const profile = path.join(iso.root, 'profile');
+  const fake = installFakeChrome(iso.realRoot);
+  const profile = path.join(iso.realRoot, 'profile');
   const canaryToken = 'd'.repeat(64);
-  const tokenFile = path.join(iso.root, 'pair-token');
+  const tokenFile = path.join(iso.realRoot, 'pair-token');
   writeFileSync(tokenFile, `${canaryToken}\n`, { mode: 0o600 });
-  const methodsFile = path.join(iso.root, 'methods.jsonl');
-  const argvFile = path.join(iso.root, 'argv.txt');
+  const methodsFile = path.join(iso.realRoot, 'methods.jsonl');
+  const argvFile = path.join(iso.realRoot, 'argv.txt');
   const { child, output } = spawnScript(iso, [
     '--profile', profile,
     '--headless',
@@ -378,16 +378,16 @@ test('launch-chrome pairing uses the broker proof flow and never leaks secrets',
 test('launch-chrome missing broker proof fails closed and removes the real launch credential', async (t) => {
   if (skipWindowsLiveTransport(t)) return;
   const iso = registerIsolation(t, { prefix: 'hermes-sec08-launch-denied-proof-' });
-  const fake = installFakeChrome(iso.root);
+  const fake = installFakeChrome(iso.realRoot);
   const entry = await buildWithDeniedBrokerProof(iso);
-  const profile = path.join(iso.root, 'profile');
+  const profile = path.join(iso.realRoot, 'profile');
   const canaryToken = 'c'.repeat(64);
-  const tokenFile = path.join(iso.root, 'pair-token');
+  const tokenFile = path.join(iso.realRoot, 'pair-token');
   writeFileSync(tokenFile, `${canaryToken}\n`, { mode: 0o600 });
-  const argvFile = path.join(iso.root, 'argv.txt');
-  const pidFile = path.join(iso.root, 'chrome.pid');
-  const credentialRecord = path.join(iso.root, 'credential-record');
-  const proofMarker = path.join(iso.root, 'proof-denied');
+  const argvFile = path.join(iso.realRoot, 'argv.txt');
+  const pidFile = path.join(iso.realRoot, 'chrome.pid');
+  const credentialRecord = path.join(iso.realRoot, 'credential-record');
+  const proofMarker = path.join(iso.realRoot, 'proof-denied');
   const { child, output } = spawnScript(iso, [
     '--extension', path.join(root, 'extension'),
     '--profile', profile,
@@ -430,11 +430,11 @@ test('launch-chrome missing broker proof fails closed and removes the real launc
 test('launch-chrome SIGTERM during a pending start never treats stopped:false as idle', async (t) => {
   const iso = registerIsolation(t, { prefix: 'hermes-sec08-launch-pending-signal-' });
   const entry = await buildWithFakeLauncher(iso);
-  const started = path.join(iso.root, 'start-pending');
+  const started = path.join(iso.realRoot, 'start-pending');
   const { child, output } = spawnScript(iso, ['--headless', '--json'], {
     entry,
     env: {
-      CHROME_PATH: path.join(iso.root, 'unused-chrome'),
+      CHROME_PATH: path.join(iso.realRoot, 'unused-chrome'),
       FAKE_LAUNCHER_START_PENDING: '1',
       FAKE_LAUNCHER_START_MARKER: started,
       FAKE_LAUNCHER_STOP_RESULT: '{"running":false,"stopped":false}',
@@ -453,11 +453,11 @@ test('launch-chrome SIGTERM during a pending start never treats stopped:false as
 test('launch-chrome passes a bounded start timeout to the launcher', async (t) => {
   const iso = registerIsolation(t, { prefix: 'hermes-sec08-launch-start-timeout-option-' });
   const entry = await buildWithFakeLauncher(iso);
-  const optionsMarker = path.join(iso.root, 'launcher-options.json');
+  const optionsMarker = path.join(iso.realRoot, 'launcher-options.json');
   const { child, output } = spawnScript(iso, ['--headless', '--json'], {
     entry,
     env: {
-      CHROME_PATH: path.join(iso.root, 'unused-chrome'),
+      CHROME_PATH: path.join(iso.realRoot, 'unused-chrome'),
       FAKE_LAUNCHER_OPTIONS_MARKER: optionsMarker,
     },
   });
@@ -473,11 +473,11 @@ test('launch-chrome passes a bounded start timeout to the launcher', async (t) =
 test('launch-chrome second termination signal forces exit when cleanup is stuck', async (t) => {
   const iso = registerIsolation(t, { prefix: 'hermes-sec08-launch-second-signal-' });
   const entry = await buildWithFakeLauncher(iso);
-  const stopMarker = path.join(iso.root, 'stop-started');
+  const stopMarker = path.join(iso.realRoot, 'stop-started');
   const { child, output } = spawnScript(iso, ['--headless', '--json'], {
     entry,
     env: {
-      CHROME_PATH: path.join(iso.root, 'unused-chrome'),
+      CHROME_PATH: path.join(iso.realRoot, 'unused-chrome'),
       FAKE_LAUNCHER_STOP_MARKER: stopMarker,
       FAKE_LAUNCHER_STOP_HANG: '1',
     },
@@ -492,7 +492,7 @@ test('launch-chrome second termination signal forces exit when cleanup is stuck'
   assert.equal(code, 1);
   assert.match(output().stderr, /second termination signal/i);
   const allOutput = output().stdout + output().stderr;
-  assert.equal(allOutput.includes(iso.root), false, 'forced-exit output must not leak synthetic paths');
+  assert.equal(allOutput.includes(iso.realRoot), false, 'forced-exit output must not leak synthetic paths');
   assert.equal(allOutput.includes('unused-chrome'), false);
 });
 
@@ -502,7 +502,7 @@ test('launch-chrome reports a nonzero sanitized exit when Chrome dies after read
   const { child, output } = spawnScript(iso, ['--headless', '--json'], {
     entry,
     env: {
-      CHROME_PATH: path.join(iso.root, 'unused-chrome'),
+      CHROME_PATH: path.join(iso.realRoot, 'unused-chrome'),
       FAKE_LAUNCHER_EXIT_AFTER_READY: '1',
     },
   });
@@ -523,7 +523,7 @@ test('launch-chrome reports a nonzero sanitized exit when a launched browser doe
   const { child, output } = spawnScript(iso, ['--headless', '--json'], {
     entry,
     env: {
-      CHROME_PATH: path.join(iso.root, 'unused-chrome'),
+      CHROME_PATH: path.join(iso.realRoot, 'unused-chrome'),
       FAKE_LAUNCHER_STOP_RESULT: '{"running":false,"stopped":false}',
     },
   });
@@ -543,9 +543,9 @@ test('launch-chrome stop errors are nonzero and never serialize error secrets', 
   const { child, output } = spawnScript(iso, ['--headless', '--json'], {
     entry,
     env: {
-      CHROME_PATH: path.join(iso.root, 'unused-chrome'),
+      CHROME_PATH: path.join(iso.realRoot, 'unused-chrome'),
       FAKE_LAUNCHER_STOP_ERROR: '1',
-      FAKE_LAUNCHER_STOP_ERROR_MESSAGE: `synthetic failure ${canary} at ${iso.root}`,
+      FAKE_LAUNCHER_STOP_ERROR_MESSAGE: `synthetic failure ${canary} at ${iso.realRoot}`,
     },
   });
   const exited = once(child, 'exit');
@@ -556,16 +556,16 @@ test('launch-chrome stop errors are nonzero and never serialize error secrets', 
   assert.match(output().stderr, /shutdown incomplete/i);
   const allOutput = output().stdout + output().stderr;
   assert.equal(allOutput.includes(canary), false, 'stop errors must not leak credential-shaped text');
-  assert.equal(allOutput.includes(iso.root), false, `stop errors must not leak synthetic paths: ${JSON.stringify(output())}`);
+  assert.equal(allOutput.includes(iso.realRoot), false, `stop errors must not leak synthetic paths: ${JSON.stringify(output())}`);
   assert.doesNotMatch(allOutput, /[a-f0-9]{64}/);
 });
 
 test('launch-chrome SIGTERM during start exits bounded and removes temporary credentials and profile', async (t) => {
   if (skipWindowsLiveTransport(t)) return;
   const iso = registerIsolation(t, { prefix: 'hermes-sec08-launch-pre-ready-signal-' });
-  const fake = installFakeChrome(iso.root);
-  const argvFile = path.join(iso.root, 'argv.txt');
-  const pidFile = path.join(iso.root, 'chrome.pid');
+  const fake = installFakeChrome(iso.realRoot);
+  const argvFile = path.join(iso.realRoot, 'argv.txt');
+  const pidFile = path.join(iso.realRoot, 'chrome.pid');
   const { child, output } = spawnScript(iso, ['--headless', '--json'], {
     env: {
       CHROME_PATH: fake,
