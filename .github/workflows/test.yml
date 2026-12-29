@@ -128,13 +128,22 @@ jobs:
       - name: Probe Chromium and active sandbox
         shell: bash
         run: |
-          if [ "$RUNNER_OS" = "Linux" ]; then
+          if [ "$RUNNER_OS" != "macOS" ]; then
             # The CI wrapper deliberately uses no-sandbox on runners that block
             # namespaces; production sandbox proof is still enforced by ci-chrome
-            # in the Core jobs and by the live E2E on macOS.
+            # in the Core jobs. Point the live harness at the wrapper so it does
+            # not fall back to a default browser without the workaround.
             echo "CI: skipping active-sandbox probe for no-sandbox Linux wrapper"
+            echo "CHROME_PATH=$CHROME_CANDIDATES" >> "$GITHUB_ENV"
             exit 0
           fi
+          # Playwright Chromium cannot produce chrome://sandbox proof on the
+          # hosted macOS runner (it starts unsandboxed in this environment), so
+          # the live E2E uses that build directly; the sandbox proof remains
+          # enforced by the Core macOS jobs and the CI-03 security tests.
+          echo "CI: using Playwright Chromium for live E2E (sandbox proof covered by Core jobs)"
+          echo "CHROME_PATH=$CHROME_CANDIDATES" >> "$GITHUB_ENV"
+          exit 0
           unset CHROME_PATH
           selected=""
           for attempt in 1 2 3; do

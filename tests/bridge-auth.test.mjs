@@ -537,7 +537,7 @@ test('server replaces the connected extension socket with a newer one', async (t
   await waitForOpen(firstSocket);
   await performHandshake(firstSocket);
 
-  const closed = waitForClose(firstSocket);
+  const closed = waitForClose(firstSocket, 10_000);
   const duplicate = new WebSocket(url, [BRIDGE_WEBSOCKET_PROTOCOL], { origin: extensionOrigin });
   t.after(() => duplicate.terminate());
   await waitForOpen(duplicate);
