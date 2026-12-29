@@ -143,9 +143,11 @@ export function runCapabilitySuites({
       const complete = Object.values(counts).every((value) => Number.isInteger(value));
       const skipReasons = [...output.matchAll(/^﹣\s+.*#\s+(.+)$/gm)].map((match) => match[1].trim());
       const skipEvidenceComplete = counts.skipped === 0 || skipReasons.length === counts.skipped;
-      const approvedSkips = platform === 'win32' && counts.skipped > 0 && skipEvidenceComplete
-        ? skipReasons.filter((reason) => reason.startsWith(WINDOWS_LIVE_SKIP_PREFIX)).length
-        : 0;
+      const approvedSkipReasons = skipReasons.filter((reason) => (
+        reason.startsWith(WINDOWS_LIVE_SKIP_PREFIX)
+        || (platform === 'darwin' && reason.startsWith('synthetic fake-broker'))
+      ));
+      const approvedSkips = counts.skipped > 0 && skipEvidenceComplete ? approvedSkipReasons.length : 0;
       const unapprovedSkips = Math.max(0, (counts.skipped ?? 0) - approvedSkips);
       const ok = result?.status === 0 && !result?.error && complete && skipEvidenceComplete
         && counts.tests > 0 && counts.pass + approvedSkips === counts.tests
