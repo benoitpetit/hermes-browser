@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmod, mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, realpath, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { linkDirectory } from './fake-bin.mjs';
@@ -31,7 +31,7 @@ testPosix('PRIV-04 private directory creation is independent of umask and preser
     label: 'test capture',
     chmod: async () => { pathChmodCalls.push('chmod'); },
   });
-  assert.equal(result.realPath, target);
+  assert.equal(result.realPath, path.join(await realpath(root), 'new-parent', 'capture'));
   assert.deepEqual(pathChmodCalls, [], 'new directories must be created 0700 without a path-based chmod');
   assert.equal((await stat(root)).mode & 0o777, 0o755);
   assert.equal((await stat(path.join(root, 'new-parent'))).mode & 0o777, 0o700);

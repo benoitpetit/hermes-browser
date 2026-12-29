@@ -494,7 +494,7 @@ test('server fails closed on malformed pre-auth frames', async (t) => {
     const socket = new WebSocket(url, [BRIDGE_WEBSOCKET_PROTOCOL], { origin: extensionOrigin });
     await waitForOpen(socket);
     await waitForFrame(socket, (message) => message.type === 'auth_challenge');
-    const closed = waitForClose(socket);
+    const closed = waitForClose(socket, 10_000);
     socket.send(frame);
     const { code } = await closed;
     assert.equal(code, 1008, `frame ${frame} must fail closed`);

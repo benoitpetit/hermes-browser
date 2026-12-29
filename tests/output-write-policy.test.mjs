@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lstat as fsLstat, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { lstat as fsLstat, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { writeOutputFile } from '../src/path-policy.mjs';
@@ -21,7 +21,7 @@ test('SEC-05 output writer creates confined files with POSIX modes or Windows AC
   const file = path.join(root, 'nested', 'output.txt');
   await mkdir(path.dirname(file));
   const result = await writeOutputFile(file, 'safe', { roots: [root] });
-  assert.equal(result.realPath, file);
+  assert.equal(result.realPath, await realpath(file));
   assert.equal(result.bytes, 4);
   assert.equal(await readFile(file, 'utf8'), 'safe');
   if (process.platform !== 'win32') {

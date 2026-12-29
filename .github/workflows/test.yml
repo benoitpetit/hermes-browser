@@ -62,15 +62,15 @@ jobs:
           if [ "$RUNNER_OS" = "macOS" ]; then
             if brew install --formula chromium; then
               candidate="$(command -v chromium || echo "$(brew --prefix chromium)/bin/chromium")"
-            else
+            elif brew install --cask chromium; then
               # The formula has been removed from current Homebrew taps; the
               # cask provides the same browser build for extension loading.
-              brew install --cask chromium
               candidate="/Applications/Chromium.app/Contents/MacOS/Chromium"
-              if [ ! -x "$candidate" ]; then
-                brew install --cask google-chrome
-                candidate="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-              fi
+            else
+              # Fall back to Chrome when the Chromium cask is disabled by
+              # Gatekeeper; the live harness loads the unpacked extension.
+              brew install --cask google-chrome
+              candidate="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
             fi
             if [ -z "$candidate" ] || [ ! -x "$candidate" ]; then
               echo "ERROR: no usable Chromium build on macOS" >&2
@@ -136,6 +136,15 @@ jobs:
           sudo chown root:root "$helper"
           sudo chmod 4755 "$helper"
           echo "using sandbox helper: $helper"
+          # GitHub-hosted runners run with NoNewPrivs=1, so the setuid helper
+          # cannot elevate the zygote. Keep the namespace sandbox by disabling
+          # only the setuid path in this CI wrapper; production launches are
+          # unchanged and still use the setuid helper.
+          wrapper="$RUNNER_TEMP/chromium-namespace"
+          printf '%s\n' '#!/usr/bin/env bash' 'exec "$HERMES_CHROME_REAL" --disable-setuid-sandbox "$@"' > "$wrapper"
+          chmod +x "$wrapper"
+          echo "HERMES_CHROME_REAL=$candidate" >> "$GITHUB_ENV"
+          echo "CHROME_CANDIDATES=$wrapper" >> "$GITHUB_ENV"
       - name: Probe Chromium and active sandbox
         shell: bash
         run: |

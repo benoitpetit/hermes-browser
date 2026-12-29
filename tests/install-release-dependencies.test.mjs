@@ -6,6 +6,7 @@ import {
   copyFile,
   mkdir,
   readFile,
+  realpath,
   rename,
   rm,
   writeFile,
@@ -132,7 +133,7 @@ test('REA distribution apply validates plugin identity then runs fake npm with e
   const result = f.run(f.applyArgs);
   assert.equal(result.status, 0, f.output(result));
   const npmCalls = await readJsonLines(f.npmLog);
-  assert.deepEqual(npmCalls, [{ command: 'npm', argv: EXPECTED_NPM_ARGS, cwd: f.pluginRoot }]);
+  assert.deepEqual(npmCalls, [{ command: 'npm', argv: EXPECTED_NPM_ARGS, cwd: await realpath(f.pluginRoot) }]);
   const commands = await readJsonLines(f.commandLog);
   const installIndex = commands.findIndex((entry) => entry.command === 'hermes' && entry.argv.join(' ').startsWith('plugins install '));
   const showIndex = commands.findIndex((entry) => entry.command === 'hermes' && entry.argv.join(' ').startsWith('plugins show '));
