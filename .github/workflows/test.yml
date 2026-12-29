@@ -119,7 +119,7 @@ jobs:
           # child. This ephemeral CI wrapper adds no-sandbox only for the live
           # E2E process; production launches and the Linux/Windows security
           # tests still use the setuid/namespace sandbox unchanged.
-          if [ "$RUNNER_OS" = "Linux" ]; then
+          if [ "$RUNNER_OS" = "Linux" ] || [ "$RUNNER_OS" = "macOS" ]; then
             real="$CHROME_CANDIDATES"
             wrapper="$RUNNER_TEMP/chromium-ci"
             printf '%s\n' '#!/usr/bin/env bash' "exec \"$real\" --no-sandbox \"\$@\"" > "$wrapper"
