@@ -491,10 +491,23 @@ test('server fails closed on malformed pre-auth frames', async (t) => {
     JSON.stringify({ type: 'auth_response', proof: 'xyz' }),
     JSON.stringify({ type: 'request', id: 'x', method: 'browser.tabs' }),
   ]) {
-    const socket = new WebSocket(url, [BRIDGE_WEBSOCKET_PROTOCOL], { origin: extensionOrigin });
-    await waitForOpen(socket);
-    await waitForFrame(socket, (message) => message.type === 'auth_challenge', 30_000);
-    const closed = waitForClose(socket, 10_000);
+    let socket;
+    let closed;
+    // A cold runner can occasionally delay the challenge past the silent
+    // handshake budget. Retry the connect; never retry an established socket.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      socket = new WebSocket(url, [BRIDGE_WEBSOCKET_PROTOCOL], { origin: extensionOrigin });
+      await waitForOpen(socket);
+      try {
+        await waitForFrame(socket, (message) => message.type === 'auth_challenge', 30_000);
+        break;
+      } catch (error) {
+        socket.terminate();
+        if (attempt === 2) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    }
+    closed = waitForClose(socket, 10_000);
     socket.send(frame);
     const { code } = await closed;
     assert.equal(code, 1008, `frame ${frame} must fail closed`);

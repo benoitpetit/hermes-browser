@@ -32,10 +32,21 @@ for (const key of Object.keys(env)) {
 }
 
 const requested = process.argv.slice(2).map((entry) => path.resolve(root, entry));
-const files = requested.length > 0 ? requested : readdirSync(path.join(root, 'tests'))
-  .filter((entry) => entry.endsWith('.test.mjs'))
-  .sort()
-  .map((entry) => path.join(root, 'tests', entry));
+const defaultRun = requested.length === 0;
+const allFiles = defaultRun
+  ? readdirSync(path.join(root, 'tests'))
+    .filter((entry) => entry.endsWith('.test.mjs'))
+    .sort()
+    .map((entry) => path.join(root, 'tests', entry))
+  : requested;
+
+// External REA requires Node >=22. On the default Core-20 job, run the
+// non-REA suites; an explicit file request still runs and fails loudly.
+const major = Number(process.versions.node.split('.')[0]);
+const reaOnly = /rea|capture-rea/i;
+const files = defaultRun && major < 22
+  ? allFiles.filter((file) => !reaOnly.test(path.basename(file)))
+  : allFiles;
 if (files.length === 0) throw new Error('No unit test files were found.');
 
 // Run each file in its own process. This keeps cross-file state and
@@ -45,7 +56,7 @@ let failedFiles = 0;
 for (const file of files) {
   const child = spawn(
     process.execPath,
-    ['--test', '--test-concurrency=1', file],
+    ['--test', '--test-concurrency=1', '--test-reporter=spec', file],
     {
       cwd: root,
       env,
